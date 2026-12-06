@@ -21,6 +21,13 @@ function learnClass(c, cls) {
     if (!c.hotbar.includes(sk.id)) { const i = c.hotbar.indexOf(null); if (i >= 0) c.hotbar[i] = sk.id; }
   }
 }
+/** 전직하면 새 랭크 스킬을 단축키 앞쪽(1~6)에, 예전 스킬은 뒤로 */
+function frontHotbar(c, cls) {
+  const nw = D.CLASSES[cls].skills.map((x) => x.id);
+  const rest = c.hotbar.filter((h) => h && !nw.includes(h));
+  c.hotbar = [...nw, ...rest].slice(0, 12);
+  while (c.hotbar.length < 12) c.hotbar.push(null);
+}
 /** 캐릭터 만들 때 고를 수 있는 것: 성별 · 머리 모양 · 머리색 · 눈 색 */
 const START_HAIR = { f: ['long', 'twin', 'pony', 'bob', 'buns'], m: ['none', 'spiky', 'ahoge', 'bob'] };
 function pickLook(look) {
@@ -44,7 +51,7 @@ function newChar({ id, name, base, look }) {
     lv: 1, exp: 0, statPts: 0, alloc: { str: 0, con: 0, int: 0, spr: 0, dex: 0 },
     classes: [{ id: b, lv: 1, exp: 0 }], skills: {}, skillPts: { all: 1 }, spv: 2,
     inv: [], equip: { weapon: null, armor: null, acc: null }, silver: 100, pots: { hp: 5, sp: 3 },
-    quest: 0, qprog: 0, maxZone: 1, zone: 0, hotbar: Array(8).fill(null), created: Date.now(), playTime: 0, kills: 0,
+    quest: 0, qprog: 0, maxZone: 1, zone: 0, hotbar: Array(12).fill(null), created: Date.now(), playTime: 0, kills: 0,
   };
   // 고른 머리 모양 · 눈은 처음부터 가진 것으로
   c.owned = [`hair:${c.look.hair}`, `eyes:${c.look.eyes}`];
@@ -174,9 +181,26 @@ class World {
     const line = C.line || id, chain = [p.char.base, ...(D.LINES[line] || [line])].slice(0, (C.rank || 2));
     p.char.classes = chain.map((c) => ({ id: c, lv: D.CLASS_MAX, exp: 0 }));
     for (const c of chain) learnClass(p.char, c);
-    p.char.hotbar = Array(8).fill(null); let i = 0;
-    for (const c of chain.slice(1)) for (const sk of D.CLASSES[c].skills) if (i < 8) p.char.hotbar[i++] = sk.id;
+    p.char.hotbar = Array(12).fill(null); let i = 0;
+    for (const c of chain.slice(1)) for (const sk of D.CLASSES[c].skills) if (i < 12) p.char.hotbar[i++] = sk.id;
     this.recalc(p);
+  }
+  /** 연속기: 원래 연속기 + 전직할 때마다 이전 랭크 스킬에 「각성」 단계가 하나씩 붙음 (최대 2) */
+  comboOf(ch, s) {
+    const base = s.combo || [];
+    if (!s.mult || ['buff', 'heal', 'summon', 'revive', 'mark'].includes(s.kind)) return base.length ? base : null;
+    const up = Math.min(2, rankOf(ch) - (D.CLASSES[s.cls]?.rank || 1));
+    if (up <= 0) return base.length ? base : null;
+    const key = s.id + ':' + up;
+    if (!this._awk) this._awk = new Map();
+    if (!this._awk.has(key)) {
+      const extra = [];
+      for (let i = 1; i <= up; i++) extra.push(i === 1
+        ? { name: `각성: ${s.name.replace(/\s*\(.*\)/, '')} 폭발`, kind: 'nova', mult: Math.round(s.mult * 0.45 * 10) / 10, radius: 3.2, hits: 1, color: '#fff0c0', status: s.status }
+        : { name: `각성: ${s.name.replace(/\s*\(.*\)/, '')} 낙성`, kind: 'circle', mult: Math.round(s.mult * 0.6 * 10) / 10, range: 10, radius: 3.4, delay: 0.3, color: '#ffe080', status: { stun: 0.8 } });
+      this._awk.set(key, [...base, ...extra]);
+    }
+    return this._awk.get(key);
   }
   /** 스킬 계열 (2랭크 이상): 이펙트 모양을 계열마다 다르게 */
   elOf(s) { const C = D.CLASSES[s.cls]; return C && C.line ? { el: C.line, rk: C.rank } : null; }
@@ -271,6 +295,7 @@ class World {
     // 스킬 포인트는 이제 한 주머니: 예전 클래스별 포인트 + 레벨 보너스를 합쳐 줌
     if (char.spv !== 2) { const old = Object.values(char.skillPts || {}).reduce((a, b) => a + (b | 0), 0); char.skillPts = { all: old + Math.floor(char.lv / 3) + Math.max(0, char.classes.length - 1) }; char.spv = 2; }
     char.hotbar = char.hotbar.map((h) => (h && D.SKILLS[h] ? h : null));
+    while (char.hotbar.length < 12) char.hotbar.push(null);
     for (const cl of char.classes) if (D.CLASSES[cl.id]) learnClass(char, cl.id);
     // 1장을 끝낸 캐릭터: 2장(달빛 항구 · 안개 늪)을 열어 줌
     // 새 장이 생기면 이전 장을 끝낸 캐릭터에게 다음 지역을 열어 줌
@@ -420,7 +445,7 @@ class World {
       }
       case 'hotbar': {
         const i = c.slot | 0;
-        if (i < 0 || i > 7) return null;
+        if (i < 0 || i > 11) return null;
         const id = c.id && ch.skills[c.id] ? c.id : null;
         const from = id ? ch.hotbar.indexOf(id) : -1;
         if (from >= 0) ch.hotbar[from] = ch.hotbar[i];
@@ -605,10 +630,10 @@ class World {
         if (!opts.includes(c.cls)) return null;
         ch.classes.push({ id: c.cls, lv: 1, exp: 0 });
         ch.skillPts.all = (ch.skillPts.all || 0) + 2;
-        learnClass(ch, c.cls);
+        learnClass(ch, c.cls); frontHotbar(ch, c.cls);
         // 전직을 미루는 동안 모은 클래스 경험치는 새 클래스로 넘어감 (포인트가 날아가지 않게)
         if (ch.carry > 0) { const cr = ch.carry; ch.carry = 0; this.gainClassExp(p, cr, z); }
-        this.note(p, `📘 ${D.CLASSES[c.cls].name} 스킬 3개를 모두 배웠어요! 단축키에 넣어 두었어요.`, 'good');
+        this.note(p, `📘 ${D.CLASSES[c.cls].name} 스킬 ${D.CLASSES[c.cls].skills.length}개를 모두 배웠어요! 단축키 1~${D.CLASSES[c.cls].skills.length}번에 넣었어요. 이전 스킬엔 각성 연속기가 붙어요.`, 'good');
         this.fx(z, { k: 'lvup', id: p.id, c: D.CLASSES[c.cls].color });
         this.msgs.push({ text: `🎉 ${p.name}님이 ${rankOf(ch)}랭크 「${D.CLASSES[c.cls].name}」(으)로 전직했어요!`, kind: 'good' });
         p.dirty = true;
@@ -705,13 +730,14 @@ class World {
     if (this.zone(p.zone).map.town) return '마을에서는 스킬을 쓸 수 없어요.';
     // 연속기: 창이 열려 있는 동안 같은 스킬을 다시 누르면 다음 단계가 나감
     const cb = p.combo;
-    if (cb && cb.id === id && cb.until > this.time && s.combo && s.combo[cb.stage - 1]) {
+    const combo = this.comboOf(p.char, s);
+    if (cb && cb.id === id && cb.until > this.time && combo && combo[cb.stage - 1]) {
       if (p.lock > this.time) return null;
-      const st = { ...s, ...s.combo[cb.stage - 1], id: s.id, cls: s.cls, combo: null };
+      const st = { ...s, ...combo[cb.stage - 1], id: s.id, cls: s.cls, combo: null };
       const z = this.zone(p.zone);
       if (!Number.isFinite(ax) || !Number.isFinite(ay)) { ax = p.x + Math.cos(p.f) * 4; ay = p.y + Math.sin(p.f) * 4; }
       cb.stage++;
-      if (cb.stage > s.combo.length) p.combo = null; else cb.until = this.time + 1.8;
+      if (cb.stage > combo.length) p.combo = null; else cb.until = this.time + 1.8;
       p.f = Math.atan2(ay - p.y, ax - p.x);
       p.an++; p.ak = st.kind === 'dash' || st.kind === 'blink' ? 'dash' : st.kind === 'arc' || st.kind === 'nova' ? 'swing' : 'cast';
       p.lock = this.time + (st.kind === 'dash' || st.kind === 'blink' ? 0.15 : 0.28);
@@ -739,7 +765,7 @@ class World {
     this._el = this.elOf(s);
     this.fx(z, { k: 'cast', id: p.id, x: r1(p.x), y: r1(p.y), c: s.color || D.CLASSES[s.cls]?.color || '#ffe0a0', r: s.kind === 'dash' || s.kind === 'blink' ? 0 : 1 });
     try { this.cast(z, p, s, lv, ax, ay); } finally { this._el = null; }
-    p.combo = s.combo ? { id, stage: 1, until: this.time + 1.8 } : null;
+    p.combo = combo ? { id, stage: 1, until: this.time + 1.8 } : null;
     p.dirty = true;
     return null;
   }
@@ -2013,7 +2039,7 @@ class World {
       const pick = opts[Math.floor(Math.random() * opts.length)];
       if (pick) {
         c.classes.push({ id: pick, lv: 1, exp: 0 });
-        c.skillPts.all = (c.skillPts.all || 0) + 2; learnClass(c, pick);
+        c.skillPts.all = (c.skillPts.all || 0) + 2; learnClass(c, pick); frontHotbar(c, pick);
         this.msgs.push({ text: `🤖 ${b.name}이(가) 「${D.CLASSES[pick].name}」(으)로 전직했어요!`, kind: 'good' });
         b.dirty = true;
       }
@@ -2136,7 +2162,7 @@ class World {
       fx: z.fx,
     };
     const boss = z.boss && z.boss.hp > 0 && z.boss.engaged ? z.boss : null;
-    v.me.cb = p.combo && p.combo.until > t ? { id: p.combo.id, st: p.combo.stage + 1, n: D.SKILLS[p.combo.id].combo.length + 1, left: r1(p.combo.until - t) } : null;
+    v.me.cb = p.combo && p.combo.until > t ? { id: p.combo.id, st: p.combo.stage + 1, n: (this.comboOf(p.char, D.SKILLS[p.combo.id]) || []).length + 1, left: r1(p.combo.until - t) } : null;
     v.me.hc = p.hcUntil > t ? p.hc : 0;
     if (z.act) v.ac = Object.keys(z.act).filter((k) => z.act[k] > t);
     if (z.gat) { const pre = p.id + ':'; v.gc = Object.keys(z.gat).filter((k) => k.startsWith(pre) && z.gat[k] > t).map((k) => k.slice(pre.length)); }

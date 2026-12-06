@@ -344,6 +344,45 @@ addCombo('ln_pierce', [ST('두 번째 찌르기', { mult: 2.6 }), ST('창 휩쓸
 addCombo('dc_storm', [ST('그림자 걸음', { kind: 'blink', mult: 2.2, range: 6, radius: 2.4, hits: 1 })]);
 addCombo('ar_multi', [ST('연속 사격 2', { mult: 1.3 }), ST('마무리 화살', { count: 1, mult: 3.4, pierce: true, color: '#ffe080' })]);
 for (const c of Object.values(CLASSES)) for (const s of c.skills) if (s.combo && !/연격|\(/.test(s.desc)) s.desc += ` (연속기: 다시 누르면 ${s.combo.map((x) => x.name).join(' → ')})`;
+// ───────── 1~4랭크에도 스킬 3개씩 더 (클래스마다 6개) ─────────
+const MORE_WORD = { sw: '강철', mg: '비전', ar: '바람깃', cl: '축복',
+  guardian: ['수호', '성검', '천공'], berserker: ['분노', '핏빛', '광란'], lancer: ['창날', '돌격', '천창'], dancer: ['칼춤', '꽃잎', '환영'],
+  pyro: ['불꽃', '업화', '홍련'], cryo: ['냉기', '설빙', '혹한'], storm: ['전류', '뇌운', '폭뢰'], necro: ['망령', '저주', '명계'],
+  sniper: ['조준', '관통', '필중'], trapper: ['덫', '가시', '맹독'], falconer: ['깃털', '송곳발톱', '천공매'], rainer: ['빗줄기', '폭우', '화살비'],
+  priest: ['은총', '신성', '천상'], monk: ['기공', '철권', '무극'], exorcist: ['부적', '파사', '봉마'], oracle: ['별빛', '운명', '천궁'] };
+const MORE_STATUS = { pyro: { burn: 0.4, dur: 4 }, cryo: { slow: 0.5, dur: 2.5 }, storm: { stun: 0.5 }, necro: { mark: 0.15, dur: 5 }, trapper: { root: 1.2 }, sniper: { mark: 0.15, dur: 5 }, exorcist: { stun: 0.6 }, guardian: { stun: 0.5 }, monk: { stun: 0.4 }, lancer: { slow: 0.3, dur: 2 }, rainer: { slow: 0.3, dur: 2 } };
+const KIND_NAME = { proj: ['탄', '🔹'], circle: ['낙하', '🔻'], nova: ['폭발', '💫'], line: ['파동', '〰️'], zone: ['영역', '⭕'], arc: ['난격', '🌙'], barrage: ['세례', '🌧️'], dash: ['돌진', '💨'], chain: ['연쇄', '🔗'] };
+const KIND_DESC = { proj: '앞으로 날아가 맞은 곳에서 터지는', circle: '조준한 곳에 내리꽂히는', nova: '내 주변을 한꺼번에 휩쓰는', line: '앞으로 길게 뻗어 나가는', zone: '바닥에 남아 계속 피해를 주는', arc: '앞쪽 넓은 부채꼴을 연달아 베는', barrage: '조준한 곳 주변에 여러 번 쏟아지는', dash: '앞으로 내달리며 길 위의 적을 치는', chain: '적에서 적으로 튀어 다니는' };
+function moreSkill(cls, C, kind, n) {
+  const r = C.rank, M = [1.9, 2.8, 4.0, 5.6][r - 1];
+  const dmg = (C.skills.find((x) => x.dmg) || {}).dmg || (C.base === 'mg' || C.base === 'cl' ? 'm' : 'p');
+  const line = C.line || cls;
+  const word = Array.isArray(MORE_WORD[line]) ? MORE_WORD[line][r - 2] : MORE_WORD[cls];
+  const st = MORE_STATUS[line];
+  const T = {
+    proj: { mult: M, speed: 18, range: 11, radius: 0.6, explode: 1.6 + r * 0.2, cd: 7 },
+    circle: { mult: M * 1.25, range: 10, radius: 2.4 + r * 0.2, delay: 0.4, cd: 9 },
+    nova: { mult: M * 1.15, radius: 3 + r * 0.25, cd: 9 },
+    line: { mult: M * 1.2, len: 8 + r, width: 2, delay: 0.3, cd: 9 },
+    zone: { mult: M * 0.3, range: 9, radius: 2.8 + r * 0.2, dur: 5, tick: 0.5, cd: 14 },
+    arc: { mult: M * 1.1, range: 3 + r * 0.2, angle: 150, cd: 6 },
+    barrage: { mult: M * 0.8, range: 10, radius: 2, spreadR: 3.5, count: 4 + r, delay: 0.4, interval: 0.12, cd: 14 },
+    dash: { mult: M, dist: 5 + r * 0.5, width: 1.6, cd: 8 },
+    chain: { mult: M * 0.9, range: 11, jumps: 3 + r, jumpRange: 5, cd: 9 },
+  }[kind];
+  const [kn, ic] = KIND_NAME[kind];
+  return S(`${cls}_x${n}`, `${word} ${kn}`, ic, { kind, dmg, ...T, mult: Math.round(T.mult * 10) / 10, sp: [12, 18, 24, 30][r - 1] + (T.cd > 10 ? 6 : 0), color: C.color, ...(st ? { status: st } : {}),
+    desc: `${KIND_DESC[kind]} ${word}의 기술.${st ? (st.burn ? ' 불태워요.' : st.slow ? ' 느리게 해요.' : st.stun ? ' 잠깐 기절시켜요.' : st.root ? ' 묶어 둬요.' : ' 표식을 남겨요.') : ''}` });
+}
+for (const [cls, C] of Object.entries(CLASSES)) {
+  if (!C.rank) C.rank = 2;
+  if (C.rank > 4 || C.skills.length >= 6) continue;
+  const melee = C.base === 'sw' || cls === 'monk' || C.line === 'monk';
+  const pref = melee ? ['arc', 'dash', 'nova', 'line', 'circle', 'chain', 'barrage', 'zone', 'proj'] : ['circle', 'line', 'barrage', 'chain', 'zone', 'proj', 'nova', 'arc', 'dash'];
+  const have = new Set(C.skills.map((x) => x.kind));
+  const kinds = pref.filter((k) => !have.has(k)).slice(0, 6 - C.skills.length);
+  kinds.forEach((k, i) => C.skills.push(moreSkill(cls, C, k, i + 1)));
+}
 // ───────── 5 · 6랭크: 계열의 끝 (새 스킬 4개씩 — 앞 랭크 스킬보다 훨씬 강해서 단축키를 새로 채우게 됨) ─────────
 // [5랭크 이름, 설명, [스킬 이름·아이콘 ×4]], [6랭크 …]
 const HIGH = {
@@ -364,11 +403,13 @@ const HIGH = {
   exorcist: [['천사', '하늘의 뜻을 전하는 퇴마사.', [['봉마 부적', '📜'], ['오행진', '☯️'], ['파사 화염', '🕯️'], ['결계 붕괴', '⛓']]], ['신선', '세상의 이치를 깨달은 퇴마의 끝.', [['천라 결계', '🔯'], ['뇌정 부적', '⚡'], ['만다라', '🪷'], ['승천', '🌄']]]],
   oracle: [['성좌의 예언자', '별자리를 읽는 예언자.', [['성좌 낙하', '♈'], ['운명 교차', '✖️'], ['별의 장막', '🌌'], ['예정된 파멸', '⏳']]], ['시간의 주인', '시간마저 다루는 예언자.', [['시간 정지', '⏸️'], ['영겁의 별', '🌟'], ['운명 재편', '🔄'], ['종언', '🔚']]]],
 };
+const HIGH_EXTRA = {"guardian": [[["수호의 낙인", "🔰"], ["방패 폭풍", "🌪"]], [["불굴의 함성", "📣"], ["천상 방벽", "🪟"]]], "berserker": [[["피의 축제", "🎪"], ["광전 난타", "🔨"]], [["파멸의 도끼", "🪚"], ["광기의 폭주", "🐗"]]], "lancer": [[["회전 창격", "🔄"], ["하늘 꿰기", "🪝"]], [["용의 숨결 창", "💨"], ["천창 낙하", "🪂"]]], "dancer": [[["나비의 춤", "🦋"], ["칼날 꽃비", "🏵️"]], [["월하 검무", "🎑"], ["만화경 베기", "🔮"]]], "pyro": [[["화염 채찍", "🪢"], ["불꽃 해일", "🌊"]], [["불사조 강림", "🐦‍🔥"], ["화산 분화", "🌋"]]], "cryo": [[["눈사태", "🏂"], ["얼음 꽃", "🌨"]], [["빙하 낙하", "🧊"], ["서리 왕관", "👑"]]], "storm": [[["전격 채찍", "🪄"], ["뇌광 구체", "🔮"]], [["천둥 왕좌", "🪑"], ["폭풍 군단", "🌩"]]], "necro": [[["해골 폭탄", "💣"], ["망령의 손", "✋"]], [["뼈의 군주", "🦴"], ["저승 문", "🚪"]]], "sniper": [[["관통탄 연사", "📍"], ["섬광탄", "📸"]], [["절대 조준", "🎯"], ["초장거리 사격", "🔭"]]], "trapper": [[["덩굴 감옥", "🪤"], ["독침 폭풍", "🦂"]], [["숲의 포옹", "🌲"], ["만개한 독꽃", "🌺"]]], "falconer": [[["사냥매의 시선", "👁️"], ["발톱 난무", "🪶"]], [["천공 사냥", "🏹"], ["매 군단", "🦅"]]], "rainer": [[["안개비", "🌫"], ["우박 화살", "🧊"]], [["뇌우 화살", "⛈"], ["천상의 폭포", "💦"]]], "priest": [[["정화의 빛", "✨"], ["신성 방패", "🛡️"]], [["빛의 심판", "⚖"], ["성역 강림", "🏛️"]]], "monk": [[["철산고", "🏯"], ["연환각", "🦵"]], [["천마 신권", "🐎"], ["일권 필살", "💥"]]], "exorcist": [[["봉인 사슬", "🔗"], ["부적 폭풍", "🀄"]], [["천벌 부적", "🧧"], ["금강 결계", "💠"]]], "oracle": [[["별의 눈물", "💧"], ["운명의 실", "🧵"]], [["시간 역행", "⏪"], ["영원의 별자리", "🌠"]]]};
+for (const [l, [a, b]] of Object.entries(HIGH_EXTRA)) { HIGH[l][0][2].push(...a); HIGH[l][1][2].push(...b); }
 for (const [line, ranks] of Object.entries(HIGH)) {
   const r3 = CLASSES[line + '3'].skills, r4 = CLASSES[line + '4'].skills, L = CLASSES[line];
   ranks.forEach(([name, desc, sk], i) => {
     const rk = i + 5, mul = rk === 5 ? 1.55 : 2.2;
-    const src = rk === 5 ? [r3[0], r3[1], r4[0], r3[2]] : [r4[0], r4[1], r4[2], r3[0]];
+    const src = rk === 5 ? [r3[0], r3[1], r4[0], r3[2], r4[1], r4[2]] : [r4[0], r4[1], r4[2], r3[0], r3[1], r3[2]];
     const skills = sk.map(([nm, ic], j) => {
       const b = src[j];
       const o = { ...b, id: `${line}${rk}_${j}`, name: nm, icon: ic, combo: b.combo ? b.combo.map((c) => ({ ...c, mult: c.mult ? Math.round(c.mult * mul * 10) / 10 : c.mult })) : undefined };
@@ -386,6 +427,29 @@ for (const [line, ranks] of Object.entries(HIGH)) {
     CLASSES[id] = { base: L.base, rank: rk, line, name, icon: L.icon, color: L.color, desc, skills };
     LINES[line].push(id);
   });
+}
+/** 스킬 한 번의 대략적인 위력 (여러 번 맞히는 스킬 · 연속기 포함) — 밸런스용 */
+function skillPower(s) {
+  if (!s.mult) return 0;
+  let m = s.mult;
+  if (s.kind === 'zone' || s.kind === 'orbit') m *= Math.min(14, (s.dur || 4) / (s.tick || 0.5)) * 0.45;
+  if (s.kind === 'barrage' || s.kind === 'traps') m *= (s.count || 3) * 0.55;
+  if (s.kind === 'proj' && s.count > 1) m *= s.count * 0.6;
+  if (s.kind === 'chain') m *= 1 + (s.jumps || 3) * 0.35;
+  if (s.combo) m += s.combo.reduce((a, c) => a + (c.mult || s.mult) * (c.count > 1 ? c.count * 0.6 : 1), 0) * 0.8;
+  return m / Math.max(4, s.cd || 6) * 6;
+}
+const rankPower = (id) => { const k = CLASSES[id].skills.filter((x) => x.mult); return k.length ? k.reduce((a, x) => a + skillPower(x), 0) / k.length : 0; };
+// 랭크가 오를수록 확실히 세게: 각 계열에서 앞 랭크보다 평균 위력이 1.3배 이상이 되도록 맞춤
+for (const line of Object.values(LINES)) {
+  const chain = [CLASSES[line[0]].base, ...line];
+  for (let i = 1; i < chain.length; i++) {
+    const prev = rankPower(chain[i - 1]), cur = rankPower(chain[i]), want = prev * 1.3;
+    if (cur > 0 && cur < want) {
+      const f = want / cur;
+      for (const x of CLASSES[chain[i]].skills) { if (x.mult) x.mult = Math.round(x.mult * f * 10) / 10; if (x.combo) x.combo = x.combo.map((c) => (c.mult ? { ...c, mult: Math.round(c.mult * f * 10) / 10 } : c)); }
+    }
+  }
 }
 for (const [id, c] of Object.entries(CLASSES)) { c.id = id; if (!c.rank) c.rank = 2; for (const s of c.skills) s.cls = id; }
 const SKILLS = {};
@@ -868,5 +932,6 @@ module.exports = {
   CHAPTERS, MAX_LV, CLASS_MAX, MAX_RANK, RANK_LV, SKILL_MAX, STATS, STAT_NAMES, STAT_DESC, expNeed, classNeed,
   BASE, CLASSES, SKILLS, ADVANCE, LINES, advOptions, PETS, MOBS, mobStats, ZONES, THEMES, NPCS, QUESTS,
   RARITY, ITEM_BASES, TIER_NAMES, BONUS_KEYS, BONUS_NAMES, POTIONS, potKey, ENHANCE, SHRINES, EVENTS, STYLE,
+  skillPower, rankPower,
   GATHER, MATS, PROFS, PROF_MAX, profNeed, CONS, RECIPES,
 };

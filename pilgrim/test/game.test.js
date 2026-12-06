@@ -14,11 +14,14 @@ function setup(base = 'sw', opts = {}) {
   return { w, p };
 }
 
-test('데이터: 모든 클래스에 스킬 3개, 전직 경로가 올바르다', () => {
+test('데이터: 모든 클래스에 스킬 6개, 전직 경로가 올바르다', () => {
   for (const [b, adv] of Object.entries(D.ADVANCE)) {
     assert.ok(D.CLASSES[b] && D.CLASSES[b].rank === 1);
     assert.strictEqual(adv.length, 4);
-    for (const id of adv) { assert.strictEqual(D.CLASSES[id].base, b); assert.strictEqual(D.CLASSES[id].skills.length, 3); }
+    for (const id of adv) { assert.strictEqual(D.CLASSES[id].base, b); assert.strictEqual(D.CLASSES[id].skills.length, 6); }
+  }
+  for (const c of Object.values(D.CLASSES)) assert.ok(c.skills.length >= 6, c.id);
+  {
   }
   for (const s of Object.values(D.SKILLS)) assert.ok(s.kind && s.name && s.desc, s.id);
   for (const z of D.ZONES) if (!z.town) { for (const m of z.mobs) assert.ok(D.MOBS[m], m); assert.ok(D.MOBS[z.boss].boss); }
@@ -698,4 +701,15 @@ test('캐릭터 만들기: 성별 · 머리 모양 · 머리색 · 눈 색', () 
   assert.ok(c.owned.includes('hair:twin'));
   const m = newChar({ id: 'y', name: 'Y', base: 'sw', look: { hs: 'long', hc: 'javascript:' } });
   assert.strictEqual(m.look.sex, 'm'); assert.strictEqual(m.look.hair, 'none'); assert.ok(!m.look.hc);
+});
+
+test('각성 연속기: 전직하면 이전 랭크 스킬에 연속 단계가 붙고, 상위 랭크 스킬은 더 세다', () => {
+  const { w, p } = setup('mg');
+  const s0 = D.SKILLS.mg_quake;
+  assert.ok(!w.comboOf(p.char, s0));
+  w.debugClass(p, 'pyro3');
+  const cb = w.comboOf(p.char, s0);
+  assert.strictEqual(cb.length, 2, '3랭크면 1랭크 스킬에 각성 2단계');
+  assert.ok(/각성/.test(cb[0].name));
+  for (const line of Object.values(D.LINES)) for (let i = 1; i < line.length; i++) assert.ok(D.rankPower(line[i]) >= D.rankPower(line[i - 1]) * 1.25, `${line[i]} 가 더 셈`);
 });

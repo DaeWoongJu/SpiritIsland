@@ -283,3 +283,4 @@ h3 { color: var(--gold2); font-size: 1.2em; }
 .recipe.locked { opacity: .5; }
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
 .sp-pool { background: rgba(255,220,120,.12); border-radius: 8px; padding: 5px 8px; margin: 6px 0; }
+.awk { color: #ffd060; font-size: 11px; }

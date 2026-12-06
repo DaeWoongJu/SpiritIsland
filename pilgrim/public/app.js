@@ -259,8 +259,9 @@ window.addEventListener('keydown', (e) => {
   const code = e.code;
   if (MOVE_KEYS[code] || code === 'Space') { app.keys.add(code); e.preventDefault(); return; }
   if (e.repeat) return;
-  const num = /^Digit([1-8])$/.exec(code);
-  if (num) { useSlot(Number(num[1]) - 1); e.preventDefault(); return; }
+  const num = /^Digit([0-9])$/.exec(code);
+  if (num) { useSlot((Number(num[1]) + 9) % 10); e.preventDefault(); return; }
+  if (code === 'Minus' || code === 'Equal') { useSlot(code === 'Minus' ? 10 : 11); e.preventDefault(); return; }
   switch (code) {
     case 'ShiftLeft': case 'ShiftRight': dodge(); break;
     case 'Tab': cycleTarget(); e.preventDefault(); break;
@@ -294,6 +295,7 @@ view.addEventListener('touchstart', (e) => { const t = e.touches[0]; app.mouse.x
 view.addEventListener('touchmove', (e) => { const t = e.touches[0]; app.mouse.x = t.clientX; app.mouse.y = t.clientY; e.preventDefault(); }, { passive: false });
 view.addEventListener('touchend', () => { app.touch = false; });
 
+const HB = 12, HB_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '='];
 function useSlot(i) {
   const s = app.sheet;
   if (!s) return;
@@ -499,11 +501,11 @@ function renderHud() {
   slots.forEach((el) => {
     const i = Number(el.dataset.i);
     let cd = 0, nosp = false;
-    if (i < 8) { const id = s.hotbar[i]; if (id) { cd = me.cds[id] || 0; const sk = app.cat.skills[id]; const lv = s.skills[id] || 1; nosp = me.sp < Math.round(sk.sp * (1 + 0.12 * (lv - 1))); } }
-    else if (i === 10) cd = me.dg || 0;
-    else { cd = me.pot; el.querySelector('.cnt').textContent = potCount(i === 8 ? 'hp' : 'sp'); }
+    if (i < HB) { const id = s.hotbar[i]; if (id) { cd = me.cds[id] || 0; const sk = app.cat.skills[id]; const lv = s.skills[id] || 1; nosp = me.sp < Math.round(sk.sp * (1 + 0.12 * (lv - 1))); } }
+    else if (i === 102) cd = me.dg || 0;
+    else { cd = me.pot; el.querySelector('.cnt').textContent = potCount(i === 100 ? 'hp' : 'sp'); }
     const c = el.querySelector('.cd');
-    const cbOn = i < 8 && me.cb && me.cb.id === s.hotbar[i];
+    const cbOn = i < HB && me.cb && me.cb.id === s.hotbar[i];
     if (cbOn) { c.classList.remove('hidden'); c.classList.add('cbn'); c.textContent = `▶${me.cb.st}단`; }
     else { c.classList.remove('cbn'); if (cd > 0) { c.classList.remove('hidden'); c.textContent = cd >= 1 ? Math.ceil(cd) : cd.toFixed(1); } else c.classList.add('hidden'); }
     el.classList.toggle('combo', !!cbOn);
@@ -545,24 +547,24 @@ function renderHotbar() {
   const s = app.sheet;
   if (!s) return;
   let html = '';
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < HB; i++) {
     const id = s.hotbar[i];
     const sk = id && app.cat.skills[id];
-    html += `<div class="slot ${sk ? '' : 'empty'} ${app.pickSlot ? 'pick' : ''}" data-i="${i}" ${sk ? `data-tip="skill:${id}"` : ''}><span class="key">${i + 1}</span>${sk ? sk.icon : ''}${sk ? `<span class="slv">${s.skills[id]}</span>` : ''}<div class="cd hidden"></div></div>`;
+    html += `<div class="slot ${sk ? '' : 'empty'} ${app.pickSlot ? 'pick' : ''}" data-i="${i}" ${sk ? `data-tip="skill:${id}"` : ''}><span class="key">${HB_KEYS[i]}</span>${sk ? sk.icon : ''}${sk ? `<span class="slv">${s.skills[id]}</span>` : ''}<div class="cd hidden"></div></div>`;
   }
-  html += `<div class="slot sep" data-i="8" data-tip="pot:hp"><span class="key">Q</span>${bestPot('hp').icon}<span class="cnt">${potCount('hp')}</span><div class="cd hidden"></div></div>`;
-  html += `<div class="slot" data-i="9" data-tip="pot:sp"><span class="key">E</span>${bestPot('sp').icon}<span class="cnt">${potCount('sp')}</span><div class="cd hidden"></div></div>`;
-  html += `<div class="slot sep" data-i="10" title="구르기 (Shift / 마우스 오른쪽): 움직이는 방향으로 빠르게 굴러 잠깐 무적"><span class="key">⇧</span>💨<div class="cd hidden"></div></div>`;
+  html += `<div class="slot sep" data-i="100" data-tip="pot:hp"><span class="key">Q</span>${bestPot('hp').icon}<span class="cnt">${potCount('hp')}</span><div class="cd hidden"></div></div>`;
+  html += `<div class="slot" data-i="101" data-tip="pot:sp"><span class="key">E</span>${bestPot('sp').icon}<span class="cnt">${potCount('sp')}</span><div class="cd hidden"></div></div>`;
+  html += `<div class="slot sep" data-i="102" title="구르기 (Shift / 마우스 오른쪽): 움직이는 방향으로 빠르게 굴러 잠깐 무적"><span class="key">⇧</span>💨<div class="cd hidden"></div></div>`;
   $('#hotbar').innerHTML = html;
   for (const el of document.querySelectorAll('#hotbar .slot')) {
     const i = Number(el.dataset.i);
     el.onclick = () => {
-      if (app.pickSlot && i < 8) { cmd({ t: 'hotbar', slot: i, id: app.pickSlot }); app.pickSlot = null; return; }
-      if (i < 8) useSlot(i); else if (i === 10) dodge(); else cmd({ t: 'potion', k: i === 8 ? 'hp' : 'sp' });
+      if (app.pickSlot && i < HB) { cmd({ t: 'hotbar', slot: i, id: app.pickSlot }); app.pickSlot = null; return; }
+      if (i < HB) useSlot(i); else if (i === 102) dodge(); else cmd({ t: 'potion', k: i === 100 ? 'hp' : 'sp' });
     };
-    el.oncontextmenu = (e) => { e.preventDefault(); if (i < 8) cmd({ t: 'hotbar', slot: i, id: null }); };
+    el.oncontextmenu = (e) => { e.preventDefault(); if (i < HB) cmd({ t: 'hotbar', slot: i, id: null }); };
     el.ondragover = (e) => e.preventDefault();
-    el.ondrop = (e) => { e.preventDefault(); const id = e.dataTransfer.getData('text/skill'); if (id && i < 8) cmd({ t: 'hotbar', slot: i, id }); };
+    el.ondrop = (e) => { e.preventDefault(); const id = e.dataTransfer.getData('text/skill'); if (id && i < HB) cmd({ t: 'hotbar', slot: i, id }); };
   }
 }
 
@@ -743,14 +745,16 @@ function winSkill() {
   const tabs = s.classes.map((c) => `<button class="${c.id === app.skillTab ? 'on' : ''}" data-tab="${c.id}">${clsOf(c.id).icon} ${clsOf(c.id).name}</button>`).join('');
   const C2 = clsOf(app.skillTab);
   const cl = s.classes.find((c) => c.id === app.skillTab);
+  const myRank = s.classes.length, tabRank = s.classes.findIndex((c) => c.id === app.skillTab) + 1, awk = Math.min(2, myRank - tabRank);
   const list = C2.skills.map((sk) => {
     const lv = s.skills[sk.id] || 0;
     return `<div class="sk"><div class="ic ${lv ? '' : 'locked'}" draggable="${lv ? 'true' : 'false'}" data-drag="${sk.id}" data-tip="skill:${sk.id}">${sk.icon}</div>
-      <div class="info"><b>${esc(sk.name)}</b> <span class="lv">Lv.${lv}/${app.cat.consts.skillMax}</span><div class="hint">${esc(sk.desc)}</div><div class="hint">SP ${sk.sp} · 재사용 ${sk.cd}초</div></div>
+      <div class="info"><b>${esc(sk.name)}</b> <span class="lv">Lv.${lv}/${app.cat.consts.skillMax}</span>${awk > 0 && sk.mult ? ` <span class="awk">✨각성 연속기 +${awk}</span>` : ''}<div class="hint">${esc(sk.desc)}</div><div class="hint">SP ${sk.sp} · 재사용 ${sk.cd}초</div></div>
       <div style="display:flex;flex-direction:column;gap:4px">${s.skillPts.all > 0 && lv < app.cat.consts.skillMax ? `<button class="small primary" data-up="${sk.id}">＋ 배우기</button>` : ''}${lv ? `<button class="small" data-pick="${sk.id}">단축키에</button>` : ''}</div></div>`;
   }).join('');
   return `<div class="ctabs">${tabs}</div>
     <div class="sp-pool">📘 스킬 포인트 <b>${s.skillPts.all || 0}</b> <span class="hint">— 어느 클래스 스킬에나 쓸 수 있어요. 레벨 3마다 · 클래스 레벨마다 · 전직할 때(+2) 받아요. 전직을 미뤄도 클래스 경험치는 모아 뒀다가 넘겨 줘요${s.carry ? ` (모아 둔 경험치 ${s.carry.toLocaleString()})` : ''}.</span></div>
+    ${tabRank === myRank ? '<div class="hint" style="color:#ffe080">⭐ 지금 랭크 스킬이 가장 강해요. 이 6개로 단축키를 채우면 제일 효율이 좋아요.</div>' : `<div class="hint">이전 랭크 스킬이에요. 위력은 지금 랭크보다 약하지만, 다시 누르면 각성 연속기가 이어져요.</div>`}
     <div class="hint" style="margin-bottom:6px">${esc(C2.desc)} · 클래스 레벨 ${cl.lv}/${app.cat.consts.classMax}${cl.need ? ` (경험치 ${cl.exp}/${cl.need})` : ''}</div>
     ${list}
     <p class="hint">스킬 아이콘을 아래 단축키 칸으로 끌어다 놓거나 「단축키에」를 누른 뒤 칸을 누르세요. 칸을 우클릭하면 비워요.</p>`;
