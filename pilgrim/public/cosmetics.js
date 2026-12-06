@@ -152,7 +152,7 @@ const TAIL = {
 
 const FY = EY - 0.1; // 그려진 눈 높이
 // ───────── 얼굴 꾸미기: 눈·눈썹·입 (머리 뼈 기준, 얼굴 앞에 얇게 붙임) ─────────
-const flat = (geo, mat, x, y, rz = 0, sx = 1, sy = 1, dz = 0) => mesh(geo, mat, [x, y, FZ + 0.025 + dz], [0, x * 0.9, rz], [sx, sy, 1]);
+const flat = (geo, mat, x, y, rz = 0, sx = 1, sy = 1, dz = 0) => { const m = mesh(geo, mat, [x, y, FZ + 0.025 + dz], [0, x * 0.9, rz], [sx, sy, 1]); m.userData.face = { dz, rz }; return m; };
 const disc = (r, n = 20) => new THREE.CircleGeometry(r, n);
 const arcG = (r, t, a0, a1) => new THREE.RingGeometry(r - t, r, 20, 1, a0, a1 - a0);
 const flatM = (c, o = {}) => M(c, { side: THREE.DoubleSide, ...o });
@@ -220,6 +220,58 @@ export const HAIR_COLOR = '#5a3a28';
 const SLOT = { hat: ['head', HATS], head: ['head', HEAD], facc: ['head', FACE], back: ['chest', BACK], tail: ['hips', TAIL], hair: ['head', HAIR], brow: ['head', BROW], eyes: ['head', EYES], mouth: ['head', MOUTH] };
 export const PROC_HATS = new Set(Object.keys(HATS));
 
+/** 머리 표면 (머리 뼈 기준): 얼굴 장식을 얼굴에 딱 붙이려고 실제 머리 모양을 재요 */
+const surfCache = new Map();
+function headSurface(model) {
+  let head = null;
+  model.traverse((o) => { if (!head && o.isSkinnedMesh && /_Head$/.test(o.name)) head = o; });
+  if (!head) return null;
+  const key = head.geometry.uuid;
+  if (surfCache.has(key)) return surfCache.get(key);
+  const sk = head.skeleton, bi = sk.bones.findIndex((b) => b.name === 'head');
+  if (bi < 0) { surfCache.set(key, null); return null; }
+  const mtx = new THREE.Matrix4().multiplyMatrices(sk.boneInverses[bi], head.bindMatrix);
+  const geo = head.geometry.clone(); geo.applyMatrix4(mtx);
+  const tmp = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  const rc = new THREE.Raycaster(), o = new THREE.Vector3(), d = new THREE.Vector3(0, 0, -1);
+  const memo = new Map();
+  const fn = (x, y) => {
+    const k = Math.round(x * 200) + ':' + Math.round(y * 200);
+    if (memo.has(k)) return memo.get(k);
+    o.set(x, y, 3); rc.set(o, d);
+    const h = rc.intersectObject(tmp, false)[0];
+    const r = h ? { z: h.point.z, n: h.face.normal.clone() } : null;
+    memo.set(k, r); return r;
+  };
+  surfCache.set(key, fn);
+  return fn;
+}
+/** 얼굴 장식(눈·눈썹·입)을 실제 얼굴 표면에 붙이고 표면 방향으로 눕힘 */
+function hugFace(obj, surf) {
+  obj.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4();
+  obj.traverse((m) => {
+    if (!m.isMesh) return;
+    // 머리 뼈 기준 위치 (obj 는 뼈 바로 밑에 붙어 있음, obj 자체는 원점)
+    const wp = new THREE.Vector3(); m.getWorldPosition(wp); obj.worldToLocal(wp);
+    let x = wp.x, y = wp.y;
+    if (!m.userData.face) { m.geometry.computeBoundingSphere(); const c = m.geometry.boundingSphere.center; x = c.x; y = c.y; }
+    const h = surf(x, y);
+    if (!h || h.z < FZ - 0.25) return;
+    const shift = h.z + 0.006 - (m.userData.face ? FZ + 0.025 : FZ + 0.03);
+    if (m.userData.face) {
+      // 부모 그룹이 있어도 머리 뼈 기준으로 맞춤
+      const lp = new THREE.Vector3(x, y, h.z + 0.008 + m.userData.face.dz * 0.6);
+      m.parent.updateMatrixWorld(true);
+      inv.copy(m.parent.matrixWorld).invert().multiply(obj.matrixWorld);
+      lp.applyMatrix4(inv);
+      m.position.copy(lp);
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), h.n.clone().normalize());
+      const e = new THREE.Euler().setFromQuaternion(q); e.z += m.userData.face.rz; m.rotation.copy(e);
+    } else m.position.z += shift;
+    if (m.material) { m.material.polygonOffset = true; m.material.polygonOffsetFactor = -2; m.material.polygonOffsetUnits = -2; }
+  });
+}
 /** 꾸미기를 모델 뼈에 붙임. 돌려주는 것: 움직이는 장식 목록 (날개·꼬리·둥실) */
 export function attachCosmetics(model, look, mats) {
   const live = [];
@@ -235,6 +287,7 @@ export function attachCosmetics(model, look, mats) {
     if (slot === 'facc' && FACE_POS[key]) { obj.position.set(...FACE_POS[key].p); obj.rotation.set(...FACE_POS[key].r); }
     b.add(obj);
     obj.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); mats.push(o.material); o.frustumCulled = false; } });
+    if (slot === 'eyes' || slot === 'brow' || slot === 'mouth') { const surf = headSurface(model); if (surf) try { hugFace(obj, surf); } catch { /* 그대로 둠 */ } }
     if (obj.userData.flap || obj.userData.sway || obj.userData.bob || obj.userData.flick) live.push(obj);
   }
   return live;
