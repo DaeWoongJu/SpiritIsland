@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>별빛 순례자</title>
+  <meta name="theme-color" content="#2a2440">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <!-- 첫 화면: 캐릭터 고르기 -->
+  <section id="home" class="screen">
+    <div class="home-wrap">
+      <div class="title-box">
+        <div class="logo">🌟</div>
+        <h1>별빛 순례자</h1>
+        <p class="sub">둘이서 떠나는 쿼터뷰 액션 RPG · 클래스를 쌓아 나만의 순례자를 키워 보세요</p>
+      </div>
+      <div class="home-grid">
+        <div class="panel">
+          <div class="panel-head"><h3>내 캐릭터</h3><button id="btn-new" class="small primary">＋ 새 캐릭터</button></div>
+          <div id="char-list" class="char-list"></div>
+        </div>
+        <div class="panel">
+          <h3>모험 떠나기</h3>
+          <div id="pick-info" class="pick-info hint">왼쪽에서 캐릭터를 고르세요.</div>
+          <div class="home-actions">
+            <button id="btn-create" class="primary big">👥 친구와 할 방 만들기</button>
+            <div class="join-row"><input id="in-code" maxlength="4" placeholder="방 코드"><button id="btn-join">친구 방 입장</button></div>
+            <div class="solo-row">
+              <button class="solo" data-bot="0">🧍 혼자 하기</button>
+              <button class="solo" data-bot="1">🤖 AI 동료와 둘이서</button>
+            </div>
+          </div>
+          <div class="home-links"><button class="btn-guide link">📖 게임 방법</button><button class="btn-sound link">🔊 소리</button></div>
+          <div id="lan" class="hint"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 캐릭터 만들기 -->
+  <div id="creator" class="modal hidden"><div class="modal-inner panel creator">
+    <h2>새 순례자 만들기</h2>
+    <label class="field">이름 <input id="cr-name" maxlength="12" placeholder="캐릭터 이름"></label>
+    <div id="cr-classes" class="cr-classes"></div>
+    <div class="cr-looks">
+      <div><b>머리색</b><div id="cr-hair" class="swatches"></div></div>
+      <div><b>옷 색</b><div id="cr-cloth" class="swatches"></div></div>
+      <div><b>머리 모양</b><div id="cr-face" class="swatches"></div></div>
+    </div>
+    <div class="row-end"><button id="cr-cancel">취소</button><button id="cr-ok" class="primary">만들기</button></div>
+  </div></div>
+
+  <!-- 대기실 -->
+  <section id="room" class="screen hidden">
+    <div class="panel room-card">
+      <div class="room-head"><h2>순례단 대기실</h2><div class="code-box">방 코드 <b id="room-code"></b><button id="btn-copy" class="small">초대 문구 복사</button></div></div>
+      <p class="hint" id="invite-hint"></p>
+      <div id="room-players" class="room-players"></div>
+      <div class="room-actions">
+        <button id="btn-bot" class="small">🤖 AI 동료 넣기</button>
+        <span style="flex:1"></span>
+        <button class="btn-guide small">📖 게임 방법</button>
+        <button id="btn-leave" class="small">나가기</button>
+        <button id="btn-start" class="primary">출발! ▶</button>
+      </div>
+      <div class="chat-box"><div id="room-chat" class="chat-log"></div><form class="chat-form" data-chat><input maxlength="200" placeholder="채팅"><button>보내기</button></form></div>
+    </div>
+  </section>
+
+  <!-- 게임 -->
+  <section id="game" class="screen hidden">
+    <canvas id="view"></canvas>
+    <canvas id="overlay"></canvas>
+    <div id="hud">
+      <div id="me-frame" class="me-frame"></div>
+      <div id="party" class="party"></div>
+      <div id="buffs" class="buffs"></div>
+      <div id="bossbar" class="bossbar hidden"></div>
+      <div id="zone-title" class="zone-title"></div>
+      <div class="mini-wrap"><div id="mini-name" class="mini-name"></div><canvas id="minimap" width="180" height="180"></canvas><div class="mini-btns"><button data-w="char" title="캐릭터 (C)">👤</button><button data-w="inv" title="가방 (I)">🎒</button><button data-w="skill" title="스킬 (K)">📘</button><button data-w="quest" title="퀘스트 (J)">📜</button><button data-w="map" title="지도 (M)">🗺</button><button data-w="menu" title="메뉴 (Esc)">⚙</button></div></div>
+      <div id="tracker" class="tracker"></div>
+      <div id="log" class="log"></div>
+      <div id="chatline" class="chatline hidden"><form data-chat><input maxlength="200" placeholder="채팅 (Enter로 보내기, Esc로 닫기)"></form></div>
+      <div id="bottom" class="bottom">
+        <div id="hotbar" class="hotbar"></div>
+        <div id="expbar" class="expbar"><i></i><span></span></div>
+      </div>
+      <div id="prompt" class="prompt hidden"></div>
+      <div id="deadbox" class="deadbox hidden"></div>
+      <div id="windows"></div>
+      <div id="banner" class="banner hidden"></div>
+    </div>
+  </section>
+
+  <div id="modal" class="modal hidden"><div class="modal-inner panel"></div></div>
+  <div id="tip" class="tip hidden"></div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="importmap">{ "imports": { "three": "/vendor/three/build/three.module.min.js", "three/addons/": "/vendor/three/examples/jsm/" } }</script>
+  <script src="/sound.js"></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

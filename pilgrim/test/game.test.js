@@ -1,0 +1,197 @@
+'use strict';
+// 별빛 순례자 — 규칙 엔진 테스트 (node --test)
+const test = require('node:test');
+const assert = require('node:assert');
+const D = require('../server/game/data');
+const { MAPS } = require('../server/game/maps');
+const { World, newChar, makeItem, calcStats } = require('../server/game/game');
+
+const run = (w, sec) => { for (let i = 0; i < sec * 20; i++) { w.tick(); w.flush(); } };
+function setup(base = 'sw', opts = {}) {
+  const w = new World();
+  const p = w.addPlayer('a', newChar({ id: 'ca', name: 'A', base }));
+  if (opts.bot) w.addPlayer('b', newChar({ id: 'cb', name: 'B', base: 'cl' }), { bot: true, leader: 'a' });
+  return { w, p };
+}
+
+test('데이터: 모든 클래스에 스킬 3개, 전직 경로가 올바르다', () => {
+  for (const [b, adv] of Object.entries(D.ADVANCE)) {
+    assert.ok(D.CLASSES[b] && D.CLASSES[b].rank === 1);
+    assert.strictEqual(adv.length, 4);
+    for (const id of adv) { assert.strictEqual(D.CLASSES[id].base, b); assert.strictEqual(D.CLASSES[id].skills.length, 3); }
+  }
+  for (const s of Object.values(D.SKILLS)) assert.ok(s.kind && s.name && s.desc, s.id);
+  for (const z of D.ZONES) if (!z.town) { for (const m of z.mobs) assert.ok(D.MOBS[m], m); assert.ok(D.MOBS[z.boss].boss); }
+  assert.strictEqual(D.QUESTS.length, 14);
+});
+
+test('지도: 입구·출구·석상 자리가 막혀 있지 않다', () => {
+  const w = new World();
+  for (const m of MAPS) {
+    const z = w.zone(m.id);
+    for (const pt of m.portals) assert.ok(!w.blockedAt(z, pt.x, pt.y - (pt.id === 'next' ? -2 : 2), 0.45), `${m.name} ${pt.id}`);
+    const [sx, sy] = m.arrive.start;
+    assert.ok(!w.blockedAt(z, sx, sy, 0.45), `${m.name} 도착 자리`);
+    if (m.warp) assert.ok(!w.blockedAt(z, m.warp.x, m.warp.y + 2, 0.45), `${m.name} 석상 앞`);
+  }
+});
+
+test('새 캐릭터: 첫 스킬을 배운 채, 장비를 낀 채로 시작', () => {
+  for (const b of Object.keys(D.BASE)) {
+    const c = newChar({ id: 'x', name: 'x', base: b });
+    assert.strictEqual(c.hotbar[0], D.CLASSES[b].skills[0].id);
+    assert.ok(c.equip.weapon && c.equip.armor);
+    const S = calcStats(c);
+    assert.ok(S.mhp > 100 && S.msp > 50);
+  }
+});
+
+test('사냥: 몬스터를 잡으면 경험치·실버·퀘스트가 오른다 (같은 지역 동료도)', () => {
+  const { w, p } = setup('sw', { bot: true });
+  w.travel(p, 1, 'start');
+  run(w, 0.2);
+  const z = w.zone(1);
+  const m = z.mobs.find((x) => x.team !== 'ally');
+  const bot = w.player('b');
+  const before = { exp: p.char.exp, silver: p.char.silver, bexp: bot.char.exp };
+  w.damage(z, m, { flat: 99999, src: 'a', team: 'ally' });
+  assert.ok(p.char.exp > before.exp);
+  assert.ok(p.char.silver > before.silver);
+  assert.ok(bot.char.exp > before.bexp, '동료도 경험치');
+  assert.strictEqual(p.char.qprog, 1);
+});
+
+test('레벨업 · 스탯 · 스킬 · 전직', () => {
+  const { w, p } = setup('mg');
+  const z = w.zone(0);
+  w.gainExp(p, 200000, z);
+  assert.ok(p.char.lv > 20);
+  assert.strictEqual(p.char.classes[0].lv, D.CLASS_MAX);
+  assert.ok(p.char.statPts > 0);
+  assert.strictEqual(w.command('a', { t: 'stat', s: 'int', n: 3 }), null);
+  assert.strictEqual(p.char.alloc.int, 3);
+  assert.strictEqual(w.command('a', { t: 'skillUp', id: 'mg_quake' }), null);
+  assert.strictEqual(p.char.skills.mg_quake, 1);
+  assert.ok(p.char.hotbar.includes('mg_quake'));
+  // 교관에게서 멀면 전직 불가
+  assert.match(w.command('a', { t: 'advance', cls: 'pyro' }), /교관/);
+  const npc = D.NPCS.find((n) => n.role === 'master');
+  p.x = npc.x; p.y = npc.y + 1.5;
+  assert.match(w.command('a', { t: 'advance', cls: 'sniper' }) || 'x', /x/); // 다른 계열은 무시
+  assert.strictEqual(p.char.classes.length, 1);
+  assert.strictEqual(w.command('a', { t: 'advance', cls: 'pyro' }), null);
+  assert.strictEqual(p.char.classes[1].id, 'pyro');
+  assert.strictEqual(p.char.skillPts.pyro, 1);
+});
+
+test('모든 스킬을 실제로 써도 오류가 없고, 범위 공격은 몬스터를 맞힌다', () => {
+  for (const id of Object.keys(D.SKILLS)) {
+    const { w, p } = setup(D.CLASSES[D.SKILLS[id].cls].base, { bot: true });
+    p.char.skills[id] = 3;
+    w.travel(p, 2, 'start');
+    const z = w.zone(2);
+    const m = w.spawnMob(z, 'wolf', 8, p.x, p.y - 3);
+    const t = w.player('b'); t.hp = 10; t.x = p.x + 1; t.y = p.y;
+    if (D.SKILLS[id].kind === 'revive') { t.hp = 0; t.dead = true; }
+    p.sp = 9999;
+    const r = w.useSkill(p, id, m.x, m.y);
+    assert.ok(r === null, `${id}: ${r}`);
+    run(w, 3);
+    const sk = D.SKILLS[id];
+    if (sk.mult && ['arc', 'nova', 'circle', 'line', 'proj', 'chain', 'blink', 'zone'].includes(sk.kind)) assert.ok(m.hp < m.mhp || !z.mobs.includes(m), `${id} 가 맞히지 못함`);
+    if (sk.kind === 'revive') assert.ok(!t.dead, '부활');
+  }
+});
+
+test('보스: 제단에 들어가면 깨어나 패턴(경고 장판)을 쓰고, 쓰러뜨리면 다음 지역이 열린다', () => {
+  const { w, p } = setup('sw');
+  w.travel(p, 1, 'start');
+  run(w, 4); // 보스 등장
+  const z = w.zone(1);
+  assert.ok(z.boss, '보스 등장');
+  p.char.quest = 1; // 보스 퀘스트
+  p.S.mhp = p.hp = 1e7;
+  p.x = z.map.arena.x; p.y = z.map.arena.y + 5;
+  let warned = false;
+  for (let i = 0; i < 20 * 20; i++) { w.tick(); if (z.warns.length) warned = true; w.flush(); }
+  assert.ok(z.boss.engaged, '보스가 깨어남');
+  assert.ok(warned, '경고 장판');
+  w.damage(z, z.boss, { flat: 1e9, src: 'a', team: 'ally' });
+  assert.ok(!z.boss);
+  assert.strictEqual(p.char.maxZone, 2);
+  assert.strictEqual(p.char.quest, 2);
+  assert.ok(z.drops.length >= 3, '보상');
+});
+
+test('쓰러짐 · 동료가 일으키기 · 다시 일어나기', () => {
+  const { w, p } = setup('sw', { bot: true });
+  const b = w.player('b');
+  w.travel(p, 1, 'start');
+  run(w, 0.5);
+  const z = w.zone(1);
+  w.damage(z, p, { flat: 1e9, src: 0, team: 'mob' });
+  assert.ok(p.dead);
+  // AI 동료가 와서 일으켜 줌
+  for (let i = 0; i < 20 * 10 && p.dead; i++) { w.tick(); w.flush(); }
+  assert.ok(!p.dead, 'AI 동료가 일으켜 줌');
+  w.damage(z, p, { flat: 1e9, src: 0, team: 'mob' });
+  w.removePlayer('b'); void b;
+  run(w, 3.1);
+  assert.strictEqual(w.command('a', { t: 'respawn' }), null);
+  assert.ok(!p.dead && p.hp > 0);
+});
+
+test('장비 · 상점 · 물약', () => {
+  const { w, p } = setup('ar');
+  const it = makeItem(1, 3, 'bow');
+  assert.ok(it.s.patk > 0 && Object.keys(it.s).length >= 4);
+  p.char.inv.push(it);
+  const atk = p.S.patk;
+  assert.strictEqual(w.command('a', { t: 'equip', uid: it.uid }), null);
+  assert.ok(p.S.patk > atk);
+  assert.ok(p.char.inv.some((x) => x.base === 'bow'), '원래 무기는 가방으로');
+  // 상점 (가까이 가야 함)
+  assert.match(w.command('a', { t: 'buy', pot: 'hp', n: 2 }), /상인/);
+  const shop = D.NPCS.find((n) => n.role === 'shop');
+  p.x = shop.x + 1.5; p.y = shop.y;
+  const silver = p.char.silver, pots = p.char.pots.hp;
+  assert.strictEqual(w.command('a', { t: 'buy', pot: 'hp', n: 2 }), null);
+  assert.strictEqual(p.char.pots.hp, pots + 2);
+  assert.strictEqual(p.char.silver, silver - 50);
+  p.hp = 10;
+  assert.strictEqual(w.command('a', { t: 'potion', k: 'hp' }), null);
+  assert.ok(p.hp > 10);
+  assert.match(w.command('a', { t: 'potion', k: 'hp' }), /대기/);
+});
+
+test('차원문: 잠긴 지역은 못 가고, 열리면 갈 수 있다', () => {
+  const { w, p } = setup('sw');
+  const town = MAPS[0];
+  const pt = town.portals[0];
+  p.x = pt.x; p.y = pt.y + 1;
+  assert.strictEqual(w.command('a', { t: 'portal', id: 'next' }), null);
+  assert.strictEqual(p.zone, 1);
+  const nx = MAPS[1].portals.find((x) => x.id === 'next');
+  p.x = nx.x; p.y = nx.y + 1;
+  assert.match(w.command('a', { t: 'portal', id: 'next' }), /보스/);
+  p.char.maxZone = 2;
+  assert.strictEqual(w.command('a', { t: 'portal', id: 'next' }), null);
+  assert.strictEqual(p.zone, 2);
+});
+
+test('긴 시간 돌려도 멈추지 않는다 (AI 동료와 사냥)', () => {
+  const { w, p } = setup('mg', { bot: true });
+  w.travel(p, 1, 'start');
+  p.S.mhp = p.hp = 1e6;
+  for (let i = 0; i < 20 * 60; i++) {
+    const z = w.zone(p.zone);
+    const m = w.nearestFoe(z, 'ally', p.x, p.y, 30);
+    if (m) w.input('a', { mx: Math.sign(m.x - p.x) * 0.7, my: Math.sign(m.y - p.y) * 0.7, ax: m.x, ay: m.y, atk: true });
+    if (i % 40 === 0) w.useSkill(p, 'mg_bolt', m ? m.x : p.x, m ? m.y : p.y - 3);
+    w.tick();
+    const v = w.view('a');
+    assert.ok(JSON.stringify(v).length < 60000);
+    w.flush();
+  }
+  assert.ok(p.char.kills > 0, '처치 ' + p.char.kills);
+});

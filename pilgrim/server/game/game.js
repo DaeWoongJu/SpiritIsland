@@ -1,0 +1,1326 @@
+'use strict';
+// 별빛 순례자 — 실시간 월드 시뮬레이션 (서버가 모든 계산, 화면은 결과만 그림)
+const D = require('./data');
+const { MAPS } = require('./maps');
+
+const DT = 0.05; // 1틱 = 0.05초
+const INV_MAX = 40;
+const rnd = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
+const r1 = (v) => Math.round(v * 10) / 10;
+
+// ───────────── 캐릭터 (저장되는 부분) ─────────────
+function newChar({ id, name, base, look }) {
+  const b = D.BASE[base] ? base : 'sw';
+  const c = {
+    id, name, base: b, look: { hair: look?.hair || '#5a3a28', cloth: look?.cloth || D.BASE[b].color, face: look?.face | 0 },
+    lv: 1, exp: 0, statPts: 0, alloc: { str: 0, con: 0, int: 0, spr: 0, dex: 0 },
+    classes: [{ id: b, lv: 1, exp: 0 }], skills: {}, skillPts: { [b]: 1 },
+    inv: [], equip: { weapon: null, armor: null, acc: null }, silver: 100, pots: { hp: 5, sp: 3 },
+    quest: 0, qprog: 0, maxZone: 1, zone: 0, hotbar: Array(8).fill(null), created: Date.now(), playTime: 0, kills: 0,
+  };
+  // 첫 스킬은 처음부터 배운 채로 시작
+  const first = D.CLASSES[b].skills[0].id;
+  c.skills[first] = 1; c.hotbar[0] = first;
+  c.equip.weapon = makeItem(1, 0, D.BASE[b].weapon, 0.6);
+  c.equip.armor = makeItem(1, 0, b === 'mg' || b === 'cl' ? 'robe' : 'armor', 0.6);
+  return c;
+}
+
+let itemSeq = Date.now() % 100000;
+/** 장비 만들기. tier = 지역 번호(1~7) */
+function makeItem(tier, rarity, baseKey, scale = 1) {
+  const t = clamp(tier | 0, 1, 7);
+  const base = D.ITEM_BASES[baseKey] ? baseKey : Object.keys(D.ITEM_BASES)[Math.floor(Math.random() * 8)];
+  const B = D.ITEM_BASES[base];
+  const R = D.RARITY[clamp(rarity | 0, 0, 4)];
+  const L = D.ZONES[t].lv[0] + 2;
+  const it = { uid: 'i' + (itemSeq++).toString(36) + Math.floor(Math.random() * 1296).toString(36), base, slot: B.slot, tier: t, rarity: R.id, lv: D.ZONES[t].lv[0], name: `${D.TIER_NAMES[t]} ${B.name}`, icon: B.icon, s: {} };
+  if (B.slot === 'weapon') {
+    const w = (10 + L * 5.5) * R.mult * scale;
+    if (B.patk) it.s.patk = Math.round(w * B.patk);
+    if (B.matk) it.s.matk = Math.round(w * B.matk);
+    if (B.crit) it.s.crit = B.crit;
+  } else if (B.slot === 'armor') {
+    const a = (4 + L * 1.6) * R.mult * scale;
+    it.s.def = Math.round(a * B.def);
+    it.s.mdef = Math.round(a * B.mdef);
+    it.s.hp = Math.round(L * 4 * R.mult * scale);
+  }
+  const nb = R.bonus + (B.slot === 'acc' ? 2 : 0);
+  for (let i = 0; i < nb; i++) {
+    const k = D.BONUS_KEYS[Math.floor(Math.random() * D.BONUS_KEYS.length)];
+    const v = k === 'hp' ? Math.round(10 + L * rnd(3, 6)) : k === 'crit' ? Math.max(1, Math.round(L * rnd(0.04, 0.08))) : Math.max(1, Math.round(1 + L * rnd(0.06, 0.16)));
+    it.s[k] = (it.s[k] || 0) + v;
+  }
+  it.price = Math.round((10 + L * 8) * (1 + R.id * 1.2) * (B.slot === 'acc' ? 1.2 : 1));
+  return it;
+}
+function rollRarity(boost = 0) {
+  const x = Math.random();
+  const r = x < 0.6 ? 0 : x < 0.86 ? 1 : x < 0.965 ? 2 : x < 0.996 ? 3 : 4;
+  return Math.min(4, r + boost);
+}
+
+/** 상위 클래스 = 지금 가장 높은 랭크 클래스 */
+const topClass = (c) => c.classes[c.classes.length - 1];
+const rankOf = (c) => c.classes.length;
+
+/** 능력치 계산 */
+function calcStats(c) {
+  const B = D.BASE[c.base];
+  const st = {};
+  for (const k of D.STATS) st[k] = B.start[k] + Math.floor(B.growth[k] * (c.lv - 1)) + (c.alloc[k] || 0);
+  const eq = { patk: 0, matk: 0, def: 0, mdef: 0, hp: 0, crit: 0 };
+  for (const it of Object.values(c.equip)) if (it) for (const [k, v] of Object.entries(it.s)) { if (k in st) st[k] += v; else eq[k] = (eq[k] || 0) + v; }
+  return {
+    ...st,
+    mhp: Math.round(100 + st.con * 17 + c.lv * 15 + eq.hp),
+    msp: Math.round(50 + st.spr * 6 + st.int * 2 + c.lv * 3),
+    patk: Math.round(10 + st.str * 2 + c.lv * 2 + eq.patk),
+    matk: Math.round(10 + st.int * 2 + c.lv * 2 + eq.matk),
+    def: Math.round(st.con * 0.5 + c.lv + eq.def),
+    mdef: Math.round(st.spr * 0.6 + c.lv * 0.6 + eq.mdef),
+    crit: Math.min(60, Math.round((5 + st.dex * 0.35 + eq.crit) * 10) / 10),
+    aspd: 1 + st.dex * 0.004,
+    spRegen: 1 + st.spr * 0.12,
+    heal: st.spr * 3 + c.lv * 4,
+  };
+}
+
+// ───────────── 월드 ─────────────
+class World {
+  constructor() {
+    this.time = 0;
+    this.players = [];
+    this.zs = new Map(); // 지역 상태 (사람이 있을 때만 움직임)
+    this.nextId = 1;
+    this.msgs = [];
+  }
+
+  uid() { return this.nextId++; }
+  player(id) { return this.players.find((p) => p.id === id); }
+  zone(id) {
+    let z = this.zs.get(id);
+    if (!z) {
+      const map = MAPS[id];
+      z = { id, map, def: D.ZONES[id], mobs: [], projs: [], gz: [], warns: [], drops: [], timers: [], fx: [], groups: [], boss: null, bossAt: 0 };
+      if (!map.town) {
+        const zd = D.ZONES[id];
+        map.spawns.forEach((s, gi) => {
+          const n = 3 + (gi % 2);
+          const g = { x: s.x, y: s.y, slots: [] };
+          for (let i = 0; i < n; i++) g.slots.push({ mob: null, at: 0, k: zd.mobs[(gi + i) % zd.mobs.length] });
+          z.groups.push(g);
+        });
+        z.bossAt = this.time + 3;
+      }
+      this.zs.set(id, z);
+    }
+    return z;
+  }
+  fx(z, e) { z.fx.push(e); }
+  note(p, text, kind = 'info') { if (p) (p.notes || (p.notes = [])).push({ text, kind }); }
+
+  // ───────── 플레이어 ─────────
+  addPlayer(id, char, opts = {}) {
+    const old = this.player(id);
+    if (old) return old;
+    const p = { id, name: char.name, bot: !!opts.bot, leader: opts.leader || null, char, zone: 0, x: 0, y: 0, f: Math.PI / 2,
+      hp: 1, sp: 1, dead: false, deadAt: 0, cds: {}, buffs: [], st: {}, atkCd: 0, lock: 0, slowMove: 0, potCd: 0,
+      inp: { mx: 0, my: 0, ax: 0, ay: 0, atk: false }, an: 0, ak: '', lastHurt: -99, reviving: null, dirty: true, notes: [], combatUntil: 0 };
+    p.S = calcStats(char);
+    p.hp = p.S.mhp; p.sp = p.S.msp;
+    this.players.push(p);
+    const zid = clamp(char.zone | 0, 0, Math.min(char.maxZone, D.ZONES.length - 1));
+    const m = MAPS[zid];
+    this.place(p, zid, zid ? m.warp.x : m.arrive.start[0], zid ? m.warp.y + 2 : m.arrive.start[1]);
+    return p;
+  }
+  removePlayer(id) {
+    const p = this.player(id);
+    if (!p) return;
+    this.players = this.players.filter((x) => x !== p);
+    for (const z of this.zs.values()) z.mobs = z.mobs.filter((m) => m.owner !== id);
+  }
+  place(p, zid, x, y) {
+    p.zone = zid; p.x = x; p.y = y; p.char.zone = zid;
+    p.reviving = null;
+    this.zone(zid);
+    p.dirty = true;
+  }
+  recalc(p) {
+    const ratioH = p.hp / (p.S.mhp || 1), ratioS = p.sp / (p.S.msp || 1);
+    p.S = calcStats(p.char);
+    p.hp = Math.min(p.S.mhp, Math.round(p.S.mhp * ratioH));
+    p.sp = Math.min(p.S.msp, Math.round(p.S.msp * ratioS));
+    p.dirty = true;
+  }
+  buffSum(e, k) { let s = 0; for (const b of e.buffs || []) if (b.v[k]) s += b.v[k]; return s; }
+  /** 최종 능력치 (강화 효과 반영) */
+  stat(e, k) {
+    if (e.isMob) return e[k] || 0;
+    const base = e.S[k];
+    if (k === 'crit') return base + this.buffSum(e, 'crit');
+    return base * (1 + this.buffSum(e, k));
+  }
+  moveSpeed(e) {
+    let s = e.isMob ? e.spd : 5.4 * (1 + this.buffSum(e, 'spd'));
+    const st = e.status;
+    if (st && st.slowUntil > this.time) s *= 1 - st.slowK;
+    return s;
+  }
+  stunned(e) { const st = e.status; return !!st && (st.stunUntil > this.time || st.freezeUntil > this.time); }
+  rooted(e) { const st = e.status; return !!st && st.rootUntil > this.time; }
+
+  // ───────── 충돌 ─────────
+  blockedAt(z, x, y, r) {
+    const m = z.map;
+    if (x < 1.2 || y < 1.2 || x > m.w - 1.2 || y > m.h - 1.2) return true;
+    for (const p of m.props) if (p.r && Math.hypot(p.x - x, p.y - y) < p.r + r) return true;
+    if (m.town) for (const n of D.NPCS) if (Math.hypot(n.x - x, n.y - y) < 0.7 + r) return true;
+    return false;
+  }
+  /** 미끄러지듯 이동 (막히면 축별로) */
+  moveBy(z, e, dx, dy, r = 0.45) {
+    if (!this.blockedAt(z, e.x + dx, e.y + dy, r)) { e.x += dx; e.y += dy; return true; }
+    if (!this.blockedAt(z, e.x + dx, e.y, r)) { e.x += dx; return true; }
+    if (!this.blockedAt(z, e.x, e.y + dy, r)) { e.y += dy; return true; }
+    return false;
+  }
+  /** 장애물에 걸리기 직전까지 직선으로 이동 */
+  sweep(z, e, ang, d, r = 0.45) {
+    const step = 0.25;
+    let moved = 0;
+    while (moved < d) {
+      const s = Math.min(step, d - moved);
+      const nx = e.x + Math.cos(ang) * s, ny = e.y + Math.sin(ang) * s;
+      if (this.blockedAt(z, nx, ny, r)) break;
+      e.x = nx; e.y = ny; moved += s;
+    }
+    return moved;
+  }
+
+  // ───────── 명령 ─────────
+  input(pid, inp) {
+    const p = this.player(pid);
+    if (!p || !inp) return;
+    const mx = Number(inp.mx) || 0, my = Number(inp.my) || 0;
+    const len = Math.hypot(mx, my);
+    p.inp.mx = len > 1 ? mx / len : mx; p.inp.my = len > 1 ? my / len : my;
+    if (Number.isFinite(inp.ax) && Number.isFinite(inp.ay)) { p.inp.ax = inp.ax; p.inp.ay = inp.ay; }
+    p.inp.atk = !!inp.atk;
+  }
+
+  command(pid, c) {
+    const p = this.player(pid);
+    if (!p || !c || typeof c.t !== 'string') return null;
+    const ch = p.char;
+    const z = this.zone(p.zone);
+    switch (c.t) {
+      case 'skill': return this.useSkill(p, c.id, Number(c.x), Number(c.y));
+      case 'potion': {
+        if (p.dead) return null;
+        const k = c.k === 'sp' ? 'sp' : 'hp';
+        if (p.potCd > this.time) return '물약 재사용 대기 중이에요.';
+        if (!(ch.pots[k] > 0)) return `${D.POTIONS[k].name}이 없어요. 마을 상점에서 살 수 있어요.`;
+        ch.pots[k]--;
+        p.potCd = this.time + 2;
+        if (k === 'hp') this.healP(p, p.S.mhp * D.POTIONS.hp.heal + p.char.lv * 6, z);
+        else { p.sp = Math.min(p.S.msp, p.sp + p.S.msp * D.POTIONS.sp.heal + p.char.lv * 2); this.fx(z, { k: 'sp', id: p.id }); }
+        p.dirty = true;
+        return null;
+      }
+      case 'stat': {
+        const n = clamp(c.n | 0 || 1, 1, 50);
+        if (!D.STATS.includes(c.s)) return null;
+        if (ch.statPts < n) return '스탯 포인트가 부족해요.';
+        ch.statPts -= n; ch.alloc[c.s] += n;
+        this.recalc(p);
+        return null;
+      }
+      case 'skillUp': {
+        const s = D.SKILLS[c.id];
+        if (!s || !ch.classes.some((x) => x.id === s.cls)) return null;
+        if (!(ch.skillPts[s.cls] > 0)) return `${D.CLASSES[s.cls].name} 스킬 포인트가 없어요.`;
+        const cur = ch.skills[s.id] || 0;
+        if (cur >= D.SKILL_MAX) return '이미 최고 레벨이에요.';
+        ch.skills[s.id] = cur + 1;
+        ch.skillPts[s.cls]--;
+        if (!cur && !ch.hotbar.includes(s.id)) { const i = ch.hotbar.indexOf(null); if (i >= 0) ch.hotbar[i] = s.id; }
+        p.dirty = true;
+        return null;
+      }
+      case 'hotbar': {
+        const i = c.slot | 0;
+        if (i < 0 || i > 7) return null;
+        const id = c.id && ch.skills[c.id] ? c.id : null;
+        const from = id ? ch.hotbar.indexOf(id) : -1;
+        if (from >= 0) ch.hotbar[from] = ch.hotbar[i];
+        ch.hotbar[i] = id;
+        p.dirty = true;
+        return null;
+      }
+      case 'equip': {
+        const idx = ch.inv.findIndex((x) => x.uid === c.uid);
+        if (idx < 0) return null;
+        const it = ch.inv[idx];
+        if (it.lv > ch.lv) return `레벨 ${it.lv}부터 착용할 수 있어요.`;
+        const old = ch.equip[it.slot];
+        ch.inv.splice(idx, 1);
+        if (old) ch.inv.push(old);
+        ch.equip[it.slot] = it;
+        this.recalc(p);
+        return null;
+      }
+      case 'unequip': {
+        const it = ch.equip[c.slot];
+        if (!it) return null;
+        if (ch.inv.length >= INV_MAX) return '가방이 가득 찼어요.';
+        ch.equip[c.slot] = null; ch.inv.push(it);
+        this.recalc(p);
+        return null;
+      }
+      case 'drop': case 'sell': {
+        const idx = ch.inv.findIndex((x) => x.uid === c.uid);
+        if (idx < 0) return null;
+        if (c.t === 'sell') {
+          if (!this.nearNpc(p, 'shop')) return '상인 곁에서만 팔 수 있어요.';
+          ch.silver += ch.inv[idx].price;
+        }
+        ch.inv.splice(idx, 1);
+        p.dirty = true;
+        return null;
+      }
+      case 'sellAll': {
+        if (!this.nearNpc(p, 'shop')) return '상인 곁에서만 팔 수 있어요.';
+        const maxR = c.rarity | 0;
+        let got = 0;
+        ch.inv = ch.inv.filter((it) => { if (it.rarity <= maxR) { got += it.price; return false; } return true; });
+        ch.silver += got;
+        p.dirty = true;
+        this.note(p, `🪙 ${got} 실버를 받았어요.`);
+        return null;
+      }
+      case 'buy': {
+        if (!this.nearNpc(p, 'shop')) return '상인 곁에서만 살 수 있어요.';
+        if (c.pot === 'hp' || c.pot === 'sp') {
+          const n = clamp(c.n | 0 || 1, 1, 99);
+          const cost = D.POTIONS[c.pot].price * n;
+          if (ch.silver < cost) return '실버가 부족해요.';
+          ch.silver -= cost; ch.pots[c.pot] += n;
+        } else {
+          const stock = this.shopStock(p).find((x) => x.base === c.base);
+          if (!stock) return null;
+          if (ch.silver < stock.cost) return '실버가 부족해요.';
+          if (ch.inv.length >= INV_MAX) return '가방이 가득 찼어요.';
+          ch.silver -= stock.cost;
+          ch.inv.push(makeItem(stock.tier, 1, stock.base));
+        }
+        p.dirty = true;
+        return null;
+      }
+      case 'advance': {
+        if (!this.nearNpc(p, 'master')) return '교관 이든 곁에서만 전직할 수 있어요.';
+        const top = topClass(ch);
+        if (rankOf(ch) >= D.MAX_RANK) return '이미 최고 랭크예요.';
+        if (top.lv < D.CLASS_MAX) return `클래스 레벨 ${D.CLASS_MAX}을 채워야 해요.`;
+        const opts = D.ADVANCE[ch.base].filter((id) => !ch.classes.some((x) => x.id === id));
+        if (!opts.includes(c.cls)) return null;
+        ch.classes.push({ id: c.cls, lv: 1, exp: 0 });
+        ch.skillPts[c.cls] = (ch.skillPts[c.cls] || 0) + 1;
+        this.fx(z, { k: 'lvup', id: p.id, c: D.CLASSES[c.cls].color });
+        this.msgs.push({ text: `🎉 ${p.name}님이 ${rankOf(ch)}랭크 「${D.CLASSES[c.cls].name}」(으)로 전직했어요!`, kind: 'good' });
+        p.dirty = true;
+        return null;
+      }
+      case 'portal': {
+        if (p.dead) return null;
+        const pt = z.map.portals.find((x) => x.id === c.id);
+        if (!pt || Math.hypot(pt.x - p.x, pt.y - p.y) > 3.2) return null;
+        if (pt.id === 'next' && !this.unlocked(pt.to)) return `🔒 ${D.ZONES[pt.to - 1].name}의 보스를 쓰러뜨려야 열려요.`;
+        this.travel(p, pt.to, pt.id === 'next' ? 'start' : 'fromNext');
+        return null;
+      }
+      case 'warp': {
+        if (p.dead) return null;
+        const zid = c.zone | 0;
+        const atStatue = (z.map.town && this.nearNpc(p, 'warp')) || (z.map.warp && Math.hypot(z.map.warp.x - p.x, z.map.warp.y - p.y) < 3.2);
+        if (!atStatue) return '별의 석상 곁에서만 순간이동할 수 있어요.';
+        if (zid < 0 || zid >= D.ZONES.length || !this.unlocked(zid)) return '아직 가 보지 못한 곳이에요.';
+        this.travel(p, zid, 'warp');
+        return null;
+      }
+      case 'revive': {
+        const t = this.player(c.target);
+        if (!t || !t.dead || t.zone !== p.zone || p.dead) return null;
+        if (dist(p, t) > 2.6) return '쓰러진 동료 곁으로 가세요.';
+        p.reviving = { target: t.id, until: this.time + 3, x: p.x, y: p.y };
+        return null;
+      }
+      case 'respawn': {
+        if (!p.dead) return null;
+        if (this.time - p.deadAt < 3) return '잠시 뒤에 일어날 수 있어요.';
+        p.dead = false;
+        p.hp = Math.round(p.S.mhp * 0.5); p.sp = Math.round(p.S.msp * 0.5);
+        p.status = null; p.buffs = [];
+        const m = z.map;
+        if (m.warp) this.place(p, p.zone, m.warp.x, m.warp.y + 2); else this.place(p, 0, m.arrive.start[0], m.arrive.start[1]);
+        p.invuln = this.time + 2;
+        return null;
+      }
+      default: return null;
+    }
+  }
+
+  unlocked(zid) { return zid === 0 || this.players.some((x) => !x.bot && x.char.maxZone >= zid) || this.players.every((x) => x.char.maxZone >= zid); }
+  nearNpc(p, role) {
+    if (p.zone !== 0) return false;
+    const n = D.NPCS.find((x) => x.role === role);
+    return !!n && Math.hypot(n.x - p.x, n.y - p.y) < 3.6;
+  }
+  shopStock(p) {
+    const tier = clamp(p.char.maxZone, 1, 7);
+    return Object.keys(D.ITEM_BASES).map((base) => {
+      const it = makeItem(tier, 1, base);
+      return { base, tier, name: it.name, icon: it.icon, slot: it.slot, lv: it.lv, cost: it.price * 4 };
+    });
+  }
+  travel(p, zid, how) {
+    const m = MAPS[zid];
+    const [x, y] = how === 'warp' ? (m.warp ? [m.warp.x, m.warp.y + 2] : m.arrive.start) : m.arrive[how];
+    this.place(p, zid, x, y);
+    if (zid > 0 && zid > (p.char.visited || 0)) p.char.visited = zid;
+    // AI 동료는 함께 이동
+    for (const b of this.players) if (b.bot && b.leader === p.id && b.zone !== zid) this.place(b, zid, x + 1.2, y + 0.6);
+    // 소환수도 함께
+    for (const z of this.zs.values()) {
+      for (const m2 of z.mobs) if (m2.owner === p.id) { m2.moveTo = zid; }
+      const moving = z.mobs.filter((m2) => m2.moveTo === zid && z.id !== zid);
+      if (moving.length) { z.mobs = z.mobs.filter((m2) => !moving.includes(m2)); const nz = this.zone(zid); for (const m2 of moving) { m2.x = x + rnd(-1, 1); m2.y = y + rnd(-1, 1); m2.target = null; nz.mobs.push(m2); } }
+    }
+  }
+
+  // ───────── 스킬 ─────────
+  skillLv(p, id) { return p.char.skills[id] || 0; }
+  useSkill(p, id, ax, ay) {
+    const s = D.SKILLS[id];
+    if (!s || p.dead) return null;
+    const lv = this.skillLv(p, id);
+    if (!lv) return '아직 배우지 않은 스킬이에요.';
+    if (this.stunned(p)) return null;
+    if (p.zone === 0) return '마을에서는 스킬을 쓸 수 없어요.';
+    if ((p.cds[id] || 0) > this.time) return null;
+    if (p.lock > this.time) return null;
+    const cost = Math.round(s.sp * (1 + 0.12 * (lv - 1)));
+    if (p.sp < cost) return 'SP가 부족해요.';
+    if (!Number.isFinite(ax) || !Number.isFinite(ay)) { ax = p.x + Math.cos(p.f) * 4; ay = p.y + Math.sin(p.f) * 4; }
+    const z = this.zone(p.zone);
+    if (s.kind === 'revive' && !this.players.some((t) => t.dead && t.zone === p.zone && dist(t, p) <= s.radius)) return '주변에 쓰러진 동료가 없어요.';
+    p.sp -= cost;
+    p.cds[id] = this.time + s.cd * (1 - Math.min(0.5, this.buffSum(p, 'cdr')));
+    p.f = Math.atan2(ay - p.y, ax - p.x);
+    p.an++; p.ak = s.kind === 'dash' ? 'dash' : s.kind === 'arc' || s.kind === 'nova' ? 'swing' : 'cast';
+    p.lock = this.time + (s.kind === 'dash' || s.kind === 'blink' ? 0.15 : 0.3);
+    p.combatUntil = this.time + 5;
+    this.cast(z, p, s, lv, ax, ay);
+    p.dirty = true;
+    return null;
+  }
+
+  /** 스킬·기본 공격 실행 (src = 시전자) */
+  cast(z, src, s, lv, ax, ay) {
+    const mult = (s.mult || 0) * (1 + 0.25 * (lv - 1));
+    const team = src.isMob && src.team !== 'ally' ? 'mob' : 'ally';
+    const atk = s.dmg ? this.stat(src, s.dmg === 'm' ? 'matk' : 'patk') : 0;
+    const hit = { atk, type: s.dmg, mult, status: s.status, critBonus: s.critBonus || 0, knock: s.knock || 0, src: src.id, team, drain: s.drain };
+    const ang = Math.atan2(ay - src.y, ax - src.x);
+    const clampAim = (range) => { const d = Math.min(range, Math.hypot(ax - src.x, ay - src.y)); return [src.x + Math.cos(ang) * d, src.y + Math.sin(ang) * d]; };
+    const hits = s.hits || 1;
+    const bmul = 1 + 0.15 * (lv - 1);
+    switch (s.kind) {
+      case 'arc':
+        for (let i = 0; i < hits; i++) this.later(z, i * (s.interval || 0), () => {
+          if (src.dead) return;
+          const a = src.f;
+          this.fx(z, { k: 'slash', x: r1(src.x), y: r1(src.y), a: r1(a), r: s.range, arc: s.angle, c: s.color, n: i });
+          for (const t of this.foes(z, team)) {
+            if (Math.hypot(t.x - src.x, t.y - src.y) > s.range + (t.size || 0.5) * 0.6) continue;
+            if (Math.abs(angDiff(Math.atan2(t.y - src.y, t.x - src.x), a)) > (s.angle * Math.PI) / 360 + 0.15) continue;
+            this.damage(z, t, hit);
+          }
+        });
+        break;
+      case 'proj': {
+        const n = s.count || 1;
+        for (let i = 0; i < n; i++) {
+          const spread = s.spread ? ((i - (n - 1) / 2) / Math.max(1, n - 1)) * (s.spread * Math.PI / 180) : 0;
+          this.later(z, (s.burst || 0) * i, () => {
+            if (src.dead) return;
+            const a = (s.burst ? Math.atan2(ay - src.y, ax - src.x) : ang) + spread;
+            z.projs.push({ id: this.uid(), team, x: src.x + Math.cos(a) * 0.6, y: src.y + Math.sin(a) * 0.6, a, spd: s.speed, left: s.range, r: s.radius || 0.5, hit, pierce: !!s.pierce, hitSet: new Set(), explode: s.explode || 0, c: s.color, kind: s.arrow ? 'arrow' : s.spear ? 'spear' : 'orb' });
+          });
+        }
+        break;
+      }
+      case 'circle': {
+        const [tx, ty] = clampAim(s.range);
+        const delay = s.delay || 0;
+        this.warn(z, { k: 'circle', x: tx, y: ty, r: s.radius, team, c: s.color }, delay);
+        for (let i = 0; i < hits; i++) this.later(z, delay + i * (s.interval || 0), () => {
+          this.fx(z, { k: 'boom', x: r1(tx), y: r1(ty), r: s.radius, c: s.color, big: s.mult >= 4 });
+          for (const t of this.foes(z, team)) if (Math.hypot(t.x - tx, t.y - ty) < s.radius + (t.size || 0.5) * 0.5) this.damage(z, t, hit);
+        });
+        break;
+      }
+      case 'nova':
+        if (s.taunt) for (const t of this.foes(z, team)) if (Math.hypot(t.x - src.x, t.y - src.y) < s.radius + 2) { t.target = src.id; t.tauntUntil = this.time + 6; }
+        if (s.buff) this.addBuff(src, s, bmul);
+        for (let i = 0; i < hits; i++) this.later(z, i * (s.interval || 0), () => {
+          if (src.dead) return;
+          this.fx(z, { k: 'nova', x: r1(src.x), y: r1(src.y), r: s.radius, c: s.color });
+          if (mult) for (const t of this.foes(z, team)) if (Math.hypot(t.x - src.x, t.y - src.y) < s.radius + (t.size || 0.5) * 0.5) this.damage(z, t, hit);
+        });
+        break;
+      case 'line': {
+        const sx = src.x, sy = src.y;
+        this.warn(z, { k: 'line', x: sx, y: sy, a: ang, len: s.len, w: s.width, team, c: s.color }, s.delay || 0);
+        this.later(z, s.delay || 0, () => {
+          this.fx(z, { k: 'line', x: r1(sx), y: r1(sy), a: r1(ang), len: s.len, w: s.width, c: s.color });
+          for (const t of this.foes(z, team)) if (this.inLine(t, sx, sy, ang, s.len, s.width)) this.damage(z, t, hit);
+        });
+        break;
+      }
+      case 'dash': {
+        const sx = src.x, sy = src.y;
+        const moved = this.sweep(z, src, ang, s.dist);
+        src.f = ang;
+        this.fx(z, { k: 'dash', x: r1(sx), y: r1(sy), x2: r1(src.x), y2: r1(src.y), c: s.color });
+        if (mult) for (const t of this.foes(z, team)) if (this.inLine(t, sx, sy, ang, moved + 1, s.width || 1.4)) this.damage(z, t, hit);
+        if (s.buff) this.addBuff(src, s, bmul);
+        break;
+      }
+      case 'blink': {
+        const [tx, ty] = clampAim(s.range);
+        const sx = src.x, sy = src.y;
+        this.sweep(z, src, ang, Math.hypot(tx - sx, ty - sy));
+        this.fx(z, { k: 'blink', x: r1(sx), y: r1(sy), x2: r1(src.x), y2: r1(src.y), c: s.color });
+        this.fx(z, { k: 'nova', x: r1(src.x), y: r1(src.y), r: s.radius, c: s.color });
+        for (const t of this.foes(z, team)) if (Math.hypot(t.x - src.x, t.y - src.y) < s.radius + 0.4) this.damage(z, t, hit);
+        break;
+      }
+      case 'buff': {
+        const targets = s.party ? this.players.filter((t) => !t.dead && t.zone === src.zone && dist(t, src) < 14) : [src];
+        for (const t of targets) { this.addBuff(t, s, bmul); this.fx(z, { k: 'buff', id: t.id, c: s.color }); }
+        if (s.taunt) for (const t of this.foes(z, team)) if (Math.hypot(t.x - src.x, t.y - src.y) < s.taunt) { t.target = src.id; t.tauntUntil = this.time + s.buffDur; }
+        break;
+      }
+      case 'heal':
+        this.fx(z, { k: 'nova', x: r1(src.x), y: r1(src.y), r: s.radius, c: s.color });
+        for (const t of this.players) if (!t.dead && t.zone === src.zone && dist(t, src) <= s.radius) this.healP(t, (src.S.heal + this.stat(src, 'matk') * 0.4) * s.heal * bmul, z);
+        break;
+      case 'revive':
+        this.fx(z, { k: 'nova', x: r1(src.x), y: r1(src.y), r: s.radius, c: s.color });
+        for (const t of this.players) if (t.dead && t.zone === src.zone && dist(t, src) <= s.radius) this.revive(t, 0.5 + 0.08 * (lv - 1));
+        break;
+      case 'zone': case 'trap': {
+        const [tx, ty] = clampAim(s.range);
+        const g = { id: this.uid(), team, k: s.kind, x: tx, y: ty, r: s.radius, until: this.time + s.dur, tick: s.tick || 0, next: this.time + 0.05, hit, c: s.color, src: src.id };
+        if (s.heal) g.heal = (src.S.heal + this.stat(src, 'matk') * 0.4) * s.heal * bmul;
+        if (s.allyBuff) g.allyBuff = s.allyBuff;
+        if (s.kind === 'trap') {
+          g.armed = this.time + 0.5; g.skill = s.id;
+          const mine = z.gz.filter((x) => x.src === src.id && x.skill === s.id);
+          if (mine.length >= 3) z.gz = z.gz.filter((x) => x !== mine[0]); // 덫은 스킬마다 3개까지
+        }
+        z.gz.push(g);
+        break;
+      }
+      case 'summon': {
+        const P = D.PETS[s.summon];
+        z.mobs = z.mobs.filter((m) => !(m.owner === src.id && m.pet === s.summon));
+        for (let i = 0; i < s.count; i++) {
+          const lvl = src.char.lv;
+          const m = this.spawnMob(z, s.summon, lvl, src.x + rnd(-1.5, 1.5), src.y + rnd(-1.5, 1.5), { pet: s.summon, owner: src.id, team: 'ally' });
+          m.mhp = m.hp = Math.round(src.S.mhp * P.hp * bmul);
+          m.atk = Math.round(this.stat(src, src.char.base === 'mg' ? 'matk' : 'patk') * P.atk * bmul);
+          m.until = this.time + s.dur;
+          this.fx(z, { k: 'nova', x: r1(m.x), y: r1(m.y), r: 1.2, c: s.color });
+        }
+        break;
+      }
+      case 'chain': {
+        let from = { x: src.x, y: src.y };
+        let target = this.nearestFoe(z, team, ax, ay, 4) || this.nearestFoe(z, team, src.x, src.y, s.range);
+        const done = new Set();
+        for (let i = 0; i < s.jumps && target; i++) {
+          done.add(target);
+          const tt = target, ff = from;
+          this.later(z, i * 0.08, () => { this.fx(z, { k: 'beam', x: r1(ff.x), y: r1(ff.y), x2: r1(tt.x), y2: r1(tt.y), c: s.color }); this.damage(z, tt, hit); });
+          from = { x: target.x, y: target.y };
+          target = this.foes(z, team).filter((t) => !done.has(t) && Math.hypot(t.x - from.x, t.y - from.y) < s.jumpRange).sort((a, b) => dist(a, from) - dist(b, from))[0];
+        }
+        break;
+      }
+      case 'mark': {
+        const t = this.nearestFoe(z, team, ax, ay, 4) || this.nearestFoe(z, team, src.x, src.y, s.range);
+        if (t) { this.fx(z, { k: 'beam', x: r1(src.x), y: r1(src.y), x2: r1(t.x), y2: r1(t.y), c: s.color }); this.applyStatus(t, s.status, src); this.fx(z, { k: 'nova', x: r1(t.x), y: r1(t.y), r: 1.2, c: s.color }); }
+        break;
+      }
+      default:
+    }
+  }
+  inLine(t, sx, sy, a, len, w) {
+    const dx = t.x - sx, dy = t.y - sy;
+    const along = dx * Math.cos(a) + dy * Math.sin(a);
+    const side = -dx * Math.sin(a) + dy * Math.cos(a);
+    return along > -0.5 && along < len + 0.3 && Math.abs(side) < w / 2 + (t.size || 0.5) * 0.5;
+  }
+  addBuff(t, s, mul) {
+    const v = {};
+    for (const [k, x] of Object.entries(s.buff)) v[k] = k === 'shield' ? 0 : x > 0 ? x * mul : x;
+    t.buffs = (t.buffs || []).filter((b) => b.id !== s.id);
+    const b = { id: s.id, name: s.name, icon: s.icon, v, until: this.time + (s.buffDur || 10), dur: s.buffDur || 10 };
+    if (s.buff.shield) b.shield = Math.round((this.stat(t, 'matk') * 1.5 + t.S.mhp * 0.12) * s.buff.shield * mul);
+    t.buffs.push(b);
+    if (t.S) { t.dirty = true; }
+  }
+  later(z, delay, fn) { if (delay <= 0) fn(); else z.timers.push({ at: this.time + delay, fn }); }
+  warn(z, w, delay) { if (delay > 0.05) z.warns.push({ id: this.uid(), ...w, t0: this.time, t1: this.time + delay }); }
+
+  /** 적 목록 (team 입장에서) */
+  foes(z, team) {
+    if (team === 'ally') return z.mobs.filter((m) => m.team !== 'ally' && m.hp > 0);
+    return [...this.players.filter((p) => p.zone === z.id && !p.dead), ...z.mobs.filter((m) => m.team === 'ally' && m.hp > 0)];
+  }
+  nearestFoe(z, team, x, y, range) {
+    let best = null, bd = range;
+    for (const t of this.foes(z, team)) { const d = Math.hypot(t.x - x, t.y - y); if (d < bd) { bd = d; best = t; } }
+    return best;
+  }
+
+  // ───────── 피해 · 회복 ─────────
+  damage(z, t, hit) {
+    if (t.dead || t.hp <= 0) return;
+    if (!t.isMob && t.invuln > this.time) return;
+    const src = this.player(hit.src) || z.mobs.find((m) => m.id === hit.src);
+    let dmg;
+    if (hit.flat) dmg = hit.flat;
+    else {
+      const def = t.isMob ? t.def * (hit.type === 'm' ? 0.8 : 1) : this.stat(t, hit.type === 'm' ? 'mdef' : 'def');
+      dmg = hit.atk * hit.mult * rnd(0.9, 1.1) * (100 / (100 + Math.max(0, def)));
+    }
+    let crit = false;
+    if (src && !src.isMob && !hit.flat) { if (Math.random() * 100 < this.stat(src, 'crit') + hit.critBonus) { crit = true; dmg *= 1.6; } }
+    if (t.status && t.status.markUntil > this.time) dmg *= 1 + t.status.markK;
+    if (!t.isMob) {
+      const red = Math.min(0.8, this.buffSum(t, 'dmgRed') + this.zoneBuff(z, t, 'dmgRed'));
+      dmg *= 1 - red;
+    }
+    dmg = Math.max(1, Math.round(dmg));
+    // 보호막
+    if (!t.isMob) for (const b of t.buffs) if (b.shield > 0 && dmg > 0) { const a = Math.min(b.shield, dmg); b.shield -= a; dmg -= a; if (b.shield <= 0) b.until = 0; }
+    t.hp -= dmg;
+    this.fx(z, { k: 'dmg', x: r1(t.x), y: r1(t.y), v: dmg, c: crit ? 1 : 0, p: t.isMob && t.team !== 'ally' ? 0 : 1 });
+    if (hit.status) this.applyStatus(t, hit.status, src);
+    if (hit.knock && t.isMob && !t.boss && src) { const a = Math.atan2(t.y - src.y, t.x - src.x); this.moveBy(z, t, Math.cos(a) * hit.knock, Math.sin(a) * hit.knock, t.size * 0.4); }
+    if (hit.drain && src && !src.isMob) this.healP(src, dmg * hit.drain, z);
+    if (t.isMob) {
+      t.hurtAt = this.time;
+      if (src && !(t.tauntUntil > this.time)) { if (!t.target || Math.random() < 0.25) t.target = src.id; }
+      if (src && !src.isMob) { src.combatUntil = this.time + 5; t.lastHitBy = src.id; }
+      if (src && src.isMob && src.owner) t.lastHitBy = src.owner;
+      if (t.hp <= 0) this.kill(z, t);
+    } else {
+      t.lastHurt = this.time; t.combatUntil = this.time + 5;
+      t.reviving = null;
+      if (t.hp <= 0) this.down(z, t);
+      t.dirty = true;
+    }
+  }
+  zoneBuff(z, t, k) { let s = 0; for (const g of z.gz) if (g.allyBuff && g.allyBuff[k] && g.team === 'ally' && Math.hypot(t.x - g.x, t.y - g.y) < g.r) s = Math.max(s, g.allyBuff[k]); return s; }
+  applyStatus(t, st, src) {
+    if (!st) return;
+    const s = t.status || (t.status = {});
+    const bossK = t.boss ? 0.35 : 1; // 보스는 상태 이상이 짧게
+    const dur = st.dur || 0;
+    if (st.slow) { s.slowUntil = this.time + dur; s.slowK = Math.min(0.8, st.slow * (t.boss ? 0.5 : 1)); }
+    if (st.stun) s.stunUntil = Math.max(s.stunUntil || 0, this.time + st.stun * bossK);
+    if (st.freeze) s.freezeUntil = Math.max(s.freezeUntil || 0, this.time + st.freeze * bossK);
+    if (st.root) s.rootUntil = Math.max(s.rootUntil || 0, this.time + st.root * bossK);
+    if (st.mark) { s.markUntil = this.time + dur; s.markK = st.mark; }
+    const atk = src ? (src.isMob ? src.atk : this.stat(src, 'matk') * 0.5 + this.stat(src, 'patk') * 0.5) : 10;
+    if (st.burn) s.burn = { dps: atk * st.burn, until: this.time + dur, src: src && src.id, next: this.time + 0.5 };
+    if (st.bleed) s.bleed = { dps: atk * st.bleed, until: this.time + dur, src: src && src.id, next: this.time + 0.5 };
+  }
+  healP(t, amount, z) {
+    if (t.dead) return;
+    const a = Math.round(amount);
+    const real = Math.min(a, t.S.mhp - t.hp);
+    t.hp += real;
+    if (z) this.fx(z, { k: 'heal', x: r1(t.x), y: r1(t.y), v: a });
+    t.dirty = true;
+  }
+  down(z, p) {
+    p.hp = 0; p.dead = true; p.deadAt = this.time; p.buffs = []; p.reviving = null;
+    this.fx(z, { k: 'down', id: p.id });
+    this.msgs.push({ text: `💫 ${p.name}님이 쓰러졌어요! 곁에서 [F]를 눌러 일으켜 세울 수 있어요.`, kind: 'bad' });
+    for (const m of z.mobs) if (m.target === p.id) m.target = null;
+  }
+  revive(t, ratio) {
+    if (!t.dead) return;
+    t.dead = false; t.hp = Math.round(t.S.mhp * ratio); t.sp = Math.max(t.sp, Math.round(t.S.msp * 0.3));
+    t.invuln = this.time + 2;
+    this.fx(this.zone(t.zone), { k: 'revive', id: t.id });
+    t.dirty = true;
+  }
+
+  // ───────── 몬스터 ─────────
+  spawnMob(z, k, lv, x, y, extra = {}) {
+    const M = D.MOBS[k] || D.PETS[k];
+    const s = D.MOBS[k] ? D.mobStats(M, lv) : { hp: 100, atk: 10, def: 0, exp: 0, silver: 0 };
+    const m = { id: this.uid(), isMob: true, k, lv, x, y, sx: x, sy: y, f: rnd(0, 6.28), hp: s.hp, mhp: s.hp, atk: s.atk, def: s.def, exp: s.exp, silver: s.silver,
+      spd: M.spd || 0, size: M.size || 1, ai: M.ai || 'melee', boss: !!M.boss, fly: !!M.fly, team: 'mob', target: null, atkCd: rnd(0.5, 1.5), wind: null, status: {}, an: 0, pcd: {}, nextPat: this.time + 3, ...extra };
+    if (m.team === 'ally') { m.spd = M.spd; m.range = M.range; m.aspd = M.aspd; }
+    z.mobs.push(m);
+    return m;
+  }
+  mobRange(m) { return m.ai === 'ranged' ? 7.5 : m.ai === 'caster' ? 8 : 1.1 + m.size * 0.6; }
+
+  kill(z, m) {
+    m.hp = 0;
+    z.mobs = z.mobs.filter((x) => x !== m);
+    this.fx(z, { k: 'die', id: m.id, x: r1(m.x), y: r1(m.y), boss: m.boss ? 1 : 0 });
+    if (m.team === 'ally') return;
+    if (m.slot) { m.slot.mob = null; m.slot.at = this.time + rnd(12, 18); }
+    if (m.minionOf) return; // 보스가 부른 졸개는 보상 없음
+    const here = this.players.filter((p) => p.zone === z.id);
+    // 경험치·실버: 같은 지역의 모두에게
+    for (const p of here) {
+      const lvDiff = m.lv - p.char.lv;
+      const mul = lvDiff < -8 ? 0.3 : lvDiff < -5 ? 0.6 : 1;
+      this.gainExp(p, Math.round(m.exp * mul * (p.dead ? 0.5 : 1)), z);
+      p.char.silver += m.silver; p.char.kills++;
+      p.dirty = true;
+      // 퀘스트
+      const q = D.QUESTS[p.char.quest];
+      if (q && q.zone === z.id && ((q.type === 'kill' && !m.boss) || (q.type === 'boss' && m.boss))) {
+        p.char.qprog++;
+        if (p.char.qprog >= q.n) this.completeQuest(p, z);
+      }
+    }
+    this.fx(z, { k: 'silver', x: r1(m.x), y: r1(m.y), v: m.silver });
+    // 떨어뜨리는 물건
+    const tier = z.id;
+    if (m.boss) {
+      for (let i = 0; i < 2 + here.filter((p) => !p.bot).length; i++) this.dropItem(z, m.x + rnd(-2, 2), m.y + rnd(-2, 2), makeItem(tier, rollRarity(2)));
+      this.dropPot(z, m.x, m.y, 'hp', 3); this.dropPot(z, m.x + 1, m.y, 'sp', 3);
+      z.boss = null; z.bossAt = this.time + 90;
+      this.msgs.push({ text: `🏆 ${D.MOBS[m.k].name}을(를) 쓰러뜨렸어요!`, kind: 'good' });
+    } else {
+      if (Math.random() < 0.07) this.dropItem(z, m.x, m.y, makeItem(tier, rollRarity()));
+      if (Math.random() < 0.06) this.dropPot(z, m.x, m.y, Math.random() < 0.6 ? 'hp' : 'sp', 1);
+    }
+  }
+  dropItem(z, x, y, item) { z.drops.push({ id: this.uid(), x, y, item, at: this.time, until: this.time + 120 }); }
+  dropPot(z, x, y, pot, n) { z.drops.push({ id: this.uid(), x, y, pot, n, at: this.time, until: this.time + 120 }); }
+  gainExp(p, amount, z) {
+    const c = p.char;
+    if (amount <= 0) return;
+    if (c.lv < D.MAX_LV) {
+      c.exp += amount;
+      while (c.lv < D.MAX_LV && c.exp >= D.expNeed(c.lv)) {
+        c.exp -= D.expNeed(c.lv); c.lv++; c.statPts++;
+        p.S = calcStats(c); p.hp = p.S.mhp; p.sp = p.S.msp;
+        this.fx(z, { k: 'lvup', id: p.id, c: '#ffe070' });
+        this.note(p, `⭐ 레벨 ${c.lv}! 스탯 포인트를 받았어요 [C]`, 'good');
+      }
+      if (c.lv >= D.MAX_LV) c.exp = 0;
+    }
+    const top = topClass(c);
+    if (top.lv < D.CLASS_MAX) {
+      top.exp += amount;
+      const r = rankOf(c);
+      while (top.lv < D.CLASS_MAX && top.exp >= D.classNeed(r, top.lv)) {
+        top.exp -= D.classNeed(r, top.lv); top.lv++;
+        c.skillPts[top.id] = (c.skillPts[top.id] || 0) + 1;
+        this.fx(z, { k: 'lvup', id: p.id, c: D.CLASSES[top.id].color, cls: 1 });
+        this.note(p, `📘 ${D.CLASSES[top.id].name} 클래스 레벨 ${top.lv}! 스킬 포인트 +1 [K]`, 'good');
+        if (top.lv >= D.CLASS_MAX) {
+          top.exp = 0;
+          if (r < D.MAX_RANK) this.note(p, `🎓 클래스 레벨을 모두 채웠어요! 마을의 교관 이든에게 가면 ${r + 1}랭크로 전직할 수 있어요.`, 'good');
+        }
+      }
+    }
+    p.dirty = true;
+  }
+  completeQuest(p, z) {
+    const c = p.char;
+    const q = D.QUESTS[c.quest];
+    if (!q) return;
+    c.silver += q.silver;
+    this.note(p, `📜 퀘스트 완료: ${q.title} (+${q.exp} 경험치, +${q.silver} 실버)`, 'good');
+    if (q.item) { const it = makeItem(q.zone, 2 + (Math.random() < 0.3 ? 1 : 0), p.bot ? D.BASE[c.base].weapon : undefined); if (c.inv.length < INV_MAX) { c.inv.push(it); this.note(p, `🎁 보상: ${it.name}`, 'good'); } }
+    if (q.unlock && q.unlock < D.ZONES.length && c.maxZone < q.unlock) { c.maxZone = q.unlock; this.note(p, `🗺 새 지역이 열렸어요: ${D.ZONES[q.unlock].name}`, 'good'); }
+    if (q.unlock >= D.ZONES.length) { c.cleared = true; this.msgs.push({ text: `🌟 ${p.name}님이 별의 정원을 되찾았어요! 모든 별이 다시 빛납니다. (엔딩)`, kind: 'good' }); }
+    c.quest++; c.qprog = 0;
+    this.fx(z, { k: 'quest', id: p.id });
+    this.gainExp(p, q.exp, z);
+  }
+
+  // ───────── 한 틱 ─────────
+  tick() {
+    this.time += DT;
+    const active = new Set(this.players.map((p) => p.zone));
+    for (const p of this.players) if (p.bot) this.botThink(p);
+    for (const p of this.players) this.tickPlayer(p);
+    for (const [id, z] of this.zs) {
+      if (!active.has(id)) continue;
+      this.tickZone(z);
+    }
+  }
+
+  tickPlayer(p) {
+    const z = this.zone(p.zone);
+    const c = p.char;
+    c.playTime = (c.playTime || 0) + DT;
+    p.buffs = p.buffs.filter((b) => b.until > this.time);
+    if (p.dead) return;
+    // 지속 피해
+    this.dot(z, p);
+    if (p.dead) return;
+    // 회복
+    const town = z.map.town;
+    const resting = this.time - p.lastHurt > 5;
+    p.hp = Math.min(p.S.mhp, p.hp + p.S.mhp * ((town ? 0.06 : resting ? 0.012 : 0.002) + this.buffSum(p, 'regen')) * DT);
+    p.sp = Math.min(p.S.msp, p.sp + (p.S.spRegen + p.S.msp * (town ? 0.05 : 0.008)) * DT);
+    // 일으켜 세우기
+    if (p.reviving) {
+      const t = this.player(p.reviving.target);
+      if (!t || !t.dead || dist(p, t) > 2.8 || Math.hypot(p.x - p.reviving.x, p.y - p.reviving.y) > 0.6 || p.inp.atk) p.reviving = null;
+      else if (this.time >= p.reviving.until) { this.revive(t, 0.3); p.reviving = null; }
+    }
+    if (this.stunned(p)) return;
+    // 이동
+    const { mx, my } = p.inp;
+    if ((mx || my) && p.lock <= this.time && !this.rooted(p)) {
+      const sp = this.moveSpeed(p) * (p.slowMove > this.time ? 0.45 : 1) * DT;
+      this.moveBy(z, p, mx * sp, my * sp);
+      if (p.slowMove <= this.time) p.f = Math.atan2(my, mx);
+    }
+    // 기본 공격
+    if (p.inp.atk && p.atkCd <= this.time && p.lock <= this.time && !town) {
+      const B = D.BASE[c.base].basic;
+      const aspd = p.S.aspd * (1 + this.buffSum(p, 'aspd'));
+      p.atkCd = this.time + 0.62 / aspd;
+      p.slowMove = this.time + 0.3;
+      p.f = Math.atan2(p.inp.ay - p.y, p.inp.ax - p.x);
+      p.an++; p.ak = B.kind === 'arc' ? 'swing' : D.BASE[c.base].weapon === 'bow' ? 'shoot' : 'cast';
+      this.cast(z, p, { ...B, id: 'basic' }, 1, p.inp.ax, p.inp.ay);
+      p.combatUntil = this.time + 5;
+    }
+    // 물건 줍기
+    {
+      for (const d of z.drops) {
+        if (Math.hypot(d.x - p.x, d.y - p.y) > 1.4 || this.time - d.at < 0.6) continue;
+        if (d.item) {
+          if (p.bot) continue;
+          if (c.inv.length >= INV_MAX) { if (!d.full) { this.note(p, '가방이 가득 찼어요!', 'bad'); d.full = true; } continue; }
+          c.inv.push(d.item);
+          this.note(p, `📦 ${d.item.name} 획득`, 'loot' + d.item.rarity);
+        } else {
+          c.pots[d.pot] += d.n;
+          this.note(p, `${D.POTIONS[d.pot].icon} ${D.POTIONS[d.pot].name} +${d.n}`, 'loot0');
+        }
+        d.taken = true;
+        p.dirty = true;
+      }
+      z.drops = z.drops.filter((d) => !d.taken && d.until > this.time);
+    }
+  }
+
+  dot(z, e) {
+    const s = e.status;
+    if (!s) return;
+    for (const k of ['burn', 'bleed']) {
+      const d = s[k];
+      if (!d) continue;
+      if (d.until < this.time) { s[k] = null; continue; }
+      if (this.time >= d.next) {
+        d.next += 0.5;
+        this.damage(z, e, { flat: Math.max(1, Math.round(d.dps * 0.5)), src: d.src, team: e.isMob ? 'ally' : 'mob' });
+      }
+    }
+  }
+
+  tickZone(z) {
+    // 예약된 효과
+    if (z.timers.length) {
+      const due = z.timers.filter((t) => t.at <= this.time);
+      z.timers = z.timers.filter((t) => t.at > this.time);
+      for (const t of due) t.fn();
+    }
+    z.warns = z.warns.filter((w) => w.t1 > this.time);
+    // 몬스터 다시 나오기
+    if (!z.map.town) {
+      const zd = z.def;
+      for (const g of z.groups) for (const sl of g.slots) {
+        if (sl.mob || sl.at > this.time) continue;
+        if (this.players.some((p) => p.zone === z.id && Math.hypot(p.x - g.x, p.y - g.y) < 9)) { sl.at = this.time + 3; continue; }
+        const lv = Math.round(zd.lv[0] + (zd.lv[1] - zd.lv[0]) * clamp(1 - (g.y - z.map.arena.y) / (z.map.h - z.map.arena.y), 0, 1) + rnd(-1, 1));
+        let x = g.x + rnd(-2.5, 2.5), y = g.y + rnd(-2.5, 2.5);
+        if (this.blockedAt(z, x, y, 0.5)) { x = g.x; y = g.y; }
+        const m = this.spawnMob(z, sl.k, clamp(lv, zd.lv[0], zd.lv[1]), x, y);
+        m.slot = sl; sl.mob = m;
+      }
+      if (!z.boss && z.bossAt && this.time >= z.bossAt && !this.players.some((p) => p.zone === z.id && Math.hypot(p.x - z.map.arena.x, p.y - z.map.arena.y) < z.map.arena.r)) {
+        const b = this.spawnMob(z, zd.boss, zd.bossLv, z.map.arena.x, z.map.arena.y - 2);
+        const humans = Math.max(1, this.players.length);
+        b.mhp = b.hp = Math.round(b.hp * (0.6 + 0.4 * humans));
+        b.f = Math.PI / 2;
+        z.boss = b;
+      }
+    }
+    // 장판
+    for (const g of z.gz) {
+      if (g.k === 'trap') {
+        if (this.time < g.armed) continue;
+        const foes = this.foes(z, g.team).filter((t) => Math.hypot(t.x - g.x, t.y - g.y) < 1.2 + (t.size || 0.5) * 0.4);
+        if (foes.length) {
+          this.fx(z, { k: 'boom', x: r1(g.x), y: r1(g.y), r: g.r, c: g.c });
+          for (const t of this.foes(z, g.team)) if (Math.hypot(t.x - g.x, t.y - g.y) < g.r) this.damage(z, t, g.hit);
+          g.until = 0;
+        }
+        continue;
+      }
+      if (g.tick && this.time >= g.next) {
+        g.next += g.tick;
+        if (g.hit && g.hit.mult) for (const t of this.foes(z, g.team)) if (Math.hypot(t.x - g.x, t.y - g.y) < g.r + (t.size || 0.5) * 0.4) this.damage(z, t, g.hit);
+        if (g.heal) for (const p of this.players) if (p.zone === z.id && !p.dead && Math.hypot(p.x - g.x, p.y - g.y) < g.r) this.healP(p, g.heal * g.tick, z);
+      }
+    }
+    z.gz = z.gz.filter((g) => g.until > this.time);
+    // 투사체
+    for (const pr of z.projs) {
+      const step = pr.spd * DT;
+      pr.x += Math.cos(pr.a) * step; pr.y += Math.sin(pr.a) * step; pr.left -= step;
+      let boom = false;
+      for (const t of this.foes(z, pr.team)) {
+        if (pr.hitSet.has(t.id)) continue;
+        if (Math.hypot(t.x - pr.x, t.y - pr.y) < pr.r + (t.size || 0.5) * 0.5) {
+          if (pr.explode) { boom = true; break; }
+          pr.hitSet.add(t.id);
+          this.damage(z, t, pr.hit);
+          if (!pr.pierce) { pr.left = 0; break; }
+        }
+      }
+      if (!boom && !pr.fly && this.blockedAt(z, pr.x, pr.y, 0.05) && pr.left > 0) {
+        // 낮은 장식은 통과, 큰 소품·벽에 막힘
+        if (pr.explode) boom = true; else pr.left = 0;
+      }
+      if (boom || (pr.explode && pr.left <= 0)) {
+        this.fx(z, { k: 'boom', x: r1(pr.x), y: r1(pr.y), r: pr.explode, c: pr.c });
+        for (const t of this.foes(z, pr.team)) if (Math.hypot(t.x - pr.x, t.y - pr.y) < pr.explode + (t.size || 0.5) * 0.4) this.damage(z, t, pr.hit);
+        pr.left = 0;
+      }
+    }
+    z.projs = z.projs.filter((pr) => pr.left > 0);
+    // 몬스터
+    for (const m of z.mobs.slice()) {
+      if (m.hp <= 0) continue;
+      if (m.until && m.until < this.time) { this.kill(z, m); continue; }
+      this.dot(z, m);
+      if (m.hp <= 0) continue;
+      if (m.team === 'ally') this.tickPet(z, m); else this.tickMob(z, m);
+    }
+    // 몬스터끼리 살짝 밀어내기
+    const ms = z.mobs;
+    for (let i = 0; i < ms.length; i++) for (let j = i + 1; j < ms.length; j++) {
+      const a = ms[i], b = ms[j];
+      const d = Math.hypot(a.x - b.x, a.y - b.y), need = (a.size + b.size) * 0.4;
+      if (d < need && d > 0.001) {
+        const push = (need - d) * 0.25, ux = (a.x - b.x) / d, uy = (a.y - b.y) / d;
+        if (!a.boss) this.moveBy(z, a, ux * push, uy * push, a.size * 0.35);
+        if (!b.boss) this.moveBy(z, b, -ux * push, -uy * push, b.size * 0.35);
+      }
+    }
+  }
+
+  tickPet(z, m) {
+    const owner = this.player(m.owner);
+    if (!owner || owner.zone !== z.id) { this.kill(z, m); return; }
+    m.atkCd -= DT;
+    let t = m.target && z.mobs.find((x) => x.id === m.target && x.hp > 0 && x.team !== 'ally');
+    if (!t || dist(t, owner) > 14) t = this.nearestFoe(z, 'ally', owner.x, owner.y, 10);
+    m.target = t ? t.id : null;
+    if (t) {
+      const d = dist(m, t);
+      m.f = Math.atan2(t.y - m.y, t.x - m.x);
+      if (d > m.range + t.size * 0.4) this.stepToward(z, m, t.x, t.y, m.spd);
+      else if (m.atkCd <= 0) {
+        m.atkCd = m.aspd; m.an++;
+        this.damage(z, t, { atk: m.atk, type: 'p', mult: 1, src: m.id, team: 'ally' });
+      }
+    } else if (dist(m, owner) > 3) this.stepToward(z, m, owner.x + Math.cos(m.id) * 1.5, owner.y + Math.sin(m.id) * 1.5, m.spd);
+  }
+
+  stepToward(z, m, tx, ty, spd) {
+    const a = Math.atan2(ty - m.y, tx - m.x);
+    const s = spd * DT * (m.status && m.status.slowUntil > this.time ? 1 - m.status.slowK : 1);
+    m.f = a;
+    if (!this.moveBy(z, m, Math.cos(a) * s, Math.sin(a) * s, m.fly ? 0.1 : m.size * 0.35)) {
+      // 막히면 옆으로 비켜 가기
+      const side = (m.id % 2 ? 1 : -1) * Math.PI / 2;
+      this.moveBy(z, m, Math.cos(a + side) * s, Math.sin(a + side) * s, m.fly ? 0.1 : m.size * 0.35);
+    }
+    m.moving = this.time;
+  }
+
+  tickMob(z, m) {
+    const M = D.MOBS[m.k];
+    if (this.stunned(m)) { if (m.wind && !m.boss) m.wind = null; return; }
+    m.atkCd -= DT;
+    // 공격 준비 중
+    if (m.wind) {
+      if (this.time >= m.wind.at) { const w = m.wind; m.wind = null; m.an++; w.fn(); }
+      return;
+    }
+    // 대상 찾기
+    let t = m.target ? (this.player(m.target) || z.mobs.find((x) => x.id === m.target)) : null;
+    if (t && (t.dead || t.hp <= 0 || (t.zone !== undefined && t.zone !== z.id))) t = null;
+    const home = { x: m.sx, y: m.sy };
+    const leash = m.boss ? z.map.arena.r + 5 : 20;
+    if (t && Math.hypot(t.x - (m.boss ? z.map.arena.x : home.x), t.y - (m.boss ? z.map.arena.y : home.y)) > leash) t = null;
+    if (!t) {
+      const aggro = m.boss ? z.map.arena.r : (m.hurtAt > this.time - 4 ? 14 : 6.5);
+      const cx = m.boss ? z.map.arena.x : m.x, cy = m.boss ? z.map.arena.y : m.y;
+      t = this.nearestFoe(z, 'mob', cx, cy, aggro);
+      if (t && m.boss && !m.engaged) { m.engaged = true; this.msgs.push({ text: `⚠ ${M.name}이(가) 깨어났어요!`, kind: 'bad' }); }
+    }
+    m.target = t ? t.id : null;
+    if (!t) {
+      // 집으로 돌아가며 회복
+      const d = Math.hypot(m.x - home.x, m.y - home.y);
+      if (d > 1.5) { this.stepToward(z, m, home.x, home.y, m.spd * 1.3); m.hp = Math.min(m.mhp, m.hp + m.mhp * 0.05 * DT * 4); }
+      else if (m.boss) { m.hp = Math.min(m.mhp, m.hp + m.mhp * 0.1 * DT); m.engaged = false; }
+      else if (Math.random() < 0.01 && m.spd) { m.sx = clamp(m.sx + rnd(-1, 1), 3, z.map.w - 3); }
+      return;
+    }
+    const d = dist(m, t);
+    m.f = Math.atan2(t.y - m.y, t.x - m.x);
+    // 보스 패턴
+    if (m.boss && this.time >= m.nextPat && d < 18) { this.bossPattern(z, m, t); return; }
+    const range = this.mobRange(m);
+    if (m.ai === 'charge' && m.atkCd <= 0 && d > 3 && d < 9 && !this.rooted(m)) {
+      const a = m.f;
+      m.atkCd = 4;
+      this.warn(z, { k: 'line', x: m.x, y: m.y, a, len: 8, w: m.size * 1.4, team: 'mob', c: '#ff4030' }, 0.75);
+      m.wind = { at: this.time + 0.75, fn: () => {
+        const sx = m.x, sy = m.y;
+        const moved = this.sweep(z, m, a, 8, m.size * 0.35);
+        this.fx(z, { k: 'dash', x: r1(sx), y: r1(sy), x2: r1(m.x), y2: r1(m.y), c: '#c0a080' });
+        for (const f of this.foes(z, 'mob')) if (this.inLine(f, sx, sy, a, moved + 0.5, m.size * 1.4)) this.damage(z, f, { atk: m.atk, type: 'p', mult: 1.4, src: m.id, team: 'mob', knock: 1.5 });
+      } };
+      return;
+    }
+    if (d > range + (t.size || 0.5) * 0.3) {
+      if (!this.rooted(m) && m.spd) this.stepToward(z, m, t.x, t.y, m.spd);
+      return;
+    }
+    if (m.ai === 'ranged' && d < 3.5 && m.spd && !this.rooted(m)) { this.stepToward(z, m, m.x * 2 - t.x, m.y * 2 - t.y, m.spd * 0.7); }
+    if (m.atkCd > 0) return;
+    m.atkCd = m.boss ? 1.6 : rnd(1.6, 2.2);
+    if (m.ai === 'ranged') {
+      m.wind = { at: this.time + 0.4, fn: () => {
+        const a = Math.atan2(t.y - m.y, t.x - m.x);
+        z.projs.push({ id: this.uid(), team: 'mob', x: m.x, y: m.y, a, spd: 10, left: 11, r: 0.45, hit: { atk: m.atk, type: 'p', mult: 1, src: m.id, team: 'mob' }, pierce: false, hitSet: new Set(), explode: 0, c: M.proj || '#ff8060', kind: 'orb' });
+      } };
+    } else if (m.ai === 'caster') {
+      const tx = t.x, ty = t.y;
+      this.warn(z, { k: 'circle', x: tx, y: ty, r: 1.9, team: 'mob', c: M.c2 }, 0.9);
+      m.wind = { at: this.time + 0.9, fn: () => {
+        this.fx(z, { k: 'boom', x: r1(tx), y: r1(ty), r: 1.9, c: M.c2 });
+        for (const f of this.foes(z, 'mob')) if (Math.hypot(f.x - tx, f.y - ty) < 1.9) this.damage(z, f, { atk: m.atk, type: 'm', mult: 1.2, src: m.id, team: 'mob' });
+      } };
+    } else {
+      m.wind = { at: this.time + (m.boss ? 0.55 : 0.45), fn: () => {
+        const a = m.f, R = range + 0.7;
+        this.fx(z, { k: 'claw', x: r1(m.x), y: r1(m.y), a: r1(a), r: R, c: '#ffffff' });
+        for (const f of this.foes(z, 'mob')) {
+          if (Math.hypot(f.x - m.x, f.y - m.y) > R + (f.size || 0.5) * 0.3) continue;
+          if (Math.abs(angDiff(Math.atan2(f.y - m.y, f.x - m.x), a)) > 1.1) continue;
+          this.damage(z, f, { atk: m.atk, type: 'p', mult: 1, src: m.id, team: 'mob' });
+        }
+      } };
+    }
+  }
+
+  bossPattern(z, m, t) {
+    const M = D.MOBS[m.k];
+    const enraged = m.hp < m.mhp * 0.35;
+    const pats = M.patterns.filter((k) => !(m.pcd[k] > this.time) && !(k === 'summon' && z.mobs.filter((x) => x.minionOf === m.id).length >= 6));
+    if (!pats.length) { m.nextPat = this.time + 1; return; }
+    const k = pats[Math.floor(Math.random() * pats.length)];
+    m.pcd[k] = this.time + (k === 'summon' ? 20 : 8) * (enraged ? 0.7 : 1);
+    m.nextPat = this.time + rnd(2.6, 3.6) * (enraged ? 0.7 : 1);
+    const hit = (mult, type = 'p', extra = {}) => ({ atk: m.atk, type, mult, src: m.id, team: 'mob', ...extra });
+    const foes = this.foes(z, 'mob');
+    const c = M.c2;
+    switch (k) {
+      case 'slam': {
+        const R = 4 + m.size;
+        this.warn(z, { k: 'circle', x: m.x, y: m.y, r: R, team: 'mob', c: '#ff3020' }, 1.1);
+        m.wind = { at: this.time + 1.1, fn: () => {
+          this.fx(z, { k: 'boom', x: r1(m.x), y: r1(m.y), r: R, c, big: true });
+          for (const f of this.foes(z, 'mob')) if (Math.hypot(f.x - m.x, f.y - m.y) < R) { this.damage(z, f, hit(1.5)); const a = Math.atan2(f.y - m.y, f.x - m.x); if (!f.isMob) this.sweep(z, f, a, 2.5); }
+        } };
+        break;
+      }
+      case 'nova': {
+        const R = 9;
+        this.warn(z, { k: 'circle', x: m.x, y: m.y, r: R, team: 'mob', c: '#ff3020' }, 2.0);
+        this.msgs.push({ text: `⚠ ${M.name}이(가) 힘을 모읍니다! 멀리 피하세요!`, kind: 'bad' });
+        m.wind = { at: this.time + 2.0, fn: () => {
+          this.fx(z, { k: 'boom', x: r1(m.x), y: r1(m.y), r: R, c, big: true });
+          for (const f of this.foes(z, 'mob')) if (Math.hypot(f.x - m.x, f.y - m.y) < R) this.damage(z, f, hit(2.4, 'm'));
+        } };
+        break;
+      }
+      case 'rain': {
+        const spots = [];
+        for (const f of foes) { spots.push([f.x, f.y]); for (let i = 0; i < 2; i++) spots.push([f.x + rnd(-4, 4), f.y + rnd(-4, 4)]); }
+        for (let i = 0; i < 3; i++) spots.push([m.x + rnd(-8, 8), m.y + rnd(-8, 8)]);
+        spots.forEach(([x, y], i) => {
+          const delay = 1.1 + i * 0.08;
+          this.warn(z, { k: 'circle', x, y, r: 2.2, team: 'mob', c: '#ff3020' }, delay);
+          this.later(z, delay, () => {
+            this.fx(z, { k: 'boom', x: r1(x), y: r1(y), r: 2.2, c });
+            for (const f of this.foes(z, 'mob')) if (Math.hypot(f.x - x, f.y - y) < 2.2) this.damage(z, f, hit(1.1, 'm'));
+          });
+        });
+        m.wind = { at: this.time + 0.6, fn: () => {} };
+        break;
+      }
+      case 'charge': {
+        const a = Math.atan2(t.y - m.y, t.x - m.x);
+        this.warn(z, { k: 'line', x: m.x, y: m.y, a, len: 15, w: m.size * 1.3, team: 'mob', c: '#ff3020' }, 1.0);
+        m.wind = { at: this.time + 1.0, fn: () => {
+          const sx = m.x, sy = m.y;
+          const moved = this.sweep(z, m, a, 15, 0.6);
+          this.fx(z, { k: 'dash', x: r1(sx), y: r1(sy), x2: r1(m.x), y2: r1(m.y), c });
+          for (const f of this.foes(z, 'mob')) if (this.inLine(f, sx, sy, a, moved + 1, m.size * 1.3)) this.damage(z, f, hit(1.5, 'p', { knock: 2 }));
+        } };
+        break;
+      }
+      case 'line': {
+        const a0 = Math.atan2(t.y - m.y, t.x - m.x);
+        const n = enraged ? 5 : 3;
+        for (let i = 0; i < n; i++) {
+          const a = a0 + (i - (n - 1) / 2) * 0.5;
+          this.warn(z, { k: 'line', x: m.x, y: m.y, a, len: 14, w: 2.2, team: 'mob', c: '#ff3020' }, 1.0);
+        }
+        m.wind = { at: this.time + 1.0, fn: () => {
+          for (let i = 0; i < n; i++) {
+            const a = a0 + (i - (n - 1) / 2) * 0.5;
+            this.fx(z, { k: 'line', x: r1(m.x), y: r1(m.y), a: r1(a), len: 14, w: 2.2, c });
+            for (const f of this.foes(z, 'mob')) if (this.inLine(f, m.x, m.y, a, 14, 2.2)) this.damage(z, f, hit(1.3, 'm'));
+          }
+        } };
+        break;
+      }
+      case 'barrage': {
+        const waves = enraged ? 3 : 2;
+        for (let w = 0; w < waves; w++) this.later(z, 0.4 + w * 0.6, () => {
+          const n = 14;
+          for (let i = 0; i < n; i++) {
+            const a = (i / n) * Math.PI * 2 + w * 0.22;
+            z.projs.push({ id: this.uid(), team: 'mob', x: m.x, y: m.y, a, spd: 7.5, left: 16, r: 0.6, hit: hit(0.8, 'm'), pierce: false, hitSet: new Set(), explode: 0, c, kind: 'orb', fly: true });
+          }
+        });
+        m.wind = { at: this.time + 0.4, fn: () => {} };
+        break;
+      }
+      case 'summon': {
+        this.msgs.push({ text: `⚠ ${M.name}이(가) 부하를 불러냅니다!`, kind: 'bad' });
+        const mk = M.minion || z.def.mobs[0];
+        for (let i = 0; i < 3; i++) {
+          const a = Math.random() * 6.28;
+          const x = m.x + Math.cos(a) * 3, y = m.y + Math.sin(a) * 3;
+          if (this.blockedAt(z, x, y, 0.5)) continue;
+          const s = this.spawnMob(z, mk, Math.max(1, m.lv - 4), x, y, { minionOf: m.id });
+          s.sx = z.map.arena.x; s.sy = z.map.arena.y;
+          s.target = t.id;
+          this.fx(z, { k: 'nova', x: r1(x), y: r1(y), r: 1.2, c });
+        }
+        m.wind = { at: this.time + 0.8, fn: () => {} };
+        break;
+      }
+      default:
+    }
+  }
+
+  // ───────── AI 동료 ─────────
+  botThink(b) {
+    const c = b.char;
+    const leader = this.player(b.leader) || this.players.find((x) => !x.bot);
+    // 성장: 포인트 자동 분배
+    if (c.statPts > 0) {
+      const g = D.BASE[c.base].growth;
+      const order = Object.keys(g).sort((x, y) => g[y] - g[x]);
+      const k = c.lv % 3 === 0 ? 'con' : order[0];
+      c.statPts--; c.alloc[k]++; this.recalc(b);
+    }
+    for (const cl of c.classes) while (c.skillPts[cl.id] > 0) {
+      const sk = D.CLASSES[cl.id].skills.filter((s) => (c.skills[s.id] || 0) < D.SKILL_MAX).sort((x, y) => (c.skills[x.id] || 0) - (c.skills[y.id] || 0))[0];
+      if (!sk) break;
+      this.command(b.id, { t: 'skillUp', id: sk.id });
+    }
+    const top = topClass(c);
+    if (top.lv >= D.CLASS_MAX && rankOf(c) < D.MAX_RANK) {
+      const opts = D.ADVANCE[c.base].filter((id) => !c.classes.some((x) => x.id === id));
+      const pick = opts[Math.floor(Math.random() * opts.length)];
+      c.classes.push({ id: pick, lv: 1, exp: 0 });
+      c.skillPts[pick] = 1;
+      this.msgs.push({ text: `🤖 ${b.name}이(가) 「${D.CLASSES[pick].name}」(으)로 전직했어요!`, kind: 'good' });
+      b.dirty = true;
+    }
+    // 장비: 가방에 더 좋은 것이 있으면 착용
+    for (const it of c.inv.slice()) {
+      const cur = c.equip[it.slot];
+      const score = (x) => (x ? Object.values(x.s).reduce((a, v) => a + v, 0) : -1);
+      if (it.lv <= c.lv && score(it) > score(cur)) this.command(b.id, { t: 'equip', uid: it.uid });
+    }
+    if (c.inv.length > 30) c.inv.splice(0, 10);
+    if (b.dead) { if (this.time - b.deadAt > 12 && !(leader && !leader.dead && leader.zone === b.zone && dist(leader, b) < 8)) this.command(b.id, { t: 'respawn' }); return; }
+    if (c.pots.hp < 5) c.pots.hp = 5;
+    if (b.hp < b.S.mhp * 0.35) this.command(b.id, { t: 'potion', k: 'hp' });
+    if (b.sp < b.S.msp * 0.2) this.command(b.id, { t: 'potion', k: 'sp' });
+    if (!leader) { b.inp.mx = b.inp.my = 0; b.inp.atk = false; return; }
+    if (leader.zone !== b.zone) this.place(b, leader.zone, leader.x + 1, leader.y + 1);
+    const z = this.zone(b.zone);
+    // 쓰러진 동료 일으키기
+    if (leader.dead) {
+      const rs = Object.keys(c.skills).find((id) => D.SKILLS[id].kind === 'revive' && !(b.cds[id] > this.time));
+      if (rs && dist(b, leader) < 5) { this.useSkill(b, rs, leader.x, leader.y); return; }
+      if (dist(b, leader) > 1.8) { this.botMove(b, leader.x, leader.y); return; }
+      b.inp.mx = b.inp.my = 0; b.inp.atk = false;
+      if (!b.reviving) this.command(b.id, { t: 'revive', target: leader.id });
+      return;
+    }
+    if (b.reviving) return;
+    // 치유
+    const healS = Object.keys(c.skills).filter((id) => ['heal', 'zone'].includes(D.SKILLS[id].kind) && D.SKILLS[id].heal && !(b.cds[id] > this.time));
+    const hurt = [leader, b].filter((x) => x.zone === b.zone && !x.dead && x.hp < x.S.mhp * 0.6).sort((x, y) => x.hp / x.S.mhp - y.hp / y.S.mhp)[0];
+    if (hurt && healS.length && z.id) { this.useSkill(b, healS[0], hurt.x, hurt.y); }
+    const ranged = c.base === 'mg' || c.base === 'ar';
+    const foe = z.id ? this.nearestFoe(z, 'ally', leader.x, leader.y, 11) : null;
+    if (foe && dist(b, leader) < 16) {
+      const d = dist(b, foe);
+      const want = ranged ? 6.5 : 1.6;
+      b.inp.ax = foe.x; b.inp.ay = foe.y;
+      if (d > want + 0.6) this.botMove(b, foe.x, foe.y);
+      else if (ranged && d < 3.5) this.botMove(b, b.x * 2 - foe.x, b.y * 2 - foe.y);
+      else { b.inp.mx = b.inp.my = 0; }
+      b.inp.atk = d < want + 2.5;
+      // 스킬
+      if (Math.random() < 0.08) {
+        const ready = c.hotbar.filter((id) => id && !(b.cds[id] > this.time) && D.SKILLS[id].kind !== 'revive' && !D.SKILLS[id].heal);
+        if (ready.length) this.useSkill(b, ready[Math.floor(Math.random() * ready.length)], foe.x, foe.y);
+      }
+    } else {
+      b.inp.atk = false;
+      const d = dist(b, leader);
+      if (d > 3) this.botMove(b, leader.x - Math.cos(leader.f) * 1.8, leader.y - Math.sin(leader.f) * 1.8);
+      else { b.inp.mx = b.inp.my = 0; }
+      if (d > 20) { b.x = leader.x + 1; b.y = leader.y + 1; }
+    }
+  }
+  botMove(b, tx, ty) {
+    const a = Math.atan2(ty - b.y, tx - b.x);
+    b.inp.mx = Math.cos(a); b.inp.my = Math.sin(a);
+    const z = this.zone(b.zone);
+    if (this.blockedAt(z, b.x + Math.cos(a) * 0.6, b.y + Math.sin(a) * 0.6, 0.45)) { b.inp.mx = Math.cos(a + 1.2); b.inp.my = Math.sin(a + 1.2); }
+  }
+
+  // ───────── 화면에 보낼 것 ─────────
+  pview(p) {
+    const c = p.char;
+    return { id: p.id, n: p.name, x: r1(p.x), y: r1(p.y), f: Math.round(p.f * 100) / 100, hp: Math.round(p.hp), mhp: p.S.mhp, sp: Math.round(p.sp), msp: p.S.msp, lv: c.lv,
+      base: c.base, cls: topClass(c).id, look: c.look, w: D.BASE[c.base].weapon, an: p.an, ak: p.ak, dead: p.dead ? 1 : 0, bot: p.bot ? 1 : 0,
+      mv: (p.inp.mx || p.inp.my) && p.lock <= this.time && !this.stunned(p) ? 1 : 0, st: this.stFlags(p), rv: p.reviving ? r1(1 - (p.reviving.until - this.time) / 3) : 0,
+      sh: p.buffs.some((b) => b.shield > 0) ? 1 : 0, zone: p.zone };
+  }
+  stFlags(e) {
+    const s = e.status;
+    if (!s) return 0;
+    let f = 0;
+    if (s.stunUntil > this.time) f |= 1;
+    if (s.freezeUntil > this.time) f |= 2;
+    if (s.slowUntil > this.time) f |= 4;
+    if (s.burn) f |= 8;
+    if (s.bleed) f |= 16;
+    if (s.rootUntil > this.time) f |= 32;
+    if (s.markUntil > this.time) f |= 64;
+    return f;
+  }
+  /** 매 틱 한 사람에게 보낼 화면 정보 */
+  view(pid) {
+    const p = this.player(pid);
+    if (!p) return null;
+    const z = this.zone(p.zone);
+    const c = p.char;
+    const t = this.time;
+    const v = {
+      t: r1(t), z: z.id,
+      me: { hp: Math.round(p.hp), mhp: p.S.mhp, sp: Math.round(p.sp), msp: p.S.msp, dead: p.dead ? 1 : 0, dl: p.dead ? Math.max(0, r1(3 - (t - p.deadAt))) : 0,
+        cds: Object.fromEntries(Object.entries(p.cds).filter(([, v2]) => v2 > t).map(([k, v2]) => [k, r1(v2 - t)])), pot: Math.max(0, r1(p.potCd - t)),
+        buffs: p.buffs.map((b) => ({ n: b.name, i: b.icon, l: Math.ceil(b.until - t), d: b.dur, sh: b.shield ? Math.round(b.shield) : 0 })), st: this.stFlags(p),
+        spd: p.dead || this.stunned(p) || this.rooted(p) || p.lock > t ? 0 : r1(this.moveSpeed(p) * (p.slowMove > t ? 0.45 : 1)), x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 },
+      ps: this.players.filter((x) => x.zone === z.id).map((x) => this.pview(x)),
+      party: this.players.map((x) => ({ id: x.id, n: x.name, zone: x.zone, hp: Math.round(x.hp), mhp: x.S.mhp, sp: Math.round(x.sp), msp: x.S.msp, lv: x.char.lv, dead: x.dead ? 1 : 0, cls: topClass(x.char).id, bot: x.bot ? 1 : 0, mz: x.char.maxZone })),
+      ms: z.mobs.map((m) => [m.id, m.k, r1(m.x), r1(m.y), Math.round(m.f * 100) / 100, Math.round(m.hp), m.mhp, m.wind ? 1 : 0, this.stFlags(m), m.lv, m.team === 'ally' ? 1 : 0, m.an, m.moving > t - 0.15 ? 1 : 0]),
+      pj: z.projs.map((pr) => [pr.id, r1(pr.x), r1(pr.y), Math.round(pr.a * 100) / 100, pr.c, pr.kind, pr.team === 'mob' ? 1 : 0, pr.explode ? 1 : 0]),
+      gz: z.gz.map((g) => [g.id, r1(g.x), r1(g.y), g.r, g.c, g.k, g.team === 'mob' ? 1 : 0, g.heal ? 1 : 0]),
+      wn: z.warns.map((w) => [w.id, w.k, r1(w.x), r1(w.y), w.r || 0, r1(w.a || 0), w.len || 0, w.w || 0, Math.round(((t - w.t0) / (w.t1 - w.t0)) * 100) / 100, w.team === 'mob' ? 1 : 0, w.c]),
+      dr: z.drops.map((d) => [d.id, r1(d.x), r1(d.y), d.item ? d.item.rarity : -1, d.item ? d.item.icon : D.POTIONS[d.pot].icon]),
+      fx: z.fx,
+    };
+    const boss = z.boss && z.boss.hp > 0 && z.boss.engaged ? z.boss : null;
+    if (boss) v.boss = { n: D.MOBS[boss.k].name, hp: Math.round(boss.hp), mhp: boss.mhp, lv: boss.lv };
+    else if (z.boss === null && z.bossAt > t && !z.map.town) v.bossIn = Math.ceil(z.bossAt - t);
+    if (p.notes.length) { v.notes = p.notes; p.notes = []; }
+    if (this.msgs.length) v.msgs = this.msgs;
+    return v;
+  }
+  /** 틱마다 view 를 다 보낸 뒤 호출 */
+  flush() { for (const z of this.zs.values()) z.fx = []; this.msgs = []; }
+
+  /** 캐릭터 정보창 (바뀌었을 때만 보냄) */
+  sheet(p) {
+    const c = p.char;
+    const top = topClass(c);
+    return {
+      id: c.id, name: c.name, base: c.base, look: c.look, lv: c.lv, exp: c.exp, need: D.expNeed(c.lv), statPts: c.statPts, alloc: c.alloc,
+      classes: c.classes.map((x) => ({ ...x, need: x.lv < D.CLASS_MAX ? D.classNeed(c.classes.indexOf(x) + 1, x.lv) : 0 })),
+      skills: c.skills, skillPts: c.skillPts, inv: c.inv, equip: c.equip, silver: c.silver, pots: c.pots, quest: c.quest, qprog: c.qprog, maxZone: c.maxZone,
+      hotbar: c.hotbar, S: p.S, canAdvance: top.lv >= D.CLASS_MAX && c.classes.length < D.MAX_RANK,
+      advOpts: D.ADVANCE[c.base].filter((id) => !c.classes.some((x) => x.id === id)), cleared: !!c.cleared, kills: c.kills, playTime: Math.round(c.playTime || 0),
+      shop: p.zone === 0 ? this.shopStockCached(p) : null,
+    };
+  }
+  shopStockCached(p) {
+    const key = p.char.maxZone;
+    if (!this._shop || this._shop.key !== key) this._shop = { key, list: this.shopStock(p) };
+    return this._shop.list;
+  }
+  /** 저장용 캐릭터 */
+  saveChar(p) {
+    const c = p.char;
+    if (p.zone !== undefined) c.zone = p.zone;
+    return JSON.parse(JSON.stringify(c));
+  }
+}
+
+module.exports = { World, DT, newChar, makeItem, calcStats, topClass, rankOf };

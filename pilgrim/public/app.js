@@ -1,0 +1,725 @@
+/* 별빛 순례자 — 클라이언트 (첫 화면 · 대기실 · 게임 화면 UI · 입력) */
+import './world3d.js';
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const W3 = window.World3D;
+const Sound = window.Sound;
+
+const app = {
+  ws: null, token: null, cat: null, chars: [], pick: null, room: null, you: null,
+  started: false, v: null, sheet: null, wins: {}, local: null, keys: new Set(), mouse: { x: 0, y: 0, down: false }, aim: { x: 0, y: 0 },
+  lastIn: '', lastInAt: 0, pickSlot: null, zone: -1, lastChat: 0, logN: 0, hudAt: 0, inited: false,
+};
+window.app = app;
+
+// ───────────── 연결 ─────────────
+async function boot() {
+  app.cat = await (await fetch('/catalog.json')).json();
+  app.cat.skills = {};
+  for (const c of Object.values(app.cat.classes)) for (const s of c.skills) app.cat.skills[s.id] = s;
+  connect();
+}
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const ws = new WebSocket(`${proto}://${location.host}`);
+  app.ws = ws;
+  ws.onopen = () => send({ t: 'hello', token: localStorage.getItem('pilgrim-token') });
+  ws.onmessage = (e) => onMessage(JSON.parse(e.data));
+  ws.onclose = () => { toast('서버와 연결이 끊겼어요. 다시 연결하는 중…'); setTimeout(connect, 1500); };
+}
+function send(msg) { if (app.ws && app.ws.readyState === 1) app.ws.send(JSON.stringify(msg)); }
+function cmd(c) { send({ t: 'cmd', c }); }
+
+function onMessage(msg) {
+  switch (msg.t) {
+    case 'welcome':
+      app.token = msg.token;
+      try { localStorage.setItem('pilgrim-token', msg.token); } catch { /* 무시 */ }
+      app.chars = msg.chars;
+      $('#lan').innerHTML = msg.lan.length ? `같은 와이파이 친구 접속 주소: ${msg.lan.map((u) => `<b>${u}</b>`).join(' 또는 ')}` : '';
+      if (!app.room) { show('home'); renderChars(); }
+      break;
+    case 'chars':
+      app.chars = msg.chars;
+      if (msg.made) app.pick = msg.made;
+      renderChars();
+      break;
+    case 'room':
+      app.room = msg.room; app.you = msg.you;
+      if (!msg.room.started || !msg.room.players.find((p) => p.id === app.you)?.inWorld) { if (!app.started) { show('room'); renderRoom(); } }
+      renderChat();
+      break;
+    case 'start': startGame(); break;
+    case 'tick': onTick(msg.v); break;
+    case 'sheet': app.sheet = msg.s; onSheet(); break;
+    case 'left':
+      app.room = null; app.started = false; app.v = null; app.sheet = null; app.zone = -1; app.chars = msg.chars || app.chars;
+      closeAllWins(); show('home'); renderChars();
+      break;
+    case 'saved': toast('💾 저장했어요.'); break;
+    case 'error': toast(msg.msg); Sound.play('error'); break;
+    default:
+  }
+}
+
+function show(id) { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('hidden', s.id !== id); }
+function toast(text) {
+  const t = $('#toast'); t.textContent = text; t.classList.remove('hidden');
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.add('hidden'), 2600);
+}
+const clsOf = (id) => app.cat.classes[id];
+const baseIcon = (b) => app.cat.base[b]?.icon || '❔';
+
+// ───────────── 첫 화면 ─────────────
+function renderChars() {
+  const list = $('#char-list');
+  if (!app.chars.length) list.innerHTML = '<div class="empty">아직 캐릭터가 없어요.<br>「＋ 새 캐릭터」로 첫 순례자를 만들어 보세요!</div>';
+  else list.innerHTML = app.chars.map((c) => `
+    <div class="char ${c.id === app.pick ? 'on' : ''}" data-id="${c.id}">
+      <div class="face" style="border-color:${c.look.cloth};background:${c.look.hair}44">${baseIcon(c.base)}</div>
+      <div><div class="nm">${esc(c.name)} ${c.cleared ? '🌟' : ''}</div>
+      <div class="sub2">Lv.${c.lv} · ${c.classes.map((x) => clsOf(x).name).join(' → ')}</div>
+      <div class="sub2">📍 ${esc(app.cat.zones[c.zone]?.name || '')}</div></div>
+      <button class="del small" data-del="${c.id}" title="지우기">🗑</button>
+    </div>`).join('');
+  for (const el of list.querySelectorAll('.char')) el.onclick = (e) => {
+    if (e.target.closest('[data-del]')) {
+      const c = app.chars.find((x) => x.id === el.dataset.id);
+      if (confirm(`「${c.name}」 캐릭터를 정말 지울까요? 되돌릴 수 없어요.`)) send({ t: 'delChar', id: c.id });
+      return;
+    }
+    app.pick = el.dataset.id; Sound.play('click'); renderChars();
+  };
+  if (!app.chars.some((c) => c.id === app.pick)) app.pick = app.chars[0]?.id || null;
+  const c = app.chars.find((x) => x.id === app.pick);
+  $('#pick-info').innerHTML = c ? `<b>${esc(c.name)}</b> (Lv.${c.lv} ${clsOf(c.classes[c.classes.length - 1]).name})(으)로 떠납니다.` : '왼쪽에서 캐릭터를 고르거나 새로 만드세요.';
+  for (const b of document.querySelectorAll('#btn-create, #btn-join, .solo')) b.disabled = !c;
+  if (c && list.querySelector('.char.on') === null) renderChars();
+}
+$('#btn-create').onclick = () => send({ t: 'create', char: app.pick });
+$('#btn-join').onclick = () => send({ t: 'join', code: $('#in-code').value, char: app.pick });
+$('#in-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#btn-join').click(); });
+for (const b of document.querySelectorAll('.solo')) b.onclick = () => send({ t: 'solo', char: app.pick, bot: b.dataset.bot === '1' });
+for (const b of document.querySelectorAll('.btn-guide')) b.onclick = openGuide;
+for (const b of document.querySelectorAll('.btn-sound')) b.onclick = () => toast(Sound.toggle() ? '🔊 소리 켬' : '🔇 소리 끔');
+const urlCode = new URLSearchParams(location.search).get('room');
+if (urlCode) $('#in-code').value = urlCode.toUpperCase();
+
+// 캐릭터 만들기
+const HAIRS = ['#3a2a20', '#7a4a28', '#c88848', '#f0d898', '#e8e8f0', '#d85858', '#5878c8', '#68a868', '#a878d8', '#f0a0c0'];
+const CLOTHS = ['#c86848', '#5878c8', '#58a058', '#e8c048', '#a868c8', '#e8e0d0', '#3a3a48', '#d88898', '#48a8a8', '#8a5a38'];
+const cr = { base: 'sw', hair: HAIRS[1], cloth: null, face: 0 };
+$('#btn-new').onclick = () => { $('#creator').classList.remove('hidden'); renderCreator(); $('#cr-name').focus(); };
+$('#cr-cancel').onclick = () => $('#creator').classList.add('hidden');
+$('#cr-ok').onclick = () => {
+  const name = $('#cr-name').value.trim();
+  if (!name) return toast('이름을 적어 주세요.');
+  send({ t: 'newChar', name, base: cr.base, look: { hair: cr.hair, cloth: cr.cloth || app.cat.base[cr.base].color, face: cr.face } });
+  $('#creator').classList.add('hidden'); $('#cr-name').value = '';
+};
+function renderCreator() {
+  $('#cr-classes').innerHTML = Object.entries(app.cat.base).map(([id, b]) => `
+    <div class="crc ${cr.base === id ? 'on' : ''}" data-b="${id}"><div class="ic">${b.icon}</div><div class="nm">${b.name}</div><div class="ds">${esc(b.desc)}</div>
+    <div class="adv">전직: ${app.cat.advance[id].map((a) => clsOf(a).name).join(' · ')}</div></div>`).join('');
+  for (const el of document.querySelectorAll('.crc')) el.onclick = () => { cr.base = el.dataset.b; cr.cloth = null; renderCreator(); };
+  const sw = (arr, key) => arr.map((c) => `<div class="sw ${(cr[key] || app.cat.base[cr.base].color) === c ? 'on' : ''}" data-k="${key}" data-v="${c}" style="background:${c}"></div>`).join('');
+  $('#cr-hair').innerHTML = sw(HAIRS, 'hair');
+  $('#cr-cloth').innerHTML = sw([app.cat.base[cr.base].color, ...CLOTHS], 'cloth');
+  $('#cr-face').innerHTML = ['단발', '양갈래', '뻗친 머리', '양갈래+뻗침'].map((n, i) => `<div class="sw ${cr.face === i ? 'on' : ''}" data-k="face" data-v="${i}" title="${n}">${i + 1}</div>`).join('');
+  for (const el of document.querySelectorAll('.cr-looks .sw')) el.onclick = () => { cr[el.dataset.k] = el.dataset.k === 'face' ? Number(el.dataset.v) : el.dataset.v; renderCreator(); };
+}
+
+// ───────────── 대기실 ─────────────
+$('#btn-leave').onclick = () => send({ t: 'leave' });
+$('#btn-start').onclick = () => send({ t: 'start' });
+$('#btn-bot').onclick = () => send({ t: app.room.players.some((p) => p.bot) ? 'removeBot' : 'addBot' });
+$('#btn-copy').onclick = () => {
+  const lan = $('#lan').textContent.match(/http:\/\/[\d.]+:\d+/);
+  const base = location.hostname === 'localhost' && lan ? lan[0] : location.origin;
+  const text = `🌟 별빛 순례자 같이 해요!\n주소: ${base}/?room=${app.room.code}\n방 코드: ${app.room.code}`;
+  navigator.clipboard?.writeText(text).then(() => toast('초대 문구를 복사했어요!'), () => toast(text));
+};
+function renderRoom() {
+  const r = app.room;
+  if (!r) return;
+  const host = r.hostId === app.you;
+  $('#room-code').textContent = r.code;
+  $('#invite-hint').textContent = location.hostname === 'localhost'
+    ? '같은 와이파이 친구는 첫 화면 아래 주소로, 멀리 있는 친구는 "npm run share:pilgrim"으로 만든 주소로 들어와 방 코드를 입력하면 돼요. 게임 중에도 들어올 수 있어요.'
+    : '친구에게 이 주소와 방 코드를 알려 주세요. 게임 중에도 들어올 수 있어요.';
+  const slots = [];
+  for (let i = 0; i < 2; i++) {
+    const p = r.players[i];
+    if (!p) { slots.push(`<div class="rp emptyslot">빈자리 — 친구를 기다리는 중… ${host ? '(또는 🤖 AI 동료 넣기)' : ''}</div>`); continue; }
+    const c = p.char;
+    slots.push(`<div class="rp" style="--c:${p.color}"><span class="dot ${p.connected ? '' : 'off'}"></span><span class="nm">${esc(p.name)}</span>${p.id === r.hostId ? ' 👑' : ''}${p.id === app.you ? ' <span class="hint">(나)</span>' : ''}${p.bot ? ' 🤖' : ''}
+      <span class="cl">${c ? `${baseIcon(c.base)} Lv.${c.lv} ${c.classes.map((x) => clsOf(x).name).join(' → ')}` : p.bot ? '방장을 따라다니며 도와줘요' : ''}</span></div>`);
+  }
+  $('#room-players').innerHTML = slots.join('');
+  $('#btn-start').disabled = !host;
+  $('#btn-start').textContent = host ? '출발! ▶' : '방장이 출발하기를 기다리는 중…';
+  $('#btn-bot').style.display = host ? '' : 'none';
+  $('#btn-bot').textContent = r.players.some((p) => p.bot) ? '🤖 AI 동료 빼기' : '🤖 AI 동료 넣기';
+}
+function renderChat() {
+  const r = app.room;
+  if (!r) return;
+  const html = r.chat.map((c) => `<div class="${c.name === '안내' ? 'sys' : ''}"><b>${esc(c.name)}</b>: ${esc(c.text)}</div>`).join('');
+  const el = $('#room-chat'); el.innerHTML = html; el.scrollTop = el.scrollHeight;
+  // 게임 중이면 새 채팅만 로그로
+  const last = r.chat[r.chat.length - 1];
+  if (app.started && last && last.at > app.lastChat) {
+    for (const c of r.chat.filter((x) => x.at > app.lastChat)) if (c.name !== '안내') log(`💬 ${c.name}: ${c.text}`, 'chat');
+  }
+  if (last) app.lastChat = Math.max(app.lastChat, last.at);
+}
+for (const f of document.querySelectorAll('[data-chat]')) f.onsubmit = (e) => {
+  e.preventDefault();
+  const inp = f.querySelector('input');
+  const text = inp.value.trim();
+  if (text) send({ t: 'chat', text });
+  inp.value = '';
+  if (f.closest('#chatline')) { $('#chatline').classList.add('hidden'); inp.blur(); }
+};
+
+// ───────────── 게임 시작 ─────────────
+function startGame() {
+  app.started = true;
+  app.lastChat = Date.now();
+  show('game');
+  if (!app.inited) {
+    app.inited = true;
+    W3.init($('#view'), $('#overlay'), app.cat, {
+      onFrame, colorOf: (id) => (id === app.you ? '#ffe890' : '#a8e0ff'),
+      portalLocked: (pt) => pt.id === 'next' && !unlocked(pt.to),
+    });
+  }
+  renderHotbar();
+}
+function unlocked(zid) {
+  if (!app.sheet) return false;
+  if (zid === 0 || zid <= app.sheet.maxZone) return true;
+  const party = app.v ? app.v.party : [];
+  return party.some((p) => !p.bot && p.mz >= zid) || (party.length > 0 && party.every((p) => p.mz >= zid));
+}
+
+function onTick(v) {
+  const first = !app.v;
+  app.v = v;
+  if (!app.started) startGame();
+  const me = v.ps.find((p) => p.id === app.you);
+  // 지역이 바뀜
+  if (v.z !== app.zone) {
+    app.zone = v.z;
+    app.local = { x: v.me.x, y: v.me.y, f: me ? me.f : 0 };
+    zoneTitle(v.z);
+    app.miniBg = null;
+    if (!first) Sound.play('portal');
+  }
+  // 내 위치 보정 (예측과 서버 위치를 맞춤)
+  if (app.local) {
+    const dx = v.me.x - app.local.x, dy = v.me.y - app.local.y, d = Math.hypot(dx, dy);
+    if (d > 2.2 || v.me.dead) { app.local.x = v.me.x; app.local.y = v.me.y; }
+    else { const k = app.moving ? 0.06 : 0.25; app.local.x += dx * k; app.local.y += dy * k; }
+  }
+  app.meSpd = v.me.spd;
+  W3.update(v, app.you);
+  W3.setLocal(app.local);
+  for (const n of v.notes || []) { log(n.text, n.kind); if (n.kind && n.kind.startsWith('loot')) Sound.play(Number(n.kind.slice(4)) >= 2 ? 'rare' : 'pickup'); }
+  for (const m of v.msgs || []) { if (m.kind === 'bad' && m.text.startsWith('⚠')) { banner(m.text, 2200); Sound.play('warn'); } else log(m.text, m.kind); }
+  const now = performance.now();
+  if (now - app.hudAt > 90) { app.hudAt = now; renderHud(); }
+}
+
+// ───────────── 입력 ─────────────
+const MOVE_KEYS = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
+const typing = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT'); };
+window.addEventListener('keydown', (e) => {
+  if (!app.started || $('#game').classList.contains('hidden')) return;
+  if (typing()) { if (e.key === 'Escape') { document.activeElement.blur(); $('#chatline').classList.add('hidden'); } return; }
+  const code = e.code;
+  if (MOVE_KEYS[code] || code === 'Space') { app.keys.add(code); e.preventDefault(); return; }
+  if (e.repeat) return;
+  const num = /^Digit([1-8])$/.exec(code);
+  if (num) { useSlot(Number(num[1]) - 1); e.preventDefault(); return; }
+  switch (code) {
+    case 'KeyQ': cmd({ t: 'potion', k: 'hp' }); break;
+    case 'KeyE': cmd({ t: 'potion', k: 'sp' }); break;
+    case 'KeyF': interact(); break;
+    case 'KeyC': toggleWin('char'); break;
+    case 'KeyI': case 'KeyB': toggleWin('inv'); break;
+    case 'KeyK': toggleWin('skill'); break;
+    case 'KeyJ': case 'KeyL': toggleWin('quest'); break;
+    case 'KeyM': toggleWin('map'); break;
+    case 'KeyR': if (app.v && app.v.me.dead) cmd({ t: 'respawn' }); break;
+    case 'Escape': if (Object.keys(app.wins).length) closeAllWins(); else toggleWin('menu'); break;
+    case 'Enter': $('#chatline').classList.remove('hidden'); $('#chatline input').focus(); e.preventDefault(); break;
+    default:
+  }
+});
+window.addEventListener('keyup', (e) => app.keys.delete(e.code));
+window.addEventListener('blur', () => { app.keys.clear(); app.mouse.down = false; });
+const view = $('#view');
+view.addEventListener('mousemove', (e) => { app.mouse.x = e.clientX; app.mouse.y = e.clientY; });
+view.addEventListener('mousedown', (e) => { if (e.button === 0) app.mouse.down = true; if (document.activeElement) document.activeElement.blur(); });
+window.addEventListener('mouseup', (e) => { if (e.button === 0) app.mouse.down = false; });
+view.addEventListener('contextmenu', (e) => e.preventDefault());
+// 휴대폰: 화면을 누르고 있으면 그쪽으로 이동 + 공격
+view.addEventListener('touchstart', (e) => { const t = e.touches[0]; app.mouse.x = t.clientX; app.mouse.y = t.clientY; app.touch = true; e.preventDefault(); }, { passive: false });
+view.addEventListener('touchmove', (e) => { const t = e.touches[0]; app.mouse.x = t.clientX; app.mouse.y = t.clientY; e.preventDefault(); }, { passive: false });
+view.addEventListener('touchend', () => { app.touch = false; });
+
+function useSlot(i) {
+  const s = app.sheet;
+  if (!s) return;
+  const id = s.hotbar[i];
+  if (!id) { toast('빈 칸이에요. [K] 스킬 창에서 스킬을 배워 넣으세요.'); return; }
+  const a = app.aim;
+  cmd({ t: 'skill', id, x: a.x, y: a.y });
+}
+
+function onFrame(dt) {
+  if (!app.started || !app.v) return;
+  // 조준점
+  const gp = W3.groundPoint(app.mouse.x, app.mouse.y);
+  if (gp) app.aim = gp;
+  // 이동 방향
+  let ix = 0, iy = 0;
+  if (!typing()) for (const k of app.keys) { const m = MOVE_KEYS[k]; if (m) { ix += m[0]; iy += m[1]; } }
+  let mx = 0, my = 0;
+  if (ix || iy) { const l = Math.hypot(ix, iy); [mx, my] = W3.moveDir(ix / l, iy / l); }
+  else if (app.touch && app.local) { const dx = app.aim.x - app.local.x, dy = app.aim.y - app.local.y, d = Math.hypot(dx, dy); if (d > 1.2) { mx = dx / d; my = dy / d; } }
+  const atk = (app.mouse.down || app.keys.has('Space') || (app.touch && app.v && nearFoe())) && !app.v.me.dead;
+  app.moving = !!(mx || my);
+  // 내 캐릭터 미리 움직이기
+  if (app.local && app.meSpd > 0 && (mx || my)) {
+    const s = app.meSpd * dt;
+    const nx = app.local.x + mx * s, ny = app.local.y + my * s;
+    if (!blocked(nx, ny)) { app.local.x = nx; app.local.y = ny; }
+    else if (!blocked(nx, app.local.y)) app.local.x = nx;
+    else if (!blocked(app.local.x, ny)) app.local.y = ny;
+    if (!atk) app.local.f = Math.atan2(my, mx);
+  }
+  if (atk && app.local) app.local.f = Math.atan2(app.aim.y - app.local.y, app.aim.x - app.local.x);
+  // 서버로 보내기 (바뀌었거나 0.1초마다)
+  const key = `${mx.toFixed(2)},${my.toFixed(2)},${atk ? 1 : 0}`;
+  const now = performance.now();
+  if (key !== app.lastIn || now - app.lastInAt > 100) {
+    app.lastIn = key; app.lastInAt = now;
+    send({ t: 'in', mx, my, ax: Math.round(app.aim.x * 10) / 10, ay: Math.round(app.aim.y * 10) / 10, atk });
+  }
+}
+function nearFoe() { return app.v.ms.some((m) => !m[10] && Math.hypot(m[2] - app.aim.x, m[3] - app.aim.y) < 2); }
+function blocked(x, y) {
+  const map = app.cat.maps[app.zone];
+  if (!map) return false;
+  if (x < 1.2 || y < 1.2 || x > map.w - 1.2 || y > map.h - 1.2) return true;
+  for (const p of map.props) if (p.r && Math.abs(p.x - x) < p.r + 0.5 && Math.hypot(p.x - x, p.y - y) < p.r + 0.45) return true;
+  if (map.town) for (const n of app.cat.npcs) if (Math.hypot(n.x - x, n.y - y) < 1.15) return true;
+  return false;
+}
+
+// ───────────── 상호작용 (F) ─────────────
+function interactable() {
+  if (!app.v || !app.local) return null;
+  const me = app.local, map = app.cat.maps[app.zone];
+  const cands = [];
+  for (const p of app.v.ps) if (p.id !== app.you && p.dead) cands.push({ d: Math.hypot(p.x - me.x, p.y - me.y), max: 2.4, label: `${p.n} 일으켜 세우기 (3초)`, act: () => cmd({ t: 'revive', target: p.id }) });
+  for (const pt of map.portals) cands.push({ d: Math.hypot(pt.x - me.x, pt.y - me.y), max: 3, label: `${pt.label}(으)로 이동`, act: () => cmd({ t: 'portal', id: pt.id }) });
+  if (map.warp) cands.push({ d: Math.hypot(map.warp.x - me.x, map.warp.y - me.y), max: 3, label: '별의 석상 — 순간이동', act: () => openWin('warp') });
+  if (map.town) for (const n of app.cat.npcs) cands.push({ d: Math.hypot(n.x - me.x, n.y - me.y), max: 3.4, label: `${n.name}와(과) 이야기하기`, act: () => talk(n) });
+  const best = cands.filter((c) => c.d < c.max).sort((a, b) => a.d - b.d)[0];
+  return best || null;
+}
+function interact() { const it = interactable(); if (it) { it.act(); Sound.play('click'); } }
+function talk(n) {
+  if (n.role === 'shop') openWin('shop');
+  else if (n.role === 'master') openWin('master');
+  else if (n.role === 'warp') openWin('warp');
+  else openWin('story');
+}
+
+// ───────────── HUD ─────────────
+function zoneTitle(z) {
+  const el = $('#zone-title');
+  const zd = app.cat.zones[z];
+  el.innerHTML = `${esc(zd.name)}<small>${zd.town ? '안전한 마을' : `권장 레벨 ${zd.lv[0]}~${zd.lv[1]}`}</small>`;
+  el.classList.add('show');
+  clearTimeout(zoneTitle.t); zoneTitle.t = setTimeout(() => el.classList.remove('show'), 2600);
+  $('#mini-name').textContent = zd.name;
+}
+function banner(text, ms = 2000) {
+  const b = $('#banner'); b.textContent = text; b.classList.remove('hidden');
+  clearTimeout(banner.t); banner.t = setTimeout(() => b.classList.add('hidden'), ms);
+}
+function log(text, kind = 'sys') {
+  const el = $('#log');
+  const d = document.createElement('div'); d.className = kind; d.textContent = text;
+  el.appendChild(d);
+  while (el.children.length > 12) el.firstChild.remove();
+}
+const gbar = (cls, v, m, label = true) => `<div class="gbar ${cls}"><i style="width:${Math.max(0, Math.min(100, (v / m) * 100))}%"></i>${label ? `<span>${Math.round(v)} / ${m}</span>` : ''}</div>`;
+
+function renderHud() {
+  const v = app.v, s = app.sheet;
+  if (!v || !s) return;
+  const me = v.me;
+  const top = s.classes[s.classes.length - 1];
+  $('#me-frame').innerHTML = `<div class="portrait" style="border-color:${s.look.cloth}">${clsOf(top.id).icon}<span class="lvb">${s.lv}</span></div>
+    <div class="nm">${esc(s.name)} <small>${clsOf(top.id).name} ${top.lv}/${app.cat.consts.classMax}</small></div>
+    ${gbar('hp', me.hp, me.mhp)}${gbar('sp', me.sp, me.msp)}`;
+  $('#party').innerHTML = v.party.filter((p) => p.id !== app.you).map((p) => `<div class="pm ${p.dead ? 'dead' : ''}"><b>${p.bot ? '🤖' : '👤'} ${esc(p.n)}</b> Lv.${p.lv} <span class="hint">${clsOf(p.cls).name}${p.zone !== v.z ? ' · ' + esc(app.cat.zones[p.zone].name) : ''}</span>${gbar('hp', p.hp, p.mhp, false)}${gbar('sp', p.sp, p.msp, false)}</div>`).join('');
+  $('#buffs').innerHTML = me.buffs.map((b) => `<div class="buff" title="${esc(b.n)}${b.sh ? ` (보호막 ${b.sh})` : ''}">${b.i}<small>${b.l}</small></div>`).join('');
+  // 보스
+  const bb = $('#bossbar');
+  if (v.boss) { bb.classList.remove('hidden'); bb.innerHTML = `<div class="bn">👑 Lv.${v.boss.lv} ${esc(v.boss.n)}</div>${gbar('', v.boss.hp, v.boss.mhp)}`; }
+  else bb.classList.add('hidden');
+  // 핫바 쿨타임
+  const slots = document.querySelectorAll('#hotbar .slot');
+  slots.forEach((el) => {
+    const i = Number(el.dataset.i);
+    let cd = 0, nosp = false;
+    if (i < 8) { const id = s.hotbar[i]; if (id) { cd = me.cds[id] || 0; const sk = app.cat.skills[id]; const lv = s.skills[id] || 1; nosp = me.sp < Math.round(sk.sp * (1 + 0.12 * (lv - 1))); } }
+    else { cd = me.pot; el.querySelector('.cnt').textContent = s.pots[i === 8 ? 'hp' : 'sp']; }
+    const c = el.querySelector('.cd');
+    if (cd > 0) { c.classList.remove('hidden'); c.textContent = cd >= 1 ? Math.ceil(cd) : cd.toFixed(1); } else c.classList.add('hidden');
+    el.classList.toggle('nosp', nosp);
+  });
+  // 경험치
+  $('#expbar i').style.width = (s.lv >= app.cat.consts.maxLv ? 100 : (s.exp / s.need) * 100) + '%';
+  $('#expbar span').textContent = `Lv.${s.lv}  EXP ${((s.exp / s.need) * 100).toFixed(1)}%`;
+  // 퀘스트 추적
+  const q = app.cat.quests[s.quest];
+  $('#tracker').innerHTML = q
+    ? `<b>📜 ${esc(q.title)}</b><div class="hint">${esc(app.cat.zones[q.zone].name)}</div><div>${q.type === 'kill' ? '몬스터 처치' : '보스 처치'} <span class="prog">${s.qprog} / ${q.n}</span></div>${v.bossIn && q.type === 'boss' && q.zone === v.z ? `<div class="hint">보스가 ${v.bossIn}초 뒤 다시 나타나요</div>` : ''}`
+    : `<b>🌟 모든 별을 되찾았어요!</b><div class="hint">계속 사냥하며 장비와 클래스를 키워 보세요.</div>`;
+  if (s.statPts > 0 || Object.values(s.skillPts).some((x) => x > 0) || s.canAdvance) {
+    $('#tracker').innerHTML += `<div style="margin-top:6px">${s.statPts > 0 ? `<div>⭐ 스탯 포인트 ${s.statPts} <span class="hint">[C]</span></div>` : ''}${Object.values(s.skillPts).some((x) => x > 0) ? '<div>📘 스킬 포인트가 있어요 <span class="hint">[K]</span></div>' : ''}${s.canAdvance ? '<div style="color:#ffe080">🎓 전직할 수 있어요! 마을의 교관 이든에게</div>' : ''}</div>`;
+  }
+  // 상호작용 안내
+  const it = interactable();
+  const pr = $('#prompt');
+  if (it && !me.dead) { pr.innerHTML = `<kbd>F</kbd>${esc(it.label)}`; pr.classList.remove('hidden'); } else pr.classList.add('hidden');
+  // 쓰러짐
+  const db = $('#deadbox');
+  if (me.dead) {
+    db.classList.remove('hidden');
+    db.innerHTML = `<h2>💫 쓰러졌어요</h2><p>동료가 곁에서 [F]를 누르면 일으켜 세울 수 있어요.</p><button id="btn-respawn" class="primary" ${me.dl > 0 ? 'disabled' : ''}>${me.dl > 0 ? `${Math.ceil(me.dl)}초 뒤` : '[R] 별의 석상에서 일어나기'}</button>`;
+    $('#btn-respawn').onclick = () => cmd({ t: 'respawn' });
+  } else db.classList.add('hidden');
+  drawMinimap();
+}
+
+function renderHotbar() {
+  const s = app.sheet;
+  if (!s) return;
+  let html = '';
+  for (let i = 0; i < 8; i++) {
+    const id = s.hotbar[i];
+    const sk = id && app.cat.skills[id];
+    html += `<div class="slot ${sk ? '' : 'empty'} ${app.pickSlot ? 'pick' : ''}" data-i="${i}" ${sk ? `data-tip="skill:${id}"` : ''}><span class="key">${i + 1}</span>${sk ? sk.icon : ''}${sk ? `<span class="slv">${s.skills[id]}</span>` : ''}<div class="cd hidden"></div></div>`;
+  }
+  html += `<div class="slot sep" data-i="8" data-tip="pot:hp"><span class="key">Q</span>❤️<span class="cnt">${s.pots.hp}</span><div class="cd hidden"></div></div>`;
+  html += `<div class="slot" data-i="9" data-tip="pot:sp"><span class="key">E</span>💙<span class="cnt">${s.pots.sp}</span><div class="cd hidden"></div></div>`;
+  $('#hotbar').innerHTML = html;
+  for (const el of document.querySelectorAll('#hotbar .slot')) {
+    const i = Number(el.dataset.i);
+    el.onclick = () => {
+      if (app.pickSlot && i < 8) { cmd({ t: 'hotbar', slot: i, id: app.pickSlot }); app.pickSlot = null; return; }
+      if (i < 8) useSlot(i); else cmd({ t: 'potion', k: i === 8 ? 'hp' : 'sp' });
+    };
+    el.oncontextmenu = (e) => { e.preventDefault(); if (i < 8) cmd({ t: 'hotbar', slot: i, id: null }); };
+    el.ondragover = (e) => e.preventDefault();
+    el.ondrop = (e) => { e.preventDefault(); const id = e.dataTransfer.getData('text/skill'); if (id && i < 8) cmd({ t: 'hotbar', slot: i, id }); };
+  }
+}
+
+function onSheet() {
+  const s = app.sheet;
+  renderHotbar();
+  for (const k of Object.keys(app.wins)) renderWin(k);
+  if (s && app.v) renderHud();
+}
+
+// ───────────── 미니맵 ─────────────
+function drawMinimap() {
+  const cv = $('#minimap'), g = cv.getContext('2d');
+  const map = app.cat.maps[app.zone];
+  if (!map) return;
+  const sc = Math.min(180 / map.w, 180 / map.h);
+  const ox = (180 - map.w * sc) / 2, oy = (180 - map.h * sc) / 2;
+  if (!app.miniBg) {
+    const c = document.createElement('canvas'); c.width = c.height = 180;
+    const b = c.getContext('2d');
+    const th = app.cat.themes[map.theme];
+    b.fillStyle = '#0a0810'; b.fillRect(0, 0, 180, 180);
+    b.fillStyle = th.ground; b.fillRect(ox, oy, map.w * sc, map.h * sc);
+    b.strokeStyle = th.path; b.lineWidth = 3.2 * sc; b.lineCap = 'round'; b.lineJoin = 'round';
+    b.beginPath(); map.path.forEach(([x, y], i) => (i ? b.lineTo(ox + x * sc, oy + y * sc) : b.moveTo(ox + x * sc, oy + y * sc))); b.stroke();
+    if (map.arena) { b.fillStyle = th.path; b.beginPath(); b.arc(ox + map.arena.x * sc, oy + map.arena.y * sc, map.arena.r * sc, 0, 7); b.fill(); }
+    b.fillStyle = '#00000055';
+    for (const p of map.props) if (p.r > 0.5) { b.beginPath(); b.arc(ox + p.x * sc, oy + p.y * sc, Math.max(1, p.r * sc), 0, 7); b.fill(); }
+    app.miniBg = c;
+  }
+  g.drawImage(app.miniBg, 0, 0);
+  const P = (x, y) => [ox + x * sc, oy + y * sc];
+  g.font = '12px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const pt of map.portals) { const [x, y] = P(pt.x, pt.y); g.fillText('🌀', x, y); }
+  if (map.warp) { const [x, y] = P(map.warp.x, map.warp.y); g.fillText('✨', x, y); }
+  if (map.town) for (const n of app.cat.npcs) { const [x, y] = P(n.x, n.y); g.fillText({ shop: '💰', master: '🎓', warp: '✨', story: '💬' }[n.role], x, y); }
+  for (const d of app.v.dr) { const [x, y] = P(d[1], d[2]); g.fillStyle = d[3] >= 0 ? app.cat.rarity[d[3]].color : '#f88'; g.fillRect(x - 1.5, y - 1.5, 3, 3); }
+  for (const m of app.v.ms) {
+    const [x, y] = P(m[2], m[3]);
+    const def = app.cat.mobs[m[1]];
+    if (def && def.boss) { g.font = '14px sans-serif'; g.fillText('👑', x, y); continue; }
+    g.fillStyle = m[10] ? '#80c8ff' : '#ff5050'; g.beginPath(); g.arc(x, y, 2, 0, 7); g.fill();
+  }
+  for (const p of app.v.ps) {
+    const me = p.id === app.you;
+    const [x, y] = me && app.local ? P(app.local.x, app.local.y) : P(p.x, p.y);
+    g.fillStyle = me ? '#ffe060' : '#60e0ff'; g.strokeStyle = '#000'; g.lineWidth = 1.5;
+    g.beginPath(); g.arc(x, y, me ? 4 : 3.5, 0, 7); g.fill(); g.stroke();
+  }
+}
+
+// ───────────── 창 ─────────────
+const WIN_TITLES = { char: '👤 캐릭터', inv: '🎒 가방', skill: '📘 스킬', quest: '📜 퀘스트', map: '🗺 세계 지도', menu: '⚙ 메뉴', shop: '💰 잡화상 마르타', master: '🎓 교관 이든', warp: '✨ 별의 석상', story: '💬 장로 한나' };
+const WIN_POS = { char: [20, 120], inv: [-1, 120], skill: [420, 90], quest: [420, 120], map: [420, 100], menu: [420, 140], shop: [20, 120], master: [380, 90], warp: [420, 120], story: [420, 150] };
+document.querySelectorAll('.mini-btns button').forEach((b) => { b.onclick = () => toggleWin(b.dataset.w); });
+function toggleWin(k) { if (app.wins[k]) closeWin(k); else openWin(k); Sound.play('click'); }
+function closeWin(k) { const w = app.wins[k]; if (w) { w.remove(); delete app.wins[k]; } hideTip(); }
+function closeAllWins() { for (const k of Object.keys(app.wins)) closeWin(k); }
+function openWin(k) {
+  if (!app.sheet) return;
+  if (app.wins[k]) { renderWin(k); return; }
+  if (k === 'shop' && !app.wins.inv) openWin('inv');
+  const w = document.createElement('div');
+  w.className = 'win panel' + (['skill', 'master', 'map'].includes(k) ? ' wide' : '');
+  w.innerHTML = `<div class="wh">${WIN_TITLES[k]}<button class="x small">✕</button></div><div class="wb"></div>`;
+  const [x, y] = WIN_POS[k];
+  w.style.left = (x < 0 ? window.innerWidth - 420 : Math.min(x, window.innerWidth - 400)) + 'px';
+  w.style.top = y + 'px';
+  w.querySelector('.x').onclick = () => closeWin(k);
+  // 끌어서 옮기기
+  const head = w.querySelector('.wh');
+  head.onmousedown = (e) => {
+    if (e.target.closest('button')) return;
+    const sx = e.clientX - w.offsetLeft, sy = e.clientY - w.offsetTop;
+    const mv = (ev) => { w.style.left = ev.clientX - sx + 'px'; w.style.top = Math.max(0, ev.clientY - sy) + 'px'; };
+    const up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); };
+    window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
+  };
+  $('#windows').appendChild(w);
+  app.wins[k] = w;
+  renderWin(k);
+}
+function renderWin(k) {
+  const w = app.wins[k];
+  if (!w) return;
+  const body = w.querySelector('.wb');
+  const fn = { char: winChar, inv: winInv, skill: winSkill, quest: winQuest, map: winMap, menu: winMenu, shop: winShop, master: winMaster, warp: winWarp, story: winStory }[k];
+  const sc = body.scrollTop;
+  body.innerHTML = fn();
+  body.scrollTop = sc;
+  bindWin(k, body);
+}
+
+const statLabel = (k) => app.cat.bonusNames[k] || k;
+function itemTip(it, compare = true) {
+  const R = app.cat.rarity[it.rarity];
+  const cur = compare && app.sheet.equip[it.slot];
+  let lines = Object.entries(it.s).map(([k, v]) => {
+    let diff = '';
+    if (cur && cur.uid !== it.uid) { const d = v - (cur.s[k] || 0); if (d) diff = ` <span class="${d > 0 ? 'better' : 'worse'}">(${d > 0 ? '+' : ''}${d})</span>`; }
+    return `<div>${statLabel(k)} +${v}${diff}</div>`;
+  }).join('');
+  if (cur && cur.uid !== it.uid) for (const [k, v] of Object.entries(cur.s)) if (!(k in it.s)) lines += `<div class="worse">${statLabel(k)} -${v}</div>`;
+  const slot = { weapon: '무기', armor: '갑옷', acc: '장신구' }[it.slot];
+  return `<div class="tn" style="color:${R.color}">${it.icon} ${esc(it.name)}</div><div class="ts">${R.name} ${slot} · 착용 레벨 ${it.lv}</div>${lines}<div class="ts">판매 가격 🪙${it.price}</div>`;
+}
+function skillTip(id) {
+  const sk = app.cat.skills[id];
+  const lv = app.sheet.skills[id] || 0;
+  const mult = sk.mult ? `<div>위력 ${Math.round(sk.mult * (1 + 0.25 * (Math.max(1, lv) - 1)) * 100)}% ${sk.dmg === 'm' ? '(마법)' : '(물리)'}${lv < app.cat.consts.skillMax ? ` → 다음 ${Math.round(sk.mult * (1 + 0.25 * lv) * 100)}%` : ''}</div>` : '';
+  return `<div class="tn">${sk.icon} ${esc(sk.name)} <span class="hint">Lv.${lv}/${app.cat.consts.skillMax}</span></div><div class="ts">${esc(clsOf(sk.cls).name)} · SP ${Math.round(sk.sp * (1 + 0.12 * (Math.max(1, lv) - 1)))} · 재사용 ${sk.cd}초</div><div>${esc(sk.desc)}</div>${mult}`;
+}
+function bindTips(root) {
+  for (const el of root.querySelectorAll('[data-tip]')) {
+    el.onmouseenter = (e) => {
+      const [kind, id] = el.dataset.tip.split(':');
+      let html = '';
+      if (kind === 'skill') html = skillTip(id);
+      else if (kind === 'item') { const it = app.sheet.inv.find((x) => x.uid === id) || Object.values(app.sheet.equip).find((x) => x && x.uid === id); if (it) html = itemTip(it, !Object.values(app.sheet.equip).includes(it)) + (app.wins.shop ? '<div class="hint">클릭: 착용 · 우클릭: 팔기</div>' : '<div class="hint">클릭: 착용 / 벗기 · 우클릭: 버리기</div>'); }
+      else if (kind === 'pot') { const p = app.cat.potions[id]; html = `<div class="tn">${p.icon} ${p.name}</div><div>${p.desc}</div>`; }
+      else if (kind === 'stat') html = `<div class="tn">${app.cat.statNames[id]}</div><div>${app.cat.statDesc[id]}</div>`;
+      showTip(html, e);
+    };
+    el.onmousemove = (e) => moveTip(e);
+    el.onmouseleave = hideTip;
+  }
+}
+function showTip(html, e) { const t = $('#tip'); t.innerHTML = html; t.classList.remove('hidden'); moveTip(e); }
+function moveTip(e) { const t = $('#tip'); t.style.left = Math.min(window.innerWidth - t.offsetWidth - 8, e.clientX + 16) + 'px'; t.style.top = Math.min(window.innerHeight - t.offsetHeight - 8, e.clientY + 12) + 'px'; }
+function hideTip() { $('#tip').classList.add('hidden'); }
+bindTips(document.querySelector('#hotbar'));
+new MutationObserver(() => bindTips($('#hotbar'))).observe($('#hotbar'), { childList: true });
+
+function winChar() {
+  const s = app.sheet, S = s.S;
+  const stats = ['str', 'con', 'int', 'spr', 'dex'].map((k) => `<div class="sn" data-tip="stat:${k}">${app.cat.statNames[k]}</div><div class="hint">${s.alloc[k] ? `(+${s.alloc[k]})` : ''}</div><div class="sv">${S[k]}</div><div>${s.statPts > 0 ? `<button class="small" data-st="${k}">＋</button>` : ''}</div>`).join('');
+  const eq = ['weapon', 'armor', 'acc'].map((sl) => { const it = s.equip[sl]; return `<div class="eqs ${it ? 'r' + it.rarity : ''}" data-uneq="${sl}" ${it ? `data-tip="item:${it.uid}"` : ''}><div class="ic">${it ? it.icon : '　'}</div>${it ? `<span class="tc${it.rarity}">${esc(it.name)}</span>` : `<span class="hint">${{ weapon: '무기', armor: '갑옷', acc: '장신구' }[sl]} 없음</span>`}</div>`; }).join('');
+  return `<div class="classrow">${s.classes.map((c, i) => `<span class="clsbadge" style="border-color:${clsOf(c.id).color};color:${clsOf(c.id).color}">${i + 1}랭크 ${clsOf(c.id).icon} ${clsOf(c.id).name} Lv.${c.lv}</span>`).join('')}</div>
+    <div class="equip">${eq}</div>
+    <h3>능력치 ${s.statPts > 0 ? `<span style="color:#ffe080;font-size:.8em">— 남은 포인트 ${s.statPts}</span>` : ''}</h3>
+    <div class="stats">${stats}</div>
+    <div class="derived">
+      <div><span>최대 HP</span><b>${S.mhp}</b></div><div><span>최대 SP</span><b>${S.msp}</b></div>
+      <div><span>물리 공격</span><b>${S.patk}</b></div><div><span>마법 공격</span><b>${S.matk}</b></div>
+      <div><span>방어</span><b>${S.def}</b></div><div><span>마법 방어</span><b>${S.mdef}</b></div>
+      <div><span>치명타</span><b>${S.crit}%</b></div><div><span>공격 속도</span><b>${Math.round(S.aspd * 100)}%</b></div>
+      <div><span>SP 회복</span><b>${S.spRegen.toFixed(1)}/초</b></div><div><span>회복력</span><b>${S.heal}</b></div>
+    </div>
+    <div class="money"><span>🪙 ${s.silver.toLocaleString()} 실버</span><span class="hint">처치 ${s.kills} · 플레이 ${Math.floor(s.playTime / 60)}분</span></div>`;
+}
+function winInv() {
+  const s = app.sheet;
+  const cells = [];
+  const sorted = s.inv.slice();
+  for (let i = 0; i < app.cat.consts.invMax; i++) {
+    const it = sorted[i];
+    cells.push(it ? `<div class="cell r${it.rarity}" data-item="${it.uid}" data-tip="item:${it.uid}">${it.icon}${it.lv > s.lv ? `<span class="lvreq">${it.lv}</span>` : ''}</div>` : '<div class="cell"></div>');
+  }
+  return `<div class="money"><span>🪙 ${s.silver.toLocaleString()} 실버</span><span data-tip="pot:hp">❤️ ${s.pots.hp}</span><span data-tip="pot:sp">💙 ${s.pots.sp}</span><span class="hint">${s.inv.length}/${app.cat.consts.invMax}</span></div>
+    <div class="inv" style="margin-top:8px">${cells.join('')}</div>
+    <p class="hint">아이템을 누르면 착용해요. ${app.wins.shop ? '상점이 열려 있으면 우클릭으로 팔 수 있어요.' : '우클릭하면 버려요.'}</p>`;
+}
+function winSkill() {
+  const s = app.sheet;
+  app.skillTab = app.skillTab && s.classes.some((c) => c.id === app.skillTab) ? app.skillTab : s.classes[s.classes.length - 1].id;
+  const tabs = s.classes.map((c) => `<button class="${c.id === app.skillTab ? 'on' : ''}" data-tab="${c.id}">${clsOf(c.id).icon} ${clsOf(c.id).name} ${s.skillPts[c.id] > 0 ? `(${s.skillPts[c.id]})` : ''}</button>`).join('');
+  const C2 = clsOf(app.skillTab);
+  const cl = s.classes.find((c) => c.id === app.skillTab);
+  const list = C2.skills.map((sk) => {
+    const lv = s.skills[sk.id] || 0;
+    return `<div class="sk"><div class="ic ${lv ? '' : 'locked'}" draggable="${lv ? 'true' : 'false'}" data-drag="${sk.id}" data-tip="skill:${sk.id}">${sk.icon}</div>
+      <div class="info"><b>${esc(sk.name)}</b> <span class="lv">Lv.${lv}/${app.cat.consts.skillMax}</span><div class="hint">${esc(sk.desc)}</div><div class="hint">SP ${sk.sp} · 재사용 ${sk.cd}초</div></div>
+      <div style="display:flex;flex-direction:column;gap:4px">${s.skillPts[app.skillTab] > 0 && lv < app.cat.consts.skillMax ? `<button class="small primary" data-up="${sk.id}">＋ 배우기</button>` : ''}${lv ? `<button class="small" data-pick="${sk.id}">단축키에</button>` : ''}</div></div>`;
+  }).join('');
+  return `<div class="ctabs">${tabs}</div>
+    <div class="hint" style="margin-bottom:6px">${esc(C2.desc)} · 클래스 레벨 ${cl.lv}/${app.cat.consts.classMax}${cl.need ? ` (경험치 ${cl.exp}/${cl.need})` : ''}</div>
+    ${list}
+    <p class="hint">스킬 아이콘을 아래 단축키 칸으로 끌어다 놓거나 「단축키에」를 누른 뒤 칸을 누르세요. 칸을 우클릭하면 비워요.</p>`;
+}
+function winQuest() {
+  const s = app.sheet;
+  return app.cat.quests.map((q, i) => {
+    if (i > s.quest + 1) return '';
+    const done = i < s.quest, cur = i === s.quest;
+    return `<div class="qitem ${done ? 'done' : ''}"><b>${done ? '✅' : cur ? '▶' : '🔒'} ${esc(q.title)}</b> <span class="hint">— ${esc(app.cat.zones[q.zone].name)}</span>
+      ${cur || done ? `<div class="hint">${esc(q.text)}</div>` : ''}${cur ? `<div>${q.type === 'kill' ? '몬스터' : '보스'} 처치 <b>${s.qprog} / ${q.n}</b> · 보상: 경험치 ${q.exp}, 🪙${q.silver}${q.item ? ', 장비' : ''}${q.unlock && q.unlock < app.cat.zones.length ? `, 「${esc(app.cat.zones[q.unlock].name)}」 열림` : ''}</div>` : ''}</div>`;
+  }).join('') + (s.cleared ? '<div class="qitem"><b>🌟 엔딩을 보았어요!</b> 모든 별이 다시 빛납니다.</div>' : '');
+}
+function winMap(warp = false) {
+  const s = app.sheet;
+  return `<div class="worldmap">${app.cat.zones.map((z) => {
+    const open = z.id === 0 || z.id <= s.maxZone || unlocked(z.id);
+    return `<div class="wz ${z.id === app.zone ? 'here' : ''} ${open ? '' : 'locked'}"><span style="font-size:22px">${z.town ? '🏘' : open ? '🌲' : '🔒'}</span><div><b>${esc(z.name)}</b>${z.id === app.zone ? ' <span class="hint">(지금 여기)</span>' : ''}<div class="hint">${z.town ? esc(z.desc) : `${app.cat.mobs[z.boss].name}`}</div></div><span class="lv">${z.town ? '' : `Lv.${z.lv[0]}~${z.lv[1]}`}</span>${warp && open && z.id !== app.zone ? `<button class="small primary" data-warp="${z.id}">이동</button>` : ''}</div>`;
+  }).join('')}</div>${warp ? '' : '<p class="hint">별의 석상에서 가 본 곳으로 순간이동할 수 있어요.</p>'}`;
+}
+function winWarp() { return '<p class="hint">별의 석상이 은은하게 빛납니다. 어디로 갈까요?</p>' + winMap(true); }
+function winMenu() {
+  return `<div style="display:flex;flex-direction:column;gap:8px">
+    <button data-menu="save">💾 지금 저장하기 <span class="hint">(30초마다 자동 저장)</span></button>
+    <button data-menu="guide">📖 게임 방법</button>
+    <button data-menu="sound">${Sound.on ? '🔊 소리 끄기' : '🔇 소리 켜기'}</button>
+    <button data-menu="invite">👥 방 코드 보기 (${esc(app.room?.code || '')})</button>
+    <button data-menu="leave" class="danger">🚪 저장하고 나가기</button></div>`;
+}
+function winShop() {
+  const s = app.sheet;
+  if (!s.shop) return '<p>상인 곁으로 가세요.</p>';
+  const pots = ['hp', 'sp'].map((k) => { const p = app.cat.potions[k]; return `<div class="shop-item"><span class="ic">${p.icon}</span><span class="nm">${p.name} <span class="hint">🪙${p.price}</span></span><button class="small" data-buypot="${k}" data-n="1">1개</button><button class="small" data-buypot="${k}" data-n="10">10개</button></div>`; }).join('');
+  const gear = s.shop.map((g) => `<div class="shop-item"><span class="ic">${g.icon}</span><span class="nm tc1">${esc(g.name)} <span class="hint">Lv.${g.lv} · 🪙${g.cost.toLocaleString()}</span></span><button class="small" data-buy="${g.base}">사기</button></div>`).join('');
+  return `<p class="hint">${esc(app.cat.npcs[0].line)}</p><div class="money"><span>🪙 ${s.silver.toLocaleString()}</span></div><h3>물약</h3>${pots}<h3>장비 <span class="hint">(고급 등급, 능력치는 무작위)</span></h3>${gear}
+    <h3>한꺼번에 팔기</h3><div style="display:flex;gap:6px"><button class="small" data-sellall="0">일반 모두</button><button class="small" data-sellall="1">고급 이하 모두</button></div>`;
+}
+function winMaster() {
+  const s = app.sheet;
+  const top = s.classes[s.classes.length - 1];
+  if (s.classes.length >= app.cat.consts.maxRank) return '<p>자네는 이미 모든 랭크를 마쳤군. 더 바랄 게 없네!</p>';
+  const opts = s.advOpts.map((id) => { const c = clsOf(id); return `<div class="adv" style="border-color:${c.color}" data-adv="${id}"><div class="nm" style="color:${c.color}">${c.icon} ${c.name}</div><div class="hint">${esc(c.desc)}</div><ul>${c.skills.map((sk) => `<li>${sk.icon} ${esc(sk.name)} — ${esc(sk.desc)}</li>`).join('')}</ul></div>`; }).join('');
+  return `<p>${esc(app.cat.npcs[1].line)}</p>
+    <p>지금: <b>${s.classes.length}랭크 ${clsOf(top.id).name}</b> 클래스 레벨 ${top.lv}/${app.cat.consts.classMax}</p>
+    ${s.canAdvance ? `<h3>${s.classes.length + 1}랭크 클래스를 고르세요</h3><p class="hint">한 번 고르면 되돌릴 수 없어요. 지금까지 배운 스킬은 모두 그대로 쓸 수 있어요.</p><div class="adv-grid">${opts}</div>` : `<p class="hint">클래스 레벨을 ${app.cat.consts.classMax}까지 올리면 다음 랭크로 전직할 수 있어요. 고를 수 있는 길:</p><div class="adv-grid">${opts}</div>`}`;
+}
+function winStory() {
+  const s = app.sheet;
+  const q = app.cat.quests[s.quest];
+  return `<p>${esc(app.cat.npcs[3].line)}</p>${q ? `<p>지금 할 일: <b>${esc(q.title)}</b> — ${esc(q.text)}</p><p class="hint">${esc(app.cat.zones[q.zone].name)}에 있어요. 마을 북쪽 차원문이나 별의 석상으로 갈 수 있어요.</p>` : '<p>고마워요, 순례자님. 하늘의 별이 모두 돌아왔어요!</p>'}`;
+}
+
+function bindWin(k, body) {
+  bindTips(body);
+  for (const b of body.querySelectorAll('[data-st]')) b.onclick = (e) => cmd({ t: 'stat', s: b.dataset.st, n: e.shiftKey ? 5 : 1 });
+  for (const b of body.querySelectorAll('[data-uneq]')) b.onclick = () => cmd({ t: 'unequip', slot: b.dataset.uneq });
+  for (const b of body.querySelectorAll('[data-item]')) {
+    b.onclick = () => { cmd({ t: 'equip', uid: b.dataset.item }); hideTip(); };
+    b.oncontextmenu = (e) => { e.preventDefault(); hideTip(); if (app.wins.shop) cmd({ t: 'sell', uid: b.dataset.item }); else if (confirm('이 아이템을 버릴까요?')) cmd({ t: 'drop', uid: b.dataset.item }); };
+  }
+  for (const b of body.querySelectorAll('[data-tab]')) b.onclick = () => { app.skillTab = b.dataset.tab; renderWin('skill'); };
+  for (const b of body.querySelectorAll('[data-up]')) b.onclick = () => { cmd({ t: 'skillUp', id: b.dataset.up }); Sound.play('buff'); };
+  for (const b of body.querySelectorAll('[data-pick]')) b.onclick = () => { app.pickSlot = b.dataset.pick; renderHotbar(); toast('단축키 칸을 눌러 넣으세요.'); };
+  for (const el of body.querySelectorAll('[data-drag]')) el.ondragstart = (e) => { e.dataTransfer.setData('text/skill', el.dataset.drag); hideTip(); };
+  for (const b of body.querySelectorAll('[data-warp]')) b.onclick = () => { cmd({ t: 'warp', zone: Number(b.dataset.warp) }); closeWin('warp'); };
+  for (const b of body.querySelectorAll('[data-buypot]')) b.onclick = () => { cmd({ t: 'buy', pot: b.dataset.buypot, n: Number(b.dataset.n) }); Sound.play('coin'); };
+  for (const b of body.querySelectorAll('[data-buy]')) b.onclick = () => { cmd({ t: 'buy', base: b.dataset.buy }); Sound.play('coin'); };
+  for (const b of body.querySelectorAll('[data-sellall]')) b.onclick = () => { if (confirm('정말 한꺼번에 팔까요?')) { cmd({ t: 'sellAll', rarity: Number(b.dataset.sellall) }); Sound.play('coin'); } };
+  for (const b of body.querySelectorAll('[data-adv]')) b.onclick = () => { const c = clsOf(b.dataset.adv); if (app.sheet.canAdvance && confirm(`「${c.name}」(으)로 전직할까요? 되돌릴 수 없어요.`)) { cmd({ t: 'advance', cls: b.dataset.adv }); closeWin('master'); } };
+  for (const b of body.querySelectorAll('[data-menu]')) b.onclick = () => {
+    const a = b.dataset.menu;
+    if (a === 'save') send({ t: 'save' });
+    if (a === 'guide') openGuide();
+    if (a === 'sound') { Sound.toggle(); renderWin('menu'); }
+    if (a === 'invite') { closeWin('menu'); $('#btn-copy').click(); toast(`방 코드: ${app.room.code}`); }
+    if (a === 'leave') { closeAllWins(); send({ t: 'leave' }); }
+  };
+}
+
+// ───────────── 도움말 ─────────────
+function openGuide() {
+  const m = $('#modal');
+  m.querySelector('.modal-inner').innerHTML = `<div class="guide"><h2>📖 별빛 순례자 — 게임 방법</h2>
+    <p>하늘의 별이 하나씩 꺼져 가고 있어요. 두 순례자가 함께 일곱 지역을 지나며 보스를 물리치고 별을 되찾는 <b>쿼터뷰 액션 RPG</b>입니다.</p>
+    <h3>조작</h3>
+    <table>
+      <tr><td><kbd>W A S D</kbd> / 방향키</td><td>이동</td></tr>
+      <tr><td>마우스 왼쪽 누르고 있기 / <kbd>Space</kbd></td><td>마우스 쪽으로 기본 공격</td></tr>
+      <tr><td><kbd>1</kbd>~<kbd>8</kbd></td><td>스킬 (마우스가 가리키는 곳으로)</td></tr>
+      <tr><td><kbd>Q</kbd> / <kbd>E</kbd></td><td>HP 물약 / SP 물약</td></tr>
+      <tr><td><kbd>F</kbd></td><td>말 걸기 · 차원문 · 석상 · 쓰러진 동료 일으키기</td></tr>
+      <tr><td><kbd>C</kbd> <kbd>I</kbd> <kbd>K</kbd> <kbd>J</kbd> <kbd>M</kbd></td><td>캐릭터 · 가방 · 스킬 · 퀘스트 · 지도</td></tr>
+      <tr><td><kbd>Enter</kbd> / <kbd>Esc</kbd></td><td>채팅 / 창 닫기·메뉴</td></tr>
+      <tr><td>마우스 휠</td><td>화면 확대·축소</td></tr>
+    </table>
+    <h3>성장</h3>
+    <ul>
+      <li><b>기본 레벨</b>이 오르면 HP·SP가 다 차고 <b>스탯 포인트</b>를 받아요 (힘·체력·지능·정신·민첩).</li>
+      <li><b>클래스 레벨</b>은 지금 클래스의 숙련도예요. 오를 때마다 그 클래스의 <b>스킬 포인트</b>를 받아요. 스킬은 최대 5레벨.</li>
+      <li>클래스 레벨이 10이 되면 마을의 <b>교관 이든</b>에게서 다음 랭크 클래스로 <b>전직</b>해요. 이전 클래스 스킬도 계속 쓸 수 있어서, 고른 조합에 따라 전혀 다른 캐릭터가 돼요. (최대 4랭크)</li>
+      <li>몬스터는 장비를 떨어뜨려요. 빛기둥 색이 등급이에요: <span class="tc0">일반</span> · <span class="tc1">고급</span> · <span class="tc2">희귀</span> · <span class="tc3">영웅</span> · <span class="tc4">전설</span>.</li>
+    </ul>
+    <h3>둘이서</h3>
+    <ul>
+      <li>같은 지역에 있으면 경험치·실버·퀘스트 처치 수를 <b>둘 다</b> 받아요.</li>
+      <li>HP가 0이 되면 쓰러져요. 동료가 곁에서 <kbd>F</kbd>를 3초 누르면 일어나요. 사제의 「부활」은 바로 살려요.</li>
+      <li>보스는 <b style="color:#ff6050">빨간 장판</b>으로 공격을 미리 알려요. 빨갛게 차오르기 전에 피하세요!</li>
+      <li>둘 중 한 명이 연 지역은 함께 갈 수 있어요. 캐릭터는 이 컴퓨터(방장)에 저장돼요.</li>
+    </ul>
+    <div class="row-end"><button class="primary" id="guide-close">닫기</button></div></div>`;
+  m.classList.remove('hidden');
+  $('#guide-close').onclick = () => m.classList.add('hidden');
+  m.onclick = (e) => { if (e.target === m) m.classList.add('hidden'); };
+}
+
+boot();

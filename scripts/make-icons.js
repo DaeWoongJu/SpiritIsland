@@ -7,11 +7,12 @@
 //         node scripts/make-icons.js lotr       (반지의 제왕: 원정대의 운명)
 //         node scripts/make-icons.js unlock     (언락!)
 //         node scripts/make-icons.js defense    (요괴 퇴마 디펜스)
+//         node scripts/make-icons.js pilgrim    (별빛 순례자)
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
 
-const SUB = ['arnak', 'champions', 'keepout', 'lotr', 'unlock', 'defense'].includes(process.argv[2]) ? process.argv[2] : null;
+const SUB = ['arnak', 'champions', 'keepout', 'lotr', 'unlock', 'defense', 'pilgrim'].includes(process.argv[2]) ? process.argv[2] : null;
 const dir = SUB ? path.join(__dirname, '..', SUB, 'public') : path.join(__dirname, '..', 'public', 'icons');
 const svg = fs.readFileSync(path.join(dir, 'icon.svg'), 'utf8');
 
