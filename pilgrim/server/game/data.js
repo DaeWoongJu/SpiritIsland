@@ -654,9 +654,9 @@ const CHAPTERS = { 1: '⭐ 1장 · 꺼져 가는 별', 2: '🌙 2장 · 꿈의 �
 for (const z of ZONES) { if (!z.chapter) z.chapter = 1; if (!z.town && z.chapter <= 2) { const k = z.chapter === 1 ? 1.25 : 1.2; z.size = [Math.round(z.size[0] * k), Math.round(z.size[1] * k)]; } }
 
 const THEMES = {
-  town: { ground: '#9cc070', ground2: '#b8d488', path: '#d8c09a', fog: '#f4e8d0', sky: '#f8eedc', light: '#fff4e0', prop: ['tree', 'tree', 'bush', 'flower'] },
-  forest: { ground: '#7cb058', ground2: '#a0c870', path: '#c8aa78', fog: '#d8ecc8', sky: '#e4f2d8', light: '#fff8e0', prop: ['tree', 'tree', 'pine', 'bush', 'stump', 'flower', 'rock'] },
-  hill: { ground: '#b0c068', ground2: '#d0d088', path: '#d8b880', fog: '#f0ecd0', sky: '#f4f0d8', light: '#fff4d0', prop: ['rock', 'rock', 'bush', 'tree', 'fence', 'flower'] },
+  town: { ground: '#86b858', ground2: '#a8d070', path: '#d8c09a', fog: '#f4e8d0', sky: '#f8eedc', light: '#fff4e0', prop: ['tree', 'tree', 'bush', 'flower'] },
+  forest: { ground: '#64a443', ground2: '#94cc5c', path: '#c8aa78', fog: '#d8ecc8', sky: '#e4f2d8', light: '#fff8e0', prop: ['tree', 'tree', 'pine', 'bush', 'stump', 'flower', 'rock'] },
+  hill: { ground: '#98bc54', ground2: '#c0d474', path: '#d8b880', fog: '#f0ecd0', sky: '#f4f0d8', light: '#fff4d0', prop: ['rock', 'rock', 'bush', 'tree', 'fence', 'flower'] },
   abbey: { ground: '#8a9070', ground2: '#a0a488', path: '#b8b0a0', fog: '#c8c8d0', sky: '#d0d0d8', light: '#e8e8ff', prop: ['pillar', 'ruin', 'grave', 'deadtree', 'rock'] },
   cave: { ground: '#4a5068', ground2: '#5a6480', path: '#787890', fog: '#283048', sky: '#202838', light: '#a8c8ff', prop: ['crystal', 'crystal', 'rock', 'stalag', 'rock'] },
   canyon: { ground: '#a86848', ground2: '#c08058', path: '#d8a070', fog: '#e8b088', sky: '#f0c098', light: '#ffd8b0', prop: ['rock', 'rock', 'deadtree', 'lava', 'stalag'] },
@@ -674,7 +674,7 @@ const THEMES = {
   bone: { ground: '#c8c0a8', ground2: '#d8d0b8', path: '#a8a088', fog: '#a0a898', sky: '#90a0a0', light: '#e0fff0', prop: ['deadtree', 'grave', 'rock', 'stalag', 'grave'] },
   abyss: { ground: '#2a3a58', ground2: '#344668', path: '#506888', fog: '#203050', sky: '#182840', light: '#a0e0ff', prop: ['pillar', 'crystal', 'ruin', 'crystal', 'lava'] },
   skytown: { ground: '#e8f0fa', ground2: '#ffffff', path: '#c8d0e0', fog: '#e0f0ff', sky: '#b0d8ff', light: '#ffffff', prop: ['tree', 'bush', 'flower', 'crystal'] },
-  wind: { ground: '#b8e0b0', ground2: '#d0f0c8', path: '#d8d0c0', fog: '#e0fff0', sky: '#b0e8ff', light: '#ffffff', prop: ['rock', 'pillar', 'tree', 'flower', 'bush'] },
+  wind: { ground: '#90cc80', ground2: '#b8e8a0', path: '#d8d0c0', fog: '#e0fff0', sky: '#b0e8ff', light: '#ffffff', prop: ['rock', 'pillar', 'tree', 'flower', 'bush'] },
   clock: { ground: '#8a7058', ground2: '#9a8068', path: '#c0a078', fog: '#a08868', sky: '#806850', light: '#ffe8c0', prop: ['pillar', 'ruin', 'rock', 'stalag', 'lava'] },
   aurora: { ground: '#e0f4f8', ground2: '#f4fcff', path: '#b8d8e8', fog: '#a0d0e0', sky: '#304878', light: '#c0ffe8', prop: ['snowpine', 'icerock', 'crystal', 'snowpine'] },
   nebula: { ground: '#3a3068', ground2: '#483c80', path: '#7868b0', fog: '#281e50', sky: '#1a1438', light: '#d0b0ff', prop: ['startree', 'crystal', 'flower', 'startree'] },
