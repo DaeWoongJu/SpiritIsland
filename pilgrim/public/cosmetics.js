@@ -163,7 +163,7 @@ const skin = () => mirror((s) => flat(disc(0.1, 18), flatM('#f2c8a2'), s * EX, F
 function eyePair(ec, { big = 1, hi = 2 } = {}) {
   return mirror((s) => G(
     flat(disc(0.085 * big), flatM('#1e1a28'), s * EX, FY, 0, 0.92, 1.18),
-    flat(disc(0.062 * big), flatM(ec, { emissive: ec, emissiveIntensity: 0.15 }), s * EX, FY - 0.02 * big, 0, 0.92, 1.1, 0.003),
+    flat(disc(0.068 * big), flatM(ec, { emissive: ec, emissiveIntensity: 0.3 }), s * EX, FY - 0.012 * big, 0, 0.92, 1.12, 0.003),
     flat(disc(0.03 * big, 12), flatM('#ffffff', { emissive: '#ffffff', emissiveIntensity: 0.6 }), s * EX + 0.025, FY + 0.035 * big, 0, 1, 1, 0.006),
     hi > 1 ? flat(disc(0.014 * big, 10), flatM('#ffffff', { emissive: '#ffffff', emissiveIntensity: 0.6 }), s * EX - 0.03, FY - 0.04 * big, 0, 1, 1, 0.006) : null));
 }
@@ -276,7 +276,10 @@ function hugFace(obj, surf) {
 export function attachCosmetics(model, look, mats) {
   const live = [];
   for (const slot of ['hair', 'brow', 'eyes', 'mouth', 'hat', 'head', 'facc', 'back', 'tail']) {
-    const key = look && look[slot];
+    let key = look && look[slot];
+    // 눈동자 · 눈썹 색을 골랐는데 '기본'이면 색이 보이는 모양을 대신 씀
+    if (slot === 'eyes' && look.ec && (!key || key === 'none')) key = 'round';
+    if (slot === 'brow' && look.hc && (!key || key === 'none')) key = 'soft';
     const [bone, table] = SLOT[slot];
     const fn = key && table[key];
     if (!fn) continue;

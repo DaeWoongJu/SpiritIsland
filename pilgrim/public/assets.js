@@ -128,6 +128,59 @@ function recolorTex(tex, color) {
   return t;
 }
 
+/**
+ * 모델 머리에 그려진 머리카락 색 바꾸기: 머리 꼭대기 삼각형들이 쓰는 텍스처 색 = 머리카락 색.
+ * 그 색과 비슷한 픽셀만 고른 색으로 칠한 텍스처를 (머리 메시 전용으로) 만들어요.
+ */
+function hairTex(mesh, tex, color) {
+  if (!tex || !tex.image || !color) return tex;
+  const key = 'hair' + tex.uuid + mesh.name + color;
+  if (recolorCache.has(key)) return recolorCache.get(key);
+  const geo = mesh.geometry, pos = geo.attributes.position, uv = geo.attributes.uv;
+  if (!pos || !uv) return tex;
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox;
+  const img = tex.image, w = img.width, h = img.height;
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const g = cv.getContext('2d'); g.drawImage(img, 0, 0);
+  const id = g.getImageData(0, 0, w, h), d = id.data;
+  // 꼭대기 정점들 (머리카락) · 가운데 띠 정점들 (피부) 이 가리키는 픽셀 색 모으기
+  const H = bb.max.y - bb.min.y;
+  const vote = (test) => {
+    const votes = new Map();
+    for (let i = 0; i < pos.count; i++) {
+      if (!test(pos.getY(i))) continue;
+      let u = uv.getX(i), v = uv.getY(i);
+      u = ((u % 1) + 1) % 1; v = ((v % 1) + 1) % 1;
+      const px = Math.min(w - 1, Math.floor(u * w)), py = Math.min(h - 1, Math.floor((tex.flipY === false ? v : 1 - v) * h));
+      const j = (py * w + px) * 4, q = ((d[j] >> 4) << 8) | ((d[j + 1] >> 4) << 4) | (d[j + 2] >> 4);
+      const e = votes.get(q) || { n: 0, r: d[j], g: d[j + 1], b: d[j + 2] }; e.n++; votes.set(q, e);
+    }
+    return [...votes.values()].sort((a, b) => b.n - a.n);
+  };
+  const skin = vote((y) => y < bb.min.y + H * 0.4)[0];
+  const dist = (r, g2, b, e) => (e ? Math.hypot(r - e.r, g2 - e.g, b - e.b) : 999);
+  // 피부색은 머리카락이 아님 (머리 위가 맨살인 몸도 있어요)
+  const best = vote((y) => y >= bb.min.y + H * 0.7).find((e) => dist(e.r, e.g, e.b, skin) > 18 && e.n >= 3);
+  if (!best) { recolorCache.set(key, tex); return tex; }
+  const [bh, bs, bv] = hsv(best.r / 255, best.g / 255, best.b / 255);
+  const c = new THREE.Color(color); const [th, ts, tv] = hsv(c.r, c.g, c.b);
+  for (let i = 0; i < d.length; i += 4) {
+    const [hh, ss, vv] = hsv(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255);
+    if (dist(d[i], d[i + 1], d[i + 2], best) >= dist(d[i], d[i + 1], d[i + 2], skin)) continue;
+    let dh = Math.abs(hh - bh); if (dh > 180) dh = 360 - dh;
+    const near = bs < 0.15 ? ss < 0.2 && Math.abs(vv - bv) < 0.12 : dh < 15 && Math.abs(ss - bs) < 0.2 && Math.abs(vv - bv) < 0.3;
+    if (!near) continue;
+    const [r, gg, b] = rgb(th, ts, Math.min(1, Math.max(0, tv * (vv / Math.max(0.05, bv)))));
+    d[i] = r * 255; d[i + 1] = gg * 255; d[i + 2] = b * 255;
+  }
+  g.putImageData(id, 0, 0);
+  const t = new THREE.CanvasTexture(cv);
+  t.flipY = tex.flipY; t.colorSpace = tex.colorSpace; t.wrapS = tex.wrapS; t.wrapT = tex.wrapT;
+  t.magFilter = tex.magFilter; t.minFilter = tex.minFilter;
+  recolorCache.set(key, t);
+  return t;
+}
 /** 텍스처 전체 색 바꾸기: hue(주 색상을 이 색상으로), sat(채도 배율), val(밝기 배율) */
 function filterTex(tex, f) {
   if (!f || !tex || !tex.image) return tex;
@@ -235,6 +288,7 @@ export function makeHero({ body, r, l, st, cloth, tint, hideHat, scale = 0.78, e
     const map = m.map ? filterTex(recolorTex(m.map, cloth), fx) : null;
     const t = toon(m).clone();
     if (map) t.map = map;
+    if (cos && cos.hc && t.map && /_Head$/.test(o.name)) t.map = hairTex(o, t.map, cos.hc);
     if (tint) t.color.set(tint);
     if (emissive) { t.emissive.set(emissive); t.emissiveIntensity = 0.25; }
     o.material = t; mats.push(t);
