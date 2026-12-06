@@ -544,9 +544,9 @@ const GradeShader = {
       gl_FragColor = vec4(clamp(c.rgb, 0.0, 1.0), c.a);
     }`,
 };
-const GFX_KEY = 'pilgrim.gfx';
-const GFX_MODES = { pixel: '도트', chunky: '굵은 도트', smooth: '부드럽게' };
-S.gfx = (() => { try { return GFX_MODES[localStorage.getItem(GFX_KEY)] ? localStorage.getItem(GFX_KEY) : 'pixel'; } catch { return 'pixel'; } })();
+const GFX_KEY = 'pilgrim.gfx2'; // 기본값을 '부드럽게'로 바꾸면서 키를 새로 씀
+const GFX_MODES = { smooth: '부드럽게', pixel: '도트', chunky: '굵은 도트' };
+S.gfx = (() => { try { return GFX_MODES[localStorage.getItem(GFX_KEY)] ? localStorage.getItem(GFX_KEY) : 'smooth'; } catch { return 'smooth'; } })();
 S.fxStatic = [];
 function setGfx(mode) {
   if (!GFX_MODES[mode]) return;

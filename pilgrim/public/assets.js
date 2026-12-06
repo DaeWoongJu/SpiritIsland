@@ -18,6 +18,7 @@ const toonCache = new Map();
 export function toon(m, extra = {}) {
   const key = m.uuid + JSON.stringify(extra);
   if (toonCache.has(key)) return toonCache.get(key);
+  if (m.map) m.map.anisotropy = 8; // 비스듬한 시점에서도 텍스처가 뭉개지지 않게
   const t = new THREE.MeshToonMaterial({
     map: m.map || null, color: m.color ? m.color.clone() : new THREE.Color('#fff'), gradientMap: GRAD,
     transparent: m.transparent, opacity: m.opacity, alphaTest: m.alphaTest || 0, side: m.side, ...extra,
