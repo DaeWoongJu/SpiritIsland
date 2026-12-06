@@ -277,7 +277,7 @@ window.addEventListener('keydown', (e) => {
     case 'KeyU': toggleWin('style'); break;
     case 'KeyO': toggleWin('craft'); break;
     case 'KeyT': toggleWin('emote'); break;
-    case 'KeyR': if (app.v && app.v.me.dead) cmd({ t: 'respawn' }); break;
+    case 'KeyR': if (app.v && app.v.me.dead) cmd({ t: 'respawn' }); else if (app.sheet?.mounts?.length) { if (app.sheet.mount) { app.lastMount = app.sheet.mount; cmd({ t: 'mount', id: null }); } else cmd({ t: 'mount', id: app.lastMount && app.sheet.mounts.includes(app.lastMount) ? app.lastMount : app.sheet.mounts[app.sheet.mounts.length - 1] }); } break;
     case 'Escape': if (Object.keys(app.wins).length) closeAllWins(); else toggleWin('menu'); break;
     case 'Enter': $('#chatline').classList.remove('hidden'); $('#chatline input').focus(); e.preventDefault(); break;
     default:
@@ -473,6 +473,10 @@ function talk(n) {
   else if (n.role === 'master') openWin('master');
   else if (n.role === 'warp') openWin('warp');
   else if (n.role === 'style') { app.style = null; openWin('style'); }
+  else if (n.role === 'craft') { app.craftTab = Object.keys(app.sheet.profs || {})[0] || 'prof'; openWin('craft'); }
+  else if (n.role === 'bank') { openWin('bank'); if (!app.wins.inv) openWin('inv'); }
+  else if (n.role === 'quest') { app.taskNpc = n.id; openWin('task'); }
+  else if (n.role === 'medal') { openWin('medal'); }
   else openWin('story');
 }
 
@@ -541,6 +545,8 @@ function renderHud() {
   if (v.ev) $('#tracker').innerHTML += `<div class="ev-box"><b>🎪 ${esc(v.ev.n)}</b> <span class="hint">${v.ev.l}초</span><div class="hint">${esc(v.ev.d)}</div>${gbar('', v.ev.p, v.ev.need, false)}<div class="prog">${v.ev.p} / ${v.ev.need}</div></div>`;
   if (v.fb) $('#tracker').innerHTML += `<div style="margin-top:6px;color:#ffd040">👑 필드 보스 「${esc(v.fb.n)}」 출현! <span class="hint">(지도에 ⭐)</span>${gbar('', v.fb.hp, v.fb.mhp, false)}</div>`;
   else if (v.fbIn) $('#tracker').innerHTML += `<div class="hint" style="margin-top:6px">👑 필드 보스까지 ${Math.floor(v.fbIn / 60)}:${String(v.fbIn % 60).padStart(2, '0')}</div>`;
+  if (v.wb) { const W = v.wb, here = W.z === v.z; $('#tracker').innerHTML += W.mob === undefined && W.hp ? `<div style="margin-top:6px;color:#ff9ad0">🐉 이벤트 보스 「${esc(W.n)}」 · ${esc(app.cat.zones[W.z].name)} <span class="hint">${Math.floor(W.l / 60)}:${String(W.l % 60).padStart(2, '0')} 남음${here ? '' : ' · 별의 석상으로!'}</span>${gbar('', W.hp, W.mhp, false)}${W.sh ? `<div class="hint">🔮 보호막 ${W.sh.toLocaleString()}</div>` : ''}</div>` : W.in != null ? `<div class="hint" style="margin-top:6px${W.in <= 300 ? ';color:#ffb0e0' : ''}">🐉 이벤트 보스까지 ${Math.floor(W.in / 60)}:${String(W.in % 60).padStart(2, '0')} · ${esc(app.cat.zones[W.z].name)}</div>` : ''; }
+  for (const [nid, t] of Object.entries(s.tasks || {})) $('#tracker').innerHTML += `<div class="hint" style="margin-top:4px">📋 ${t.k === 'hunt' ? `${esc(app.cat.mobs[t.mob].name)} 잡기` : `${app.cat.gather[t.g].icon} ${t.ch}장 ${app.cat.gather[t.g].name}`} <span class="prog">${t.have}/${t.n}</span>${t.have >= t.n ? ' ✔ 보고하러 가요' : ''}</div>`;
   if (s.statPts > 0 || s.skillPts.all > 0 || s.canAdvance) {
     $('#tracker').innerHTML += `<div style="margin-top:6px">${s.statPts > 0 ? `<div>⭐ 스탯 포인트 ${s.statPts} <span class="hint">[C]</span></div>` : ''}${s.skillPts.all > 0 ? '<div>📘 스킬 포인트가 있어요 <span class="hint">[K]</span></div>' : ''}${s.canAdvance ? '<div style="color:#ffe080">🎓 전직할 수 있어요! 마을의 교관 이든에게</div>' : ''}</div>`;
   }
@@ -627,7 +633,7 @@ function drawMinimap() {
     for (const q of map.nodes || []) if (!ac.has(q.id)) { const [x, y] = P(q.x, q.y); g.fillStyle = '#80e8ff'; g.beginPath(); g.moveTo(x, y - 3); g.lineTo(x + 2.5, y); g.lineTo(x, y + 3); g.lineTo(x - 2.5, y); g.fill(); }
     g.font = '12px sans-serif';
   }
-  if (map.town) for (const n of npcsHere()) { const [x, y] = P(n.x, n.y); g.fillText(({ shop: '💰', master: '🎓', warp: '✨', story: '💬', style: '👗' }[n.role] || '•'), x, y); }
+  if (map.town) for (const n of npcsHere()) { const [x, y] = P(n.x, n.y); g.fillText(({ shop: '💰', master: '🎓', warp: '✨', story: '💬', style: '👗', craft: '⚒', bank: '📦', quest: '📋', medal: '🎖' }[n.role] || '•'), x, y); }
   for (const d of app.v.dr) { const [x, y] = P(d[1], d[2]); g.fillStyle = d[3] >= 0 ? app.cat.rarity[d[3]].color : '#f88'; g.fillRect(x - 1.5, y - 1.5, 3, 3); }
   for (const m of app.v.ms) {
     const [x, y] = P(m[2], m[3]);
@@ -644,8 +650,8 @@ function drawMinimap() {
 }
 
 // ───────────── 창 ─────────────
-const WIN_TITLES = { emote: '😊 감정 표현', char: '👤 캐릭터', inv: '🎒 가방', skill: '📘 스킬', quest: '📜 퀘스트', map: '🗺 세계 지도', menu: '⚙ 메뉴', shop: '💰 잡화상 마르타', master: '🎓 교관 이든', warp: '✨ 별의 석상', story: '💬 장로 한나', style: '👗 옷장 · 의상실', trade: '🤝 교환', craft: '⚒ 채집 · 제작' };
-const WIN_POS = { emote: [420, 380], char: [20, 120], inv: [-1, 120], skill: [420, 90], quest: [420, 120], map: [420, 100], menu: [420, 140], shop: [20, 120], master: [380, 90], warp: [420, 120], story: [420, 150], style: [380, 80], trade: [380, 120], craft: [400, 70] };
+const WIN_TITLES = { emote: '😊 감정 표현', char: '👤 캐릭터', inv: '🎒 가방', skill: '📘 스킬', quest: '📜 퀘스트', map: '🗺 세계 지도', menu: '⚙ 메뉴', shop: '💰 잡화상 마르타', master: '🎓 교관 이든', warp: '✨ 별의 석상', story: '💬 장로 한나', style: '👗 옷장 · 의상실', trade: '🤝 교환', craft: '⚒ 채집 · 제작', bank: '📦 창고', task: '📋 의뢰', medal: '🎖 훈장 상점 · 탈것' };
+const WIN_POS = { emote: [420, 380], char: [20, 120], inv: [-1, 120], skill: [420, 90], quest: [420, 120], map: [420, 100], menu: [420, 140], shop: [20, 120], master: [380, 90], warp: [420, 120], story: [420, 150], style: [380, 80], trade: [380, 120], craft: [400, 70], bank: [20, 120], task: [420, 130], medal: [380, 80] };
 document.querySelectorAll('.mini-btns button').forEach((b) => { b.onclick = () => toggleWin(b.dataset.w); });
 function toggleWin(k) { if (app.wins[k]) closeWin(k); else { if (k === 'style') app.style = null; openWin(k); } Sound.play('click'); }
 function closeWin(k) { if (k === 'trade' && !app.tradeClosing && app.sheet?.trade) cmd({ t: 'trade', act: 'cancel' }); const w = app.wins[k]; if (w) { w.remove(); delete app.wins[k]; } hideTip(); }
@@ -655,7 +661,7 @@ function openWin(k) {
   if (app.wins[k]) { renderWin(k); return; }
   if (k === 'shop' && !app.wins.inv) openWin('inv');
   const w = document.createElement('div');
-  w.className = 'win panel' + (['skill', 'master', 'map', 'style', 'craft'].includes(k) ? ' wide' : '');
+  w.className = 'win panel' + (['skill', 'master', 'map', 'style', 'craft', 'medal'].includes(k) ? ' wide' : '');
   w.innerHTML = `<div class="wh">${WIN_TITLES[k]}<button class="x small">✕</button></div><div class="wb"></div>`;
   const [x, y] = WIN_POS[k];
   w.style.left = (x < 0 ? window.innerWidth - 420 : Math.min(x, window.innerWidth - 400)) + 'px';
@@ -678,7 +684,7 @@ function renderWin(k) {
   const w = app.wins[k];
   if (!w) return;
   const body = w.querySelector('.wb');
-  const fn = { char: winChar, inv: winInv, skill: winSkill, quest: winQuest, map: winMap, menu: winMenu, shop: winShop, master: winMaster, warp: winWarp, story: winStory, style: winStyle, trade: winTrade, emote: winEmote, craft: winCraft }[k];
+  const fn = { char: winChar, inv: winInv, skill: winSkill, quest: winQuest, map: winMap, menu: winMenu, shop: winShop, master: winMaster, warp: winWarp, story: winStory, style: winStyle, trade: winTrade, emote: winEmote, craft: winCraft, bank: winBank, task: winTask, medal: winMedal }[k];
   const sc = body.scrollTop;
   body.innerHTML = fn();
   body.scrollTop = sc;
@@ -753,13 +759,13 @@ function winInv() {
   const s = app.sheet;
   const cells = [];
   const sorted = s.inv.slice();
-  for (let i = 0; i < app.cat.consts.invMax; i++) {
+  for (let i = 0; i < (s.bag || app.cat.consts.invMax); i++) {
     const it = sorted[i];
     cells.push(it ? `<div class="cell r${it.rarity}" data-item="${it.uid}" data-tip="item:${it.uid}">${it.icon}${it.lv > s.lv ? `<span class="lvreq">${it.lv}</span>` : ''}</div>` : '<div class="cell"></div>');
   }
-  return `<div class="money"><span>🪙 ${s.silver.toLocaleString()} 실버</span><span data-tip="pot:hp">${bestPot('hp').icon} ${potCount('hp')}</span><span data-tip="pot:sp">${bestPot('sp').icon} ${potCount('sp')}</span><span title="별조각: 장비 강화 재료">💠 ${s.shards}</span><span title="이벤트 코인">🎟 ${s.evc}</span><span class="hint">${s.inv.length}/${app.cat.consts.invMax}</span></div>
+  return `<div class="money"><span>🪙 ${s.silver.toLocaleString()} 실버</span><span data-tip="pot:hp">${bestPot('hp').icon} ${potCount('hp')}</span><span data-tip="pot:sp">${bestPot('sp').icon} ${potCount('sp')}</span><span title="별조각: 장비 강화 재료">💠 ${s.shards}</span><span title="이벤트 코인">🎟 ${s.evc}</span><span title="훈장: 의뢰 · 이벤트 보스 보상, 훈장 상인에게서 써요">🎖 ${s.medals || 0}</span><span class="hint">${s.inv.length}/${s.bag || app.cat.consts.invMax}</span></div>
     <div class="inv" style="margin-top:8px">${cells.join('')}</div>
-    <p class="hint">아이템을 누르면 착용해요. ${app.wins.shop ? '상점이 열려 있으면 우클릭으로 팔 수 있어요.' : '우클릭하면 버려요.'}</p>`;
+    <p class="hint">${app.wins.bank ? '창고가 열려 있어요: 아이템을 누르면 창고에 맡겨요.' : `아이템을 누르면 착용해요. ${app.wins.shop ? '상점이 열려 있으면 우클릭으로 팔 수 있어요.' : '우클릭하면 버려요.'}`}</p>`;
 }
 function winSkill() {
   const s = app.sheet;
@@ -895,6 +901,7 @@ function scrollBtn(it) {
 }
 function winCraft() {
   const s = app.sheet, C = app.cat, town = app.cat.maps[app.v.z]?.town;
+  const me = app.local || app.v.me, bench = town && npcsHere().some((n) => n.role === 'craft' && Math.hypot(n.x - me.x, n.y - me.y) < 3.6);
   const tab = app.craftTab || 'mats';
   const mats = s.mats || {}, cons = s.cons || {};
   const POOLN = { herb: '약초', ore: '광석', fish: '물고기', wood: '나무' };
@@ -917,13 +924,13 @@ function winCraft() {
   } else if (C.profs[tab]) {
     const pr = s.profs[tab];
     const list = Object.values(C.recipes).filter((r) => r.prof === tab);
-    body = `<p class="hint">${C.profs[tab].icon} ${C.profs[tab].name} Lv.${pr.lv} — ${town ? '마을 작업대에서 만들 수 있어요.' : '<b>마을에서만 만들 수 있어요.</b>'}</p>` + list.map((r) => {
+    body = `<p class="hint">${C.profs[tab].icon} ${C.profs[tab].name} Lv.${pr.lv} — ${bench ? '작업대 앞이에요. 만들 수 있어요!' : '<b>마을의 작업대(⚒ 제작 장인) 곁에서 만들 수 있어요.</b>'}</p>` + list.map((r) => {
       const o = r.out, nm = o.cons ? C.cons[o.cons].name : o.pot ? C.potions[o.pot].name : o.mat ? C.mats[o.mat].name : `✦ ${r.g}장 ${{ weapon: '무기', armor: '갑옷', ring: '반지', amulet: '목걸이', helm: '투구', gloves: '장갑', boots: '신발' }[o.gear]} (희귀~영웅)`;
       const ic = o.cons ? C.cons[o.cons].icon : o.pot ? C.potions[o.pot].icon : o.mat ? C.mats[o.mat].icon : { weapon: '🗡', armor: '🥋', ring: '💍', amulet: '📿', helm: '⛑️', gloves: '🧤', boots: '👢' }[o.gear];
       const desc = o.cons ? C.cons[o.cons].desc : o.pot ? C.potions[o.pot].desc : '';
       const ok = pr.lv >= r.lv && Object.entries(r.mats).every(([k, v]) => (s.pools?.[k] ?? mats[k] ?? 0) >= v) && s.silver >= (r.silver || 0);
       return `<div class="shop-item recipe ${pr.lv < r.lv ? 'locked' : ''}"><span class="ic">${ic}</span><span class="nm">${esc(nm)}${o.n > 1 ? ` ×${o.n}` : ''} <span class="hint">${r.g}장 · 필요 Lv.${r.lv}${desc ? ' · ' + esc(desc) : ''}</span><br>${Object.entries(r.mats).map(([k, v]) => matCell(k, v)).join('')}${r.silver ? ` <span class="mat">🪙${r.silver.toLocaleString()}</span>` : ''}</span>
-        <button class="small primary" data-craft="${r.id}" data-n="1" ${ok && town ? '' : 'disabled'}>만들기</button>${o.gear ? '' : `<button class="small" data-craft="${r.id}" data-n="5" ${ok && town ? '' : 'disabled'}>×5</button>`}</div>`;
+        <button class="small primary" data-craft="${r.id}" data-n="1" ${ok && bench ? '' : 'disabled'}>만들기</button>${o.gear ? '' : `<button class="small" data-craft="${r.id}" data-n="5" ${ok && bench ? '' : 'disabled'}>×5</button>`}</div>`;
     }).join('');
   }
   return tabs + body;
@@ -962,12 +969,47 @@ function winStory() {
   return `<p>${esc(npcLine('story'))}</p>${q ? `<p>지금 할 일: <b>${esc(q.title)}</b> — ${esc(q.text)}</p><p class="hint">${esc(app.cat.zones[q.zone].name)}에 있어요. 마을 북쪽 차원문이나 별의 석상으로 갈 수 있어요.</p>` : '<p>고마워요, 순례자님. 하늘의 별이 모두 돌아왔어요!</p>'}`;
 }
 
+function winBank() {
+  const s = app.sheet, bank = s.bank || [];
+  const cells = []; for (let i = 0; i < 60; i++) { const it = bank[i]; cells.push(it ? `<div class="cell r${it.rarity}" data-bank="${it.uid}" data-tip="item:${it.uid}">${it.icon}</div>` : '<div class="cell"></div>'); }
+  return `<p class="hint">${esc(npcLine('bank'))}</p><div class="money"><span>📦 창고 ${bank.length}/60</span><span>👜 가방 ${s.bag}칸</span></div>
+    <div class="inv" style="margin-top:8px">${cells.join('')}</div>
+    <p class="hint">창고 칸을 누르면 가방으로 꺼내요. 가방에서 누르면 창고에 맡겨요. 재료(🧺)는 따로 무제한으로 들고 다녀요.</p>
+    <div class="shop-item"><span class="ic">👜</span><span class="nm">가방 넓히기 +5칸 <span class="hint">(최대 80칸)</span></span><button class="small primary" data-bag="1" ${s.bag >= 80 || s.silver < s.bagCost ? 'disabled' : ''}>🪙 ${s.bagCost.toLocaleString()}</button></div>`;
+}
+function winTask() {
+  const s = app.sheet, n = app.cat.npcs.find((x) => x.id === app.taskNpc);
+  if (!n) return '<p class="hint">의뢰인과 이야기해 보세요.</p>';
+  const t = s.tasks?.[n.id];
+  const desc = (t) => t.k === 'hunt' ? `「${esc(app.cat.zones[t.zone].name)}」에서 ${esc(app.cat.mobs[t.mob].name)} ${t.n}마리 잡기` : `${t.ch}장 사냥터에서 ${app.cat.gather[t.g].icon} ${app.cat.gather[t.g].name} ${t.n}번 하기 <span class="hint">(${esc(app.cat.zones[t.zone].name)} 등)</span>`;
+  return `<p><b>${esc(n.name)}</b>: ${esc(n.line)}</p>${t ? `<div class="shop-item"><span class="ic">${t.k === 'hunt' ? '⚔' : '🧺'}</span><span class="nm">${desc(t)}<br><span class="prog">${t.have} / ${t.n}</span></span>${t.have >= t.n ? '<button class="small primary" data-task="done">보상 받기</button>' : '<button class="small" data-task="drop">포기</button>'}</div>` : `<p class="hint">${n.qk === 'hunt' ? '사냥' : '채집'} 의뢰를 받을까요? 끝내면 🎖 훈장 ${app.cat.consts.taskMedals}개 · 실버 · 경험치를 드려요. 몇 번이든 받을 수 있어요.</p><button class="primary" data-task="take">의뢰 받기</button>`}
+    <p class="hint">훈장은 마을의 훈장 상인에게서 탈것 · 보물 꾸미기 · 전설 장비 · 세트 조각으로 바꿀 수 있어요. 🐉 이벤트 보스를 잡아도 훈장을 받아요.</p>`;
+}
+function winMedal() {
+  const s = app.sheet, C = app.cat;
+  const mounts = Object.values(C.mounts).map((m) => { const own = s.mounts.includes(m.id), on = s.mount === m.id; const price = m.medals ? `🎖${m.medals}` : `🪙${m.silver.toLocaleString()}`; const can = m.medals ? s.medals >= m.medals : s.silver >= m.silver;
+    return `<div class="shop-item"><span class="ic">${m.icon}</span><span class="nm">${esc(m.name)} <span class="hint">이동 속도 +${Math.round(m.spd * 100)}% (싸우지 않을 때)</span></span>${own ? `<button class="small ${on ? '' : 'primary'}" data-mount="${on ? '' : m.id}">${on ? '내리기' : '타기'}</button>` : `<button class="small primary" data-mbuy="${m.id}" ${can ? '' : 'disabled'}>${price}</button>`}</div>`; }).join('');
+  const goods = Object.entries(C.medalShop).map(([k, g]) => `<div class="shop-item"><span class="ic">${g.icon}</span><span class="nm">${esc(g.name)}<br><span class="hint">${esc(g.desc)}</span></span>${k === 'setbox' ? '' : `<button class="small primary" data-mbuy="${k}" ${s.medals >= g.medals ? '' : 'disabled'}>🎖${g.medals}</button>`}</div>${k === 'setbox' ? setPicker(g) : ''}`).join('');
+  return `<p class="hint">${esc(npcLine('medal'))}</p><div class="money"><span>🎖 훈장 ${s.medals}</span><span>🪙 ${s.silver.toLocaleString()}</span></div><h3>🐾 탈것 <span class="hint">[R]로 타고 내려요 · 맞거나 때리면 잠깐 내려요</span></h3>${mounts}<h3>🎁 물건</h3>${goods}`;
+}
+function setPicker(g) {
+  const s = app.sheet, C = app.cat, chap = C.zones[s.maxZone].chapter || 1;
+  const have = new Set([...s.inv, ...(s.bank || []), ...Object.values(s.equip)].filter((x) => x && x.set).map((x) => x.set + ':' + x.slot));
+  const opts = Object.values(C.sets).filter((St) => St.ch <= chap).flatMap((St) => Object.values(St.bosses).map((sl) => ({ St, sl })));
+  return `<div class="mats" style="margin:0 0 8px 46px">${opts.map(({ St, sl }) => { const got = have.has(St.id + ':' + sl); return `<button class="small ${got ? '' : 'primary'}" data-setpick="${St.id}:${sl}" ${got || s.medals < g.medals ? 'disabled' : ''} title="${esc(St.name)} ${C.slots[sl]}">${got ? '✔' : '🌟'} ${esc(St.name)} ${C.slots[sl]}</button>`; }).join('')}</div>`;
+}
 function bindWin(k, body) {
   bindTips(body);
+  for (const b of body.querySelectorAll('[data-bank]')) b.onclick = () => { cmd({ t: 'bank', act: 'take', uid: b.dataset.bank }); hideTip(); };
+  for (const b of body.querySelectorAll('[data-bag]')) b.onclick = () => cmd({ t: 'bank', act: 'bag' });
+  for (const b of body.querySelectorAll('[data-task]')) b.onclick = () => cmd({ t: 'task', npc: app.taskNpc, act: b.dataset.task });
+  for (const b of body.querySelectorAll('[data-mbuy]')) b.onclick = () => cmd({ t: 'medal', id: b.dataset.mbuy });
+  for (const b of body.querySelectorAll('[data-setpick]')) b.onclick = () => { const [set, slot] = b.dataset.setpick.split(':'); cmd({ t: 'medal', id: 'setbox', set, slot }); };
+  for (const b of body.querySelectorAll('[data-mount]')) b.onclick = () => cmd({ t: 'mount', id: b.dataset.mount || null });
   for (const b of body.querySelectorAll('[data-st]')) b.onclick = (e) => cmd({ t: 'stat', s: b.dataset.st, n: e.shiftKey ? 5 : 1 });
   for (const b of body.querySelectorAll('[data-uneq]')) b.onclick = () => cmd({ t: 'unequip', slot: b.dataset.uneq });
   for (const b of body.querySelectorAll('[data-item]')) {
-    b.onclick = () => { const tr = app.sheet.trade; if (tr) cmd({ t: 'trade', act: tr.mine.some((x) => x.uid === b.dataset.item) ? 'remove' : 'add', uid: b.dataset.item }); else cmd({ t: 'equip', uid: b.dataset.item }); hideTip(); };
+    b.onclick = () => { const tr = app.sheet.trade; if (tr) cmd({ t: 'trade', act: tr.mine.some((x) => x.uid === b.dataset.item) ? 'remove' : 'add', uid: b.dataset.item }); else if (app.wins.bank && k === 'inv') cmd({ t: 'bank', act: 'put', uid: b.dataset.item }); else cmd({ t: 'equip', uid: b.dataset.item }); hideTip(); };
     b.oncontextmenu = (e) => { e.preventDefault(); hideTip(); if (app.wins.shop) cmd({ t: 'sell', uid: b.dataset.item }); else if (confirm('이 아이템을 버릴까요?')) cmd({ t: 'drop', uid: b.dataset.item }); };
   }
   for (const b of body.querySelectorAll('[data-tab]')) b.onclick = () => { app.skillTab = b.dataset.tab; renderWin('skill'); };

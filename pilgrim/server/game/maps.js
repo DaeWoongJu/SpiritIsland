@@ -92,6 +92,7 @@ function buildField(z) {
     const d = distToPath(path, x, y);
     if (d < 3 || d > 13) continue;
     if (spawns.some((s) => Math.hypot(s.x - x, s.y - y) < 9)) continue;
+    if (Math.hypot(x - cx, y - (h - 6)) < 15) continue; // 도착 자리는 안전하게
     spawns.push({ x, y });
   }
   const theme = D.THEMES[z.theme];

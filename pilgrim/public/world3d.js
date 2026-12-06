@@ -1229,6 +1229,45 @@ function cutifyPet(M) {
   st.position.set(0, bb.max.y + 0.15, 0); st.scale.setScalar(0.3); deco.add(st);
   return { deco, star: st, h: sz.y };
 }
+/** 탈것 (동글동글한 장난감 같은 모양) — 등 높이 saddle 위에 사람이 올라타요 */
+function buildMount(k, M) {
+  const g = new THREE.Group(), legs = [];
+  const col = M.color, c2 = M.c2;
+  const add = (geo, color, p, sc, o) => { const m = new THREE.Mesh(geo, lam(color, o)); m.position.set(...p); if (sc) m.scale.set(...sc); m.castShadow = true; g.add(m); return m; };
+  const S = (r) => new THREE.SphereGeometry(r, 14, 10);
+  if (k === 'cloud') {
+    for (const [x, y, z, r] of [[0, 0.45, 0, 0.5], [0.4, 0.42, 0.15, 0.38], [-0.4, 0.42, -0.1, 0.4], [0.1, 0.5, -0.35, 0.36], [-0.15, 0.5, 0.35, 0.35], [0.55, 0.5, -0.2, 0.28]]) add(S(r), col, [x, y, z], [1, 0.75, 1], { emissive: '#8090c0', emissiveIntensity: 0.15 });
+    for (const sd of [-1, 1]) add(S(0.05), '#2a2a40', [0.55, 0.52, sd * 0.13]);
+    add(S(0.07), '#ffb0c0', [0.52, 0.45, 0.22]); add(S(0.07), '#ffb0c0', [0.52, 0.45, -0.22]);
+    return { g, legs, saddle: 0.72, float: true };
+  }
+  const big = k === 'boar' ? 1.1 : k === 'drake' ? 1.05 : 1;
+  add(S(0.42 * big), col, [0, 0.62, 0], [1.45, 0.95, 1.0]);
+  const head = add(S(0.3 * big), col, [0.62 * big, 0.88, 0], [1.05, 1, 1]);
+  for (const sd of [-1, 1]) add(S(0.045), '#1a1420', [0.86 * big, 0.95, sd * 0.13]);
+  for (const sd of [-1, 1]) add(S(0.06), '#ffa0b0', [0.84 * big, 0.83, sd * 0.2], null, { emissive: '#a04060', emissiveIntensity: 0.2 });
+  // 다리 넷
+  for (const [x, z] of [[0.35, 0.2], [0.35, -0.2], [-0.35, 0.2], [-0.35, -0.2]]) { const l = add(Cyl(0.09 * big, 0.1 * big, 0.42, 8), k === 'pony' ? c2 : col, [x * big, 0.22, z * big]); legs.push(l); }
+  if (k === 'pony' || k === 'sheep') {
+    if (k === 'pony') { add(new THREE.BoxGeometry(0.1, 0.3, 0.08), c2, [0.48, 1.08, 0]); add(S(0.14), c2, [-0.62, 0.7, 0], [1.4, 0.7, 0.7]); for (const sd of [-1, 1]) add(new THREE.ConeGeometry(0.07, 0.18, 6), col, [0.6, 1.17, sd * 0.13]); }
+    else { for (let i = 0; i < 9; i++) add(S(0.18), '#ffffff', [(Math.random() - 0.5) * 0.9, 0.85 + Math.random() * 0.12, (Math.random() - 0.5) * 0.55]); for (const sd of [-1, 1]) add(S(0.08), c2, [0.6, 1.0, sd * 0.24], [1, 0.5, 1.6]); }
+  } else if (k === 'bunny') {
+    for (const sd of [-1, 1]) add(S(0.1), col, [0.55, 1.3, sd * 0.12], [0.8, 2.6, 0.6]);
+    for (const sd of [-1, 1]) add(S(0.05), c2, [0.57, 1.3, sd * 0.12], [0.6, 2.0, 0.4]);
+    add(S(0.15), '#ffffff', [-0.65, 0.75, 0]);
+  } else if (k === 'boar') {
+    add(S(0.12), c2, [0.92, 0.82, 0], [0.8, 0.7, 1.1]);
+    for (const sd of [-1, 1]) add(new THREE.ConeGeometry(0.04, 0.18, 6), '#fff8e8', [0.95, 0.88, sd * 0.13]).rotation.z = -0.6;
+    for (const sd of [-1, 1]) add(new THREE.ConeGeometry(0.08, 0.16, 6), c2, [0.55, 1.16, sd * 0.16]);
+  } else if (k === 'drake') {
+    for (const sd of [-1, 1]) { const w = add(S(0.32), c2, [-0.05, 0.95, sd * 0.42], [1.1, 0.12, 0.9], { emissive: '#806010', emissiveIntensity: 0.2 }); w.rotation.x = sd * 0.5; legs.push(w); w.userData.wing = sd; }
+    for (const sd of [-1, 1]) add(new THREE.ConeGeometry(0.06, 0.22, 6), c2, [0.55, 1.18, sd * 0.12]);
+    add(new THREE.ConeGeometry(0.12, 0.55, 8), col, [-0.75, 0.65, 0]).rotation.z = Math.PI / 2 + 0.3;
+  }
+  // 안장
+  add(Cyl(0.3, 0.3, 0.08, 14), '#c04848', [0, 1.0 * (k === 'sheep' ? 1.02 : 1), 0], [1.1, 1, 0.9]);
+  return { g, legs, saddle: k === 'sheep' ? 0.98 : 0.95, float: k === 'drake' };
+}
 function makePet(k, x, y) {
   if (!k || k === 'none' || !A.ready) return null;
   const M = makeMob({ id: k, size: k === 'hawk' ? 0.55 : 0.46 });
@@ -1586,8 +1625,25 @@ function frame() {
       e.wr.getWorldPosition(tmpV);
       particle(tmpV.x + (Math.random() - 0.5) * 0.5, tmpV.y + Math.random() * 0.6, tmpV.z + (Math.random() - 0.5) * 0.5, RARITY_COLORS[e.wRar], { vy: 0.8, grav: -0.2, life: 0.6, size: 0.25 });
     }
+    // 탈것
+    const rd = !d.dead && d.rd && S.cat.mounts?.[d.rd] ? d.rd : null;
+    if ((e.mountK || null) !== rd) {
+      if (e.mount) { e.root.remove(e.mount.g); e.mount = null; }
+      e.mountK = rd;
+      if (rd) { e.mount = buildMount(rd, S.cat.mounts[rd]); e.root.add(e.mount.g); for (let i = 0; i < 10; i++) particle(e.x, 0.5, e.y, '#fff8e0', { vx: (Math.random() - 0.5) * 3, vz: (Math.random() - 0.5) * 3, vy: 1.5, life: 0.5, size: 0.5 }); }
+      if (e.tilt) e.tilt.position.y = 0;
+    }
+    if (e.mount && e.tilt) {
+      const mv = !!d.mv, t = now * (mv ? 11 : 2);
+      const fl = e.mount.float ? 0.25 + Math.sin(now * 2.2) * 0.08 : 0;
+      const bob = mv ? Math.abs(Math.sin(t)) * 0.1 : Math.sin(t) * 0.015;
+      e.mount.g.position.y = fl + bob;
+      e.tilt.position.y = e.mount.saddle + fl + bob - 0.05;
+      e.mount.legs.forEach((l, i) => { if (l.userData.wing) l.rotation.x = l.userData.wing * (0.5 + Math.sin(now * (mv ? 14 : 4)) * 0.4); else l.rotation.z = mv ? Math.sin(t + (i % 2 ? Math.PI : 0) + (i > 1 ? Math.PI / 2 : 0)) * 0.6 : 0; });
+      if (mv && !e.mount.float && Math.random() < dt * 10) particle(e.x, 0.1, e.y, '#e8dcc0', { vy: 0.5, grav: 0, life: 0.4, size: 0.45 });
+    }
     if (e.model) {
-      e.ctl.update(adt, !!d.mv && !d.dead, !!d.dead, 1.15);
+      e.ctl.update(adt, !!d.mv && !d.dead && !e.mount, !!d.dead, 1.15);
       animCosmetics(e.live, now, !!d.mv && !d.dead);
       if (!d.dead) auraTick(e, d.look && d.look.aura, dt, !!d.mv);
       if (e.pet) petTick(e.pet, e, dt, now);
@@ -1798,7 +1854,7 @@ function drawOverlay(dt) {
     const [sx, sy, sz] = project(n.n.x, n.y + 0.5, n.n.y); if (sz > 1) continue;
     g.font = '15px Jua, sans-serif'; g.lineWidth = 4; g.strokeStyle = '#2a1810';
     g.strokeText(n.n.name, sx, sy); g.fillStyle = '#ffe8b0'; g.fillText(n.n.name, sx, sy);
-    const icon = { shop: '💰', master: '🎓', warp: '✨', story: '💬', style: '👗' }[n.n.role];
+    const icon = { shop: '💰', master: '🎓', warp: '✨', story: '💬', style: '👗', craft: '⚒', bank: '📦', quest: '📋', medal: '🎖' }[n.n.role];
     g.font = '20px sans-serif'; g.fillText(icon, sx, sy - 20 + Math.sin(performance.now() / 300) * 3);
   }
   // 몬스터 이름 · 레벨 · HP (항상 표시)

@@ -581,6 +581,7 @@ const MOBS = {
   b_crabking: { name: '대왕 집게 클라브', shape: 'crab', color: '#f0a030', c2: '#ff5040', size: 3.0, boss: true, ai: 'melee', spd: 2.2, patterns: ['slam', 'charge', 'barrage', 'cross'], def: 1.6, minion: 'seacrab', sig: ['guard', 'orbs', 'meteor'], tip: '단단한 등딱지는 뒤에서! 진주 구슬은 닿기 전에 부수고, 거대 파도(운석)는 함께 막으세요.' },
   b_siren: { name: '세이렌 여왕 로렐라', shape: 'queen', color: '#80e0d0', c2: '#2080a0', size: 2.4, boss: true, ai: 'caster', spd: 2.8, patterns: ['rain', 'barrage', 'line', 'spiral', 'summon'], minion: 'siren', sig: ['brand', 'tether', 'prison'], tip: '노래(낙인)는 흩어지고, 사슬은 붙어 있고, 물방울 감옥은 동료가 깨 주세요!' },
   b_abyss: { name: '심해의 군주 아비스', shape: 'beast', color: '#203050', c2: '#ffe060', size: 2.8, boss: true, ai: 'caster', spd: 2.4, patterns: ['rain', 'nova', 'line', 'spiral', 'charge'], minion: 'angler', sig: ['beam', 'spore', 'orbs'], tip: '초롱불 광선은 기둥 뒤로! 포자는 모이고 구슬은 부수세요.' },
+  wb_orca: { name: '별을 삼킨 고래 오르카', shape: 'dragon', color: '#3a3070', c2: '#ffe880', size: 3.4, ai: 'caster', spd: 2.4, fly: true, ev: true },
   b_whale: { name: '망령 고래왕 모비', shape: 'dragon', color: '#e8e4d8', c2: '#70f0c0', size: 3.0, boss: true, ai: 'caster', spd: 2.6, patterns: ['slam', 'rain', 'barrage', 'cross', 'nova'], fly: true, sig: ['meteor', 'haven', 'brand'], tip: '뼈 해일은 안전지대로 각자, 뼈 운석은 함께, 낙인은 흩어지세요!' },
   b_nereus: { name: '해왕 네레우스', shape: 'knight', color: '#30a0b0', c2: '#f0d060', size: 2.8, boss: true, ai: 'melee', spd: 3.0, patterns: ['slam', 'charge', 'line', 'cross', 'spiral', 'summon'], minion: 'tritonk', sig: ['seals', 'beam', 'tether', 'meteor', 'prison'], tip: '바다의 모든 힘! 봉인·광선·사슬·운석·감옥을 둘이 차근차근 처리하세요.' },
   // 4장 보스
@@ -701,7 +702,39 @@ for (const [z, ppl] of [[14, [['산호 상인 마리나', '#40a0b0', '바다 밑
   const roles = ['shop', 'master', 'warp', 'style', 'story'], pos = [[13, 17], [31, 17], [22, 12], [16.5, 26.5], [27.5, 26]];
   ppl.forEach(([name, col, line], i) => NPCS.push({ id: roles[i] + z, z, name, role: roles[i], x: pos[i][0], y: pos[i][1], ...(roles[i] === 'warp' ? { statue: true, line: '석상이 빛납니다. 가 본 곳으로 순간이동할 수 있습니다.' } : { look: { hair: '#e8d0a0', cloth: col, hat: 'none' }, line }) }));
 }
+// 마을마다 늘어난 사람들: 작업대 · 창고지기 · 의뢰인 둘 · 훈장 상인(탈것)
+const TOWN_FOLK = {
+  0: [['작업대 장인 도윤', '#a07040'], ['창고지기 보람', '#7a8a5a'], ['사냥꾼 길드 레오', '#8a3a3a', '사냥 의뢰가 잔뜩 밀려 있어! 좀 도와줄래?'], ['약초 할머니 소피', '#7aa060', '들판에서 이것 좀 모아다 주겠니?'], ['훈장 상인 아르테', '#d0a040', '훈장을 모아 오면 탈것이랑 귀한 물건을 줄게요!']],
+  8: [['항구 대장장이 바크', '#705040'], ['항구 창고지기 미나', '#5a7a9a'], ['현상금 사냥꾼 제드', '#6a2a3a', '늪이랑 신전 쪽에 골칫거리가 많아.'], ['어부 노인 한스', '#4a7aa0', '물고기랑 약초, 많을수록 좋아!'], ['훈장 상인 마로', '#c09040', '바다 건너 온 탈것, 구경해 보세요!']],
+  14: [['산호 세공사 코랄', '#e08070'], ['등대 창고지기 솔', '#6090a0'], ['해적 사냥꾼 리아', '#3a5a7a', '바다 괴물들 좀 혼내 줘!'], ['해초 연구가 미오', '#40a080', '바닷가 재료를 모아 주세요.'], ['훈장 상인 진주', '#f0c0d0', '반짝이는 훈장, 반짝이는 보상!']],
+  20: [['구름 기술자 테오', '#8090c0'], ['하늘 창고지기 유키', '#a0b8e0'], ['별 수호대 카렌', '#5040a0', '하늘 끝 괴물들이 넘쳐 나고 있어.'], ['구름 정원사 포포', '#90d0a0', '하늘 재료는 구하기 어렵지만 값져요!'], ['훈장 상인 스텔라', '#e0c060', '하늘에서만 타는 탈것도 있어요!']],
+};
+const FOLK_ROLES = ['craft', 'bank', 'quest', 'quest', 'medal'], FOLK_POS = [[6.5, 21.5], [37.5, 21.5], [9, 36.5], [35, 36.5], [28, 21.5]];
+const FOLK_LINE = { craft: '작업대를 쓰고 싶으면 언제든 와요. 여기서 제작할 수 있어요!', bank: '물건 맡겨 둘래요? 가방도 넓혀 줄 수 있어요.' };
+for (const [z, folk] of Object.entries(TOWN_FOLK)) folk.forEach(([name, col, line], i) => {
+  const role = FOLK_ROLES[i];
+  NPCS.push({ id: `${role}${i === 3 ? 'B' : ''}_${z}`, z: +z, name, role, x: FOLK_POS[i][0], y: FOLK_POS[i][1], look: { hair: '#5a3a28', cloth: col, hat: role === 'craft' ? 'none' : role === 'quest' ? 'hood' : 'scarf' }, line: line || FOLK_LINE[role], ...(role === 'quest' ? { qk: i === 2 ? 'hunt' : 'gather' } : {}) });
+});
 for (const n of NPCS) n.z = n.z || 0;
+/** 탈것: 싸우지 않을 때 빨라져요 (훈장 또는 실버로 사요) */
+const MOUNTS = {
+  sheep: { name: '푹신 양', icon: '🐑', spd: 0.25, silver: 8000, color: '#fff8f0', c2: '#f0e0d0' },
+  pony: { name: '꼬마 조랑말', icon: '🐴', spd: 0.32, medals: 30, color: '#c89060', c2: '#704020' },
+  bunny: { name: '큰 토끼', icon: '🐇', spd: 0.36, medals: 60, color: '#fff0f4', c2: '#ffb0c8' },
+  boar: { name: '든든 멧돼지', icon: '🐗', spd: 0.38, medals: 90, color: '#906048', c2: '#e8d0b0' },
+  cloud: { name: '뭉게구름', icon: '☁️', spd: 0.42, medals: 130, color: '#f4f8ff', c2: '#c0d8ff', fly: 1 },
+  drake: { name: '아기 용', icon: '🐉', spd: 0.48, medals: 220, color: '#70c880', c2: '#ffd060' },
+};
+for (const [k, m] of Object.entries(MOUNTS)) m.id = k;
+/** 훈장 상점: 의뢰 · 이벤트 보스로 모은 훈장 🎖 으로 사요 */
+const MEDAL_SHOP = {
+  cosbox: { name: '보물 꾸미기 상자', icon: '🎁', medals: 25, desc: '아직 없는 보물(보스 전용) 꾸미기 하나를 무작위로 받아요.' },
+  legend: { name: '전설 장비 꾸러미', icon: '🟧', medals: 40, desc: '가 본 가장 깊은 사냥터 등급의 전설 장비 하나.' },
+  setbox: { name: '세트 조각 선택권', icon: '🌟', medals: 90, desc: '가 본 장의 세트 장비 중 아직 없는 부위 하나를 골라 받아요.' },
+  bag: { name: '가방 주머니', icon: '👜', medals: 20, desc: '가방 칸 +5 (최대 80칸).' },
+};
+/** 의뢰 (마을 의뢰인): 사냥 · 채집 — 끝내면 훈장 · 실버 · 경험치 */
+const TASK = { huntN: 18, gatherN: 6, medals: 3 };
 
 // ───────────── 꾸미기 (의상실) ─────────────
 // 겉모습(face)은 클래스별 몸 5가지, 모자·망토는 모든 몸에 씌울 수 있어요. auto = 그 몸의 원래 것
@@ -859,6 +892,7 @@ const BOSS_TRAIT_OF = {
   b_crabking: ['shell', 'thorns'], b_siren: ['pull', 'lifesteal'], b_abyss: ['pull', 'chill'], b_whale: ['regen', 'ward'], b_nereus: ['shieldcycle', 'thorns'],
   b_harpyq: ['dodge', 'frenzy'], b_clock: ['ward', 'blink'], b_frostd: ['chill', 'shieldcycle'], b_witch: ['ward', 'healcut'], b_astra: ['weak', 'frenzy', 'shieldcycle'],
 };
+BOSS_TRAIT_OF.wb_orca = ['pull', 'frenzy', 'shieldcycle'];
 for (const [k, t] of Object.entries(BOSS_TRAIT_OF)) if (MOBS[k]) MOBS[k].traits = t;
 /** 장비 부위 (순서대로 장비창에 보여요) */
 const SLOTS = { weapon: '무기', head: '투구', armor: '갑옷', hands: '장갑', feet: '신발', acc: '반지', neck: '목걸이' };
@@ -1037,7 +1071,7 @@ for (const k of PASSIVE) if (MOBS[k]) MOBS[k].passive = true;
 module.exports = {
   CHAPTERS, MAX_LV, CLASS_MAX, MAX_RANK, RANK_LV, SKILL_MAX, STATS, STAT_NAMES, STAT_DESC, expNeed, classNeed,
   BASE, CLASSES, SKILLS, ADVANCE, LINES, advOptions, PETS, MOBS, mobStats, ZONES, THEMES, NPCS, QUESTS,
-  RARITY, ITEM_BASES, SLOTS, SETS, BOSS_TRAITS, TIER_NAMES, BONUS_KEYS, BONUS_NAMES, POTIONS, potKey, ENHANCE, SHRINES, EVENTS, STYLE,
+  RARITY, ITEM_BASES, SLOTS, SETS, BOSS_TRAITS, MOUNTS, MEDAL_SHOP, TASK, TIER_NAMES, BONUS_KEYS, BONUS_NAMES, POTIONS, potKey, ENHANCE, SHRINES, EVENTS, STYLE,
   skillPower, rankPower,
   GATHER, MATS, PROFS, PROF_MAX, profNeed, CONS, RECIPES,
 };

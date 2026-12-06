@@ -655,6 +655,8 @@ test('채집 · 제작: 들판에서 캐고, 마을에서 기술을 배워 만�
   assert.match(w.command('a', { t: 'learnProf', k: 'alch' }), /둘까지/);
   // 요리 → 먹기 → 버프
   c.mats = { fish1: 10, herb1: 10, ess1: 10, wood1: 5 };
+  assert.match(w.command('a', { t: 'craft', id: 'c_atk1' }), /작업대/);
+  const bench = D.NPCS.find((x) => x.z === 0 && x.role === 'craft'); p.x = bench.x + 1.5; p.y = bench.y;
   assert.match(w.command('a', { t: 'craft', id: 'c_atk2' }), /레벨/);
   assert.strictEqual(w.command('a', { t: 'craft', id: 'c_atk1', n: 2 }), null);
   assert.strictEqual(c.cons.food_atk1, 4);
@@ -673,6 +675,7 @@ test('채집 · 제작: 들판에서 캐고, 마을에서 기술을 배워 만�
   assert.strictEqual(wep.en, 1);
   assert.ok(!c.cons.escroll1);
   // 대장장이: 희귀 이상 장비
+  p.x = bench.x + 1.5; p.y = bench.y;
   w.command('a', { t: 'forgetProf', k: 'cook' }); w.command('a', { t: 'learnProf', k: 'smith' });
   Object.assign(c.mats, { ore1: 10, wood1: 5, ess1: 5 });
   const n0 = c.inv.length;
@@ -806,4 +809,70 @@ test('보스 특성: 보스마다 다른 성질 (재생 · 껍질 · 보호막 �
   { const { w, z, a, boss } = bossRoom(13); a.x = boss.x + 8; a.y = boss.y; boss.pullAt = w.time - 1; const d0 = Math.hypot(a.x - boss.x, a.y - boss.y); w.bossTraits(z, boss); assert.ok(Math.hypot(a.x - boss.x, a.y - boss.y) < d0 - 2); }
   // 보스 바에 특성이 보임
   { const { w } = bossRoom(10); assert.ok(w.view('a').boss.k === 'b_pharaoh'); }
+});
+
+test('마을: 의뢰 → 훈장, 창고 · 가방 넓히기, 훈장 상점 · 탈것', () => {
+  const { w, p } = setup('sw');
+  const c = p.char; c.lv = 20; c.maxZone = 3; c.silver = 1e6;
+  for (const z of [0, 8, 14, 20]) for (const r of ['craft', 'bank', 'quest', 'medal']) assert.ok(D.NPCS.some((n) => n.z === z && n.role === r), `${z} ${r}`);
+  w.travel(p, 0, 'start');
+  const at = (n) => { p.x = n.x + 1.5; p.y = n.y; };
+  // 사냥 의뢰
+  const hunter = D.NPCS.find((n) => n.z === 0 && n.qk === 'hunt');
+  assert.match(w.command('a', { t: 'task', npc: hunter.id, act: 'take' }), /곁/);
+  at(hunter);
+  assert.strictEqual(w.command('a', { t: 'task', npc: hunter.id, act: 'take' }), null);
+  const tk = c.tasks[hunter.id];
+  assert.ok(tk && tk.k === 'hunt' && tk.zone <= 3 && D.ZONES[tk.zone].mobs.includes(tk.mob));
+  assert.match(w.command('a', { t: 'task', npc: hunter.id, act: 'done' }), /아직/);
+  w.travel(p, tk.zone, 'start');
+  const z = w.zone(tk.zone);
+  for (let i = 0; i < tk.n; i++) { const m = w.spawnMob(z, tk.mob, 1, p.x + 3, p.y); w.damage(z, m, { flat: 1e9, src: 'a', team: 'ally' }); }
+  assert.strictEqual(tk.have, tk.n);
+  w.travel(p, 0, 'start'); at(hunter);
+  const med0 = c.medals;
+  assert.strictEqual(w.command('a', { t: 'task', npc: hunter.id, act: 'done' }), null);
+  assert.ok(c.medals > med0 && !c.tasks[hunter.id]);
+  // 창고와 가방
+  const bank = D.NPCS.find((n) => n.z === 0 && n.role === 'bank'); at(bank);
+  const it = makeItem(2, 1, 'sword'); c.inv.push(it);
+  assert.strictEqual(w.command('a', { t: 'bank', act: 'put', uid: it.uid }), null);
+  assert.ok(c.bank.includes(it) && !c.inv.includes(it));
+  assert.strictEqual(w.command('a', { t: 'bank', act: 'take', uid: it.uid }), null);
+  assert.ok(c.inv.includes(it));
+  assert.strictEqual(w.command('a', { t: 'bank', act: 'bag' }), null);
+  assert.strictEqual(w.sheet(p).bag, 45);
+  // 훈장 상점: 탈것 → 싸우지 않을 때 빨라짐
+  const shop = D.NPCS.find((n) => n.z === 0 && n.role === 'medal'); at(shop);
+  c.medals = 100; p.combatUntil = 0;
+  const v0 = w.moveSpeed(p);
+  assert.strictEqual(w.command('a', { t: 'medal', id: 'pony' }), null);
+  assert.ok(c.mounts.includes('pony') && c.mount === 'pony' && c.medals === 70);
+  assert.ok(w.moveSpeed(p) > v0 * 1.3 && w.pview(p).rd === 'pony');
+  p.combatUntil = w.time + 5;
+  assert.ok(w.moveSpeed(p) < v0 * 1.01, '싸우는 중엔 내림');
+  p.combatUntil = 0;
+  // 세트 조각 선택권
+  c.medals = 200;
+  assert.match(w.command('a', { t: 'medal', id: 'setbox' }), /골라/);
+  assert.strictEqual(w.command('a', { t: 'medal', id: 'setbox', set: 'pilgrim', slot: 'hands' }), null);
+  assert.ok(c.inv.some((x) => x.set === 'pilgrim' && x.slot === 'hands'));
+});
+
+test('이벤트 보스: 정해진 때에 알리고 나타나며, 모두 함께 잡으면 훈장을 준다', () => {
+  const { w, p } = setup('sw');
+  const c = p.char; c.maxZone = 2; c.lv = 10;
+  w.travel(p, 1, 'start');
+  w.tick(); w.flush();
+  assert.ok(w.view('a').wb.in > 0, '남은 시간이 보임');
+  w.wb.next = w.time + 59;
+  let warned = false;
+  for (let i = 0; i < 61 * 20; i++) { w.tick(); if (w.msgs.some((m) => /1분 뒤/.test(m.text))) warned = true; w.flush(); }
+  assert.ok(warned, '1분 전 알림');
+  const W = w.wb; assert.ok(W.mob && W.zone === 2, '갈 수 있는 가장 깊은 곳에 나타남');
+  const v = w.view('a'); assert.ok(v.wb.hp > 0 && v.wb.mhp > 0);
+  w.travel(p, 2, 'start');
+  const med = c.medals;
+  w.damage(w.zone(2), W.mob, { flat: 1e12, src: 'a', team: 'ally' });
+  assert.ok(c.medals > med && !w.wb.mob && w.wb.next > w.time + 1000);
 });
