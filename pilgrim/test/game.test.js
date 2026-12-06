@@ -82,7 +82,8 @@ test('레벨업 · 스탯 · 스킬 · 전직', () => {
   assert.strictEqual(p.char.classes.length, 1);
   assert.strictEqual(w.command('a', { t: 'advance', cls: 'pyro' }), null);
   assert.strictEqual(p.char.classes[1].id, 'pyro');
-  assert.strictEqual(p.char.skillPts.pyro, 1);
+  assert.ok(p.char.skillPts.all >= 2, '전직하면 포인트 +2');
+  assert.ok(p.char.classes[1].lv > 1, '전직 전에 모은 클래스 경험치가 넘어감');
   assert.ok(D.CLASSES.pyro.skills.every((s) => p.char.skills[s.id] >= 1), '전직하면 스킬 3개를 모두 배움');
 });
 

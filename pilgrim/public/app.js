@@ -524,8 +524,8 @@ function renderHud() {
   if (v.ev) $('#tracker').innerHTML += `<div class="ev-box"><b>🎪 ${esc(v.ev.n)}</b> <span class="hint">${v.ev.l}초</span><div class="hint">${esc(v.ev.d)}</div>${gbar('', v.ev.p, v.ev.need, false)}<div class="prog">${v.ev.p} / ${v.ev.need}</div></div>`;
   if (v.fb) $('#tracker').innerHTML += `<div style="margin-top:6px;color:#ffd040">👑 필드 보스 「${esc(v.fb.n)}」 출현! <span class="hint">(지도에 ⭐)</span>${gbar('', v.fb.hp, v.fb.mhp, false)}</div>`;
   else if (v.fbIn) $('#tracker').innerHTML += `<div class="hint" style="margin-top:6px">👑 필드 보스까지 ${Math.floor(v.fbIn / 60)}:${String(v.fbIn % 60).padStart(2, '0')}</div>`;
-  if (s.statPts > 0 || Object.values(s.skillPts).some((x) => x > 0) || s.canAdvance) {
-    $('#tracker').innerHTML += `<div style="margin-top:6px">${s.statPts > 0 ? `<div>⭐ 스탯 포인트 ${s.statPts} <span class="hint">[C]</span></div>` : ''}${Object.values(s.skillPts).some((x) => x > 0) ? '<div>📘 스킬 포인트가 있어요 <span class="hint">[K]</span></div>' : ''}${s.canAdvance ? '<div style="color:#ffe080">🎓 전직할 수 있어요! 마을의 교관 이든에게</div>' : ''}</div>`;
+  if (s.statPts > 0 || s.skillPts.all > 0 || s.canAdvance) {
+    $('#tracker').innerHTML += `<div style="margin-top:6px">${s.statPts > 0 ? `<div>⭐ 스탯 포인트 ${s.statPts} <span class="hint">[C]</span></div>` : ''}${s.skillPts.all > 0 ? '<div>📘 스킬 포인트가 있어요 <span class="hint">[K]</span></div>' : ''}${s.canAdvance ? '<div style="color:#ffe080">🎓 전직할 수 있어요! 마을의 교관 이든에게</div>' : ''}</div>`;
   }
   // 상호작용 안내
   const it = interactable();
@@ -740,16 +740,17 @@ function winInv() {
 function winSkill() {
   const s = app.sheet;
   app.skillTab = app.skillTab && s.classes.some((c) => c.id === app.skillTab) ? app.skillTab : s.classes[s.classes.length - 1].id;
-  const tabs = s.classes.map((c) => `<button class="${c.id === app.skillTab ? 'on' : ''}" data-tab="${c.id}">${clsOf(c.id).icon} ${clsOf(c.id).name} ${s.skillPts[c.id] > 0 ? `(${s.skillPts[c.id]})` : ''}</button>`).join('');
+  const tabs = s.classes.map((c) => `<button class="${c.id === app.skillTab ? 'on' : ''}" data-tab="${c.id}">${clsOf(c.id).icon} ${clsOf(c.id).name}</button>`).join('');
   const C2 = clsOf(app.skillTab);
   const cl = s.classes.find((c) => c.id === app.skillTab);
   const list = C2.skills.map((sk) => {
     const lv = s.skills[sk.id] || 0;
     return `<div class="sk"><div class="ic ${lv ? '' : 'locked'}" draggable="${lv ? 'true' : 'false'}" data-drag="${sk.id}" data-tip="skill:${sk.id}">${sk.icon}</div>
       <div class="info"><b>${esc(sk.name)}</b> <span class="lv">Lv.${lv}/${app.cat.consts.skillMax}</span><div class="hint">${esc(sk.desc)}</div><div class="hint">SP ${sk.sp} · 재사용 ${sk.cd}초</div></div>
-      <div style="display:flex;flex-direction:column;gap:4px">${s.skillPts[app.skillTab] > 0 && lv < app.cat.consts.skillMax ? `<button class="small primary" data-up="${sk.id}">＋ 배우기</button>` : ''}${lv ? `<button class="small" data-pick="${sk.id}">단축키에</button>` : ''}</div></div>`;
+      <div style="display:flex;flex-direction:column;gap:4px">${s.skillPts.all > 0 && lv < app.cat.consts.skillMax ? `<button class="small primary" data-up="${sk.id}">＋ 배우기</button>` : ''}${lv ? `<button class="small" data-pick="${sk.id}">단축키에</button>` : ''}</div></div>`;
   }).join('');
   return `<div class="ctabs">${tabs}</div>
+    <div class="sp-pool">📘 스킬 포인트 <b>${s.skillPts.all || 0}</b> <span class="hint">— 어느 클래스 스킬에나 쓸 수 있어요. 레벨 3마다 · 클래스 레벨마다 · 전직할 때(+2) 받아요. 전직을 미뤄도 클래스 경험치는 모아 뒀다가 넘겨 줘요${s.carry ? ` (모아 둔 경험치 ${s.carry.toLocaleString()})` : ''}.</span></div>
     <div class="hint" style="margin-bottom:6px">${esc(C2.desc)} · 클래스 레벨 ${cl.lv}/${app.cat.consts.classMax}${cl.need ? ` (경험치 ${cl.exp}/${cl.need})` : ''}</div>
     ${list}
     <p class="hint">스킬 아이콘을 아래 단축키 칸으로 끌어다 놓거나 「단축키에」를 누른 뒤 칸을 누르세요. 칸을 우클릭하면 비워요.</p>`;

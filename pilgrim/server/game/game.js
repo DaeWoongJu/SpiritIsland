@@ -42,7 +42,7 @@ function newChar({ id, name, base, look }) {
     id, name, base: b, look: { cloth: look?.cloth || D.BASE[b].color, face: look?.face | 0, ...pickLook(look) },
     mats: {}, profs: {}, cons: {}, glv: {},
     lv: 1, exp: 0, statPts: 0, alloc: { str: 0, con: 0, int: 0, spr: 0, dex: 0 },
-    classes: [{ id: b, lv: 1, exp: 0 }], skills: {}, skillPts: { [b]: 1 },
+    classes: [{ id: b, lv: 1, exp: 0 }], skills: {}, skillPts: { all: 1 }, spv: 2,
     inv: [], equip: { weapon: null, armor: null, acc: null }, silver: 100, pots: { hp: 5, sp: 3 },
     quest: 0, qprog: 0, maxZone: 1, zone: 0, hotbar: Array(8).fill(null), created: Date.now(), playTime: 0, kills: 0,
   };
@@ -266,7 +266,10 @@ class World {
       hp: 1, sp: 1, dead: false, deadAt: 0, cds: {}, buffs: [], st: {}, atkCd: 0, lock: 0, slowMove: 0, potCd: 0,
       inp: { mx: 0, my: 0, ax: 0, ay: 0, atk: false }, an: 0, ak: '', lastHurt: -99, reviving: null, dirty: true, notes: [], combatUntil: 0 };
     // 예전 캐릭터: 없어진 스킬은 빼고(포인트 돌려줌), 클래스 스킬은 모두 배운 상태로
-    for (const [sid, lv] of Object.entries(char.skills)) if (!D.SKILLS[sid]) { delete char.skills[sid]; const cl = char.classes.find((x) => sid.startsWith(x.id.replace(/\d$/, '')) && /\d$/.test(x.id)); if (cl) char.skillPts[cl.id] = (char.skillPts[cl.id] || 0) + Math.max(0, lv - 1); }
+    char.skillPts = char.skillPts || {}; if (char.spv === 2 && char.skillPts.all == null) char.skillPts.all = 0;
+    for (const [sid, lv] of Object.entries(char.skills)) if (!D.SKILLS[sid]) { delete char.skills[sid]; const cl = char.classes.find((x) => sid.startsWith(x.id.replace(/\d$/, '')) && /\d$/.test(x.id)); if (cl) char.skillPts.all = (char.skillPts.all || 0) + Math.max(0, lv - 1); }
+    // 스킬 포인트는 이제 한 주머니: 예전 클래스별 포인트 + 레벨 보너스를 합쳐 줌
+    if (char.spv !== 2) { const old = Object.values(char.skillPts || {}).reduce((a, b) => a + (b | 0), 0); char.skillPts = { all: old + Math.floor(char.lv / 3) + Math.max(0, char.classes.length - 1) }; char.spv = 2; }
     char.hotbar = char.hotbar.map((h) => (h && D.SKILLS[h] ? h : null));
     for (const cl of char.classes) if (D.CLASSES[cl.id]) learnClass(char, cl.id);
     // 1장을 끝낸 캐릭터: 2장(달빛 항구 · 안개 늪)을 열어 줌
@@ -406,11 +409,11 @@ class World {
       case 'skillUp': {
         const s = D.SKILLS[c.id];
         if (!s || !ch.classes.some((x) => x.id === s.cls)) return null;
-        if (!(ch.skillPts[s.cls] > 0)) return `${D.CLASSES[s.cls].name} 스킬 포인트가 없어요.`;
+        if (!(ch.skillPts.all > 0)) return '스킬 포인트가 없어요. 레벨(3마다)과 클래스 레벨이 오르면 받아요.';
         const cur = ch.skills[s.id] || 0;
         if (cur >= D.SKILL_MAX) return '이미 최고 레벨이에요.';
         ch.skills[s.id] = cur + 1;
-        ch.skillPts[s.cls]--;
+        ch.skillPts.all--;
         if (!cur && !ch.hotbar.includes(s.id)) { const i = ch.hotbar.indexOf(null); if (i >= 0) ch.hotbar[i] = s.id; }
         p.dirty = true;
         return null;
@@ -599,8 +602,10 @@ class World {
         const opts = D.advOptions(ch);
         if (!opts.includes(c.cls)) return null;
         ch.classes.push({ id: c.cls, lv: 1, exp: 0 });
-        ch.skillPts[c.cls] = (ch.skillPts[c.cls] || 0) + 1;
+        ch.skillPts.all = (ch.skillPts.all || 0) + 2;
         learnClass(ch, c.cls);
+        // 전직을 미루는 동안 모은 클래스 경험치는 새 클래스로 넘어감 (포인트가 날아가지 않게)
+        if (ch.carry > 0) { const cr = ch.carry; ch.carry = 0; this.gainClassExp(p, cr, z); }
         this.note(p, `📘 ${D.CLASSES[c.cls].name} 스킬 3개를 모두 배웠어요! 단축키에 넣어 두었어요.`, 'good');
         this.fx(z, { k: 'lvup', id: p.id, c: D.CLASSES[c.cls].color });
         this.msgs.push({ text: `🎉 ${p.name}님이 ${rankOf(ch)}랭크 「${D.CLASSES[c.cls].name}」(으)로 전직했어요!`, kind: 'good' });
@@ -1142,22 +1147,30 @@ class World {
       c.exp += amount;
       while (c.lv < D.MAX_LV && c.exp >= D.expNeed(c.lv)) {
         c.exp -= D.expNeed(c.lv); c.lv++; c.statPts++;
+        if (c.lv % 3 === 0) { c.skillPts.all = (c.skillPts.all || 0) + 1; this.note(p, '📘 레벨 보너스: 스킬 포인트 +1 [K]', 'good'); }
         p.S = calcStats(c); p.hp = p.S.mhp; p.sp = p.S.msp;
         this.fx(z, { k: 'lvup', id: p.id, c: '#ffe070' });
         this.note(p, `⭐ 레벨 ${c.lv}! 스탯 포인트를 받았어요 [C]`, 'good');
       }
       if (c.lv >= D.MAX_LV) c.exp = 0;
     }
+    this.gainClassExp(p, amount, z);
+    p.dirty = true;
+  }
+  gainClassExp(p, amount, z) {
+    const c = p.char;
     const top = topClass(c);
+    if (top.lv >= D.CLASS_MAX && rankOf(c) < D.MAX_RANK) { c.carry = Math.min((c.carry || 0) + amount, D.classNeed(rankOf(c) + 1, 1) * 6); return; }
     if (top.lv < D.CLASS_MAX) {
       top.exp += amount;
       const r = rankOf(c);
       while (top.lv < D.CLASS_MAX && top.exp >= D.classNeed(r, top.lv)) {
         top.exp -= D.classNeed(r, top.lv); top.lv++;
-        c.skillPts[top.id] = (c.skillPts[top.id] || 0) + 1;
+        c.skillPts.all = (c.skillPts.all || 0) + 1;
         this.fx(z, { k: 'lvup', id: p.id, c: D.CLASSES[top.id].color, cls: 1 });
         this.note(p, `📘 ${D.CLASSES[top.id].name} 클래스 레벨 ${top.lv}! 스킬 포인트 +1 [K]`, 'good');
         if (top.lv >= D.CLASS_MAX) {
+          if (r < D.MAX_RANK) c.carry = (c.carry || 0) + top.exp;
           top.exp = 0;
           if (r < D.MAX_RANK) this.note(p, `🎓 클래스 레벨을 모두 채웠어요! 마을의 교관 이든에게 가면 ${r + 1}랭크로 전직할 수 있어요.`, 'good');
         }
@@ -1987,8 +2000,8 @@ class World {
       const k = c.lv % 3 === 0 ? 'con' : order[0];
       c.statPts--; c.alloc[k]++; this.recalc(b);
     }
-    for (const cl of c.classes) while (c.skillPts[cl.id] > 0) {
-      const sk = D.CLASSES[cl.id].skills.filter((s) => (c.skills[s.id] || 0) < D.SKILL_MAX).sort((x, y) => (c.skills[x.id] || 0) - (c.skills[y.id] || 0))[0];
+    while (c.skillPts.all > 0) {
+      const sk = c.classes.flatMap((cl) => D.CLASSES[cl.id].skills).filter((s) => (c.skills[s.id] || 0) < D.SKILL_MAX).sort((x, y) => (c.skills[x.id] || 0) - (c.skills[y.id] || 0))[0];
       if (!sk) break;
       this.command(b.id, { t: 'skillUp', id: sk.id });
     }
@@ -1998,7 +2011,7 @@ class World {
       const pick = opts[Math.floor(Math.random() * opts.length)];
       if (pick) {
         c.classes.push({ id: pick, lv: 1, exp: 0 });
-        c.skillPts[pick] = 1; learnClass(c, pick);
+        c.skillPts.all = (c.skillPts.all || 0) + 2; learnClass(c, pick);
         this.msgs.push({ text: `🤖 ${b.name}이(가) 「${D.CLASSES[pick].name}」(으)로 전직했어요!`, kind: 'good' });
         b.dirty = true;
       }
@@ -2145,7 +2158,7 @@ class World {
     return {
       id: c.id, name: c.name, base: c.base, look: c.look, owned: c.owned || [], lv: c.lv, exp: c.exp, need: D.expNeed(c.lv), statPts: c.statPts, alloc: c.alloc,
       classes: c.classes.map((x) => ({ ...x, need: x.lv < D.CLASS_MAX ? D.classNeed(c.classes.indexOf(x) + 1, x.lv) : 0 })),
-      skills: c.skills, skillPts: c.skillPts, inv: c.inv, equip: c.equip, silver: c.silver, shards: c.shards || 0, evc: c.evc || 0, mats: c.mats, profs: c.profs, cons: c.cons, glv: Object.fromEntries(Object.keys(D.GATHER).map((k) => [k, gatherLv(c, k)])), pots: c.pots, quest: c.quest, qprog: c.qprog, maxZone: c.maxZone,
+      skills: c.skills, skillPts: c.skillPts, carry: c.carry || 0, inv: c.inv, equip: c.equip, silver: c.silver, shards: c.shards || 0, evc: c.evc || 0, mats: c.mats, profs: c.profs, cons: c.cons, glv: Object.fromEntries(Object.keys(D.GATHER).map((k) => [k, gatherLv(c, k)])), pots: c.pots, quest: c.quest, qprog: c.qprog, maxZone: c.maxZone,
       trade: this.tradeView(p), hotbar: c.hotbar, S: p.S, canAdvance: top.lv >= D.CLASS_MAX && c.classes.length < D.MAX_RANK,
       advOpts: D.advOptions(c), cleared: !!c.cleared, cleared2: !!c.cleared2, chapters: c.chapters || (c.cleared ? 1 : 0), kills: c.kills, playTime: Math.round(c.playTime || 0),
       shop: this.zone(p.zone).map.town ? this.shopStockCached(p) : null,
