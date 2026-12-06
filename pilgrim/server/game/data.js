@@ -819,6 +819,7 @@ const RARITY = [
   { id: 2, name: '희귀', color: '#58a8ff', mult: 1.25, bonus: 2 },
   { id: 3, name: '영웅', color: '#c878ff', mult: 1.42, bonus: 3 },
   { id: 4, name: '전설', color: '#ffb030', mult: 1.65, bonus: 4 },
+  { id: 5, name: '세트', color: '#40f0c8', mult: 1.85, bonus: 4 },
 ];
 const ITEM_BASES = {
   sword: { slot: 'weapon', name: '검', icon: '🗡', patk: 1.0, matk: 0.2 },
@@ -828,8 +829,62 @@ const ITEM_BASES = {
   armor: { slot: 'armor', name: '갑옷', icon: '🥋', def: 1, mdef: 0.6 },
   robe: { slot: 'armor', name: '로브', icon: '👘', def: 0.55, mdef: 1.1 },
   ring: { slot: 'acc', name: '반지', icon: '💍' },
-  amulet: { slot: 'acc', name: '목걸이', icon: '📿' },
+  amulet: { slot: 'neck', name: '목걸이', icon: '📿' },
+  helm: { slot: 'head', name: '투구', icon: '⛑️', def: 0.4, mdef: 0.4, hp: 0.5 },
+  gloves: { slot: 'hands', name: '장갑', icon: '🧤', atk: 0.16, crit: 2 },
+  boots: { slot: 'feet', name: '신발', icon: '👢', def: 0.3, mdef: 0.25, dex: 1 },
 };
+/**
+ * 보스 특성: 보스마다 늘 켜져 있는 성질 — 보스 체력바에 보여요. 공략을 바꿔야 해요.
+ */
+const BOSS_TRAITS = {
+  regen: { name: '끈질긴 재생', icon: '🌱', desc: '3초 동안 안 맞으면 체력이 빠르게 차올라요. 쉬지 말고 계속 때리세요!' },
+  frenzy: { name: '점점 광폭', icon: '😡', desc: '싸움이 길어질수록(20초마다) 주는 피해가 10%씩 늘어요. 빨리 끝내세요!' },
+  healcut: { name: '치유 저주', icon: '🩸', desc: '보스 가까이(12m)에서는 회복량이 절반이에요. 멀리서 회복하세요.' },
+  lifesteal: { name: '흡혈', icon: '🧛', desc: '때린 피해의 40%만큼 체력을 되찾아요. 맞지 않는 게 곧 딜이에요.' },
+  shell: { name: '단단한 껍질', icon: '🛡', desc: '앞에서 맞으면 피해 -50%, 등 뒤에서 맞으면 +30%. 둘이 앞뒤로 나눠요!' },
+  thorns: { name: '가시 갑옷', icon: '🌵', desc: '가까이서(3.5m) 때리면 준 피해 일부가 되돌아와요. 원거리가 유리해요.' },
+  burn: { name: '화염 오라', icon: '🔥', desc: '5m 안에 있으면 1초마다 최대 체력 1.5%씩 타요. 붙어 있을 때 조심!' },
+  chill: { name: '냉기 오라', icon: '❄️', desc: '6m 안에 있으면 이동 속도가 30% 느려져요. 패턴 피할 때 미리 빠지세요.' },
+  blink: { name: '순간이동', icon: '🌀', desc: '12초마다 가장 멀리 있는 사람 옆으로 순간이동해요. 원거리도 방심 금물!' },
+  dodge: { name: '잔상 회피', icon: '👻', desc: '치명타가 아닌 공격을 25% 확률로 피해요. 치명타가 잘 통해요.' },
+  ward: { name: '원소 순환', icon: '☯', desc: '15초마다 물리 ↔ 마법 보호가 바뀌어요. 보호 중인 쪽은 피해 -75%. 보호가 없는 쪽으로 때리세요!' },
+  shieldcycle: { name: '마력 보호막', icon: '🔮', desc: '22초마다 최대 체력 8%의 보호막을 둘러요. 보호막에는 마법 피해가 두 배!' },
+  pull: { name: '중력 우물', icon: '🕳', desc: '10초마다 14m 안의 모두를 끌어당겨요. 끌려간 뒤 바로 빠져나오세요.' },
+  weak: { name: '약점 노출', icon: '🎯', desc: '치명타는 2.2배로 아프지만, 치명타가 아니면 피해 -20%.' },
+};
+const BOSS_TRAIT_OF = {
+  b_shroom: ['regen'], b_goblin: ['frenzy'], b_abbot: ['healcut', 'lifesteal'], b_crystal: ['shell', 'thorns'], b_wyvern: ['burn', 'blink'], b_queen: ['chill', 'shieldcycle'], b_lord: ['dodge', 'blink'],
+  b_hydra: ['regen', 'healcut'], b_pharaoh: ['burn', 'ward'], b_storm: ['blink', 'frenzy'], b_titan: ['shell', 'burn'], b_dream: ['dodge', 'pull'],
+  b_crabking: ['shell', 'thorns'], b_siren: ['pull', 'lifesteal'], b_abyss: ['pull', 'chill'], b_whale: ['regen', 'ward'], b_nereus: ['shieldcycle', 'thorns'],
+  b_harpyq: ['dodge', 'frenzy'], b_clock: ['ward', 'blink'], b_frostd: ['chill', 'shieldcycle'], b_witch: ['ward', 'healcut'], b_astra: ['weak', 'frenzy', 'shieldcycle'],
+};
+for (const [k, t] of Object.entries(BOSS_TRAIT_OF)) if (MOBS[k]) MOBS[k].traits = t;
+/** 장비 부위 (순서대로 장비창에 보여요) */
+const SLOTS = { weapon: '무기', head: '투구', armor: '갑옷', hands: '장갑', feet: '신발', acc: '반지', neck: '목걸이' };
+/**
+ * 세트 장비 (전설 다음 '세트' 등급): 장마다 한 벌, 다섯 보스가 한 부위씩 떨어뜨려요.
+ * 같은 세트를 2 · 3 · 5 부위 맞추면 효과가 생겨요. 보스를 잡을 때마다 사람마다 따로 굴려요.
+ */
+const SETS = {
+  pilgrim: { name: '별그림자 순례자', ch: 1, color: '#9ad0ff',
+    bosses: { 3: 'feet', 4: 'hands', 5: 'head', 6: 'armor', 7: 'weapon' },
+    bonus: { 2: { spd: 0.08, regen: 0.004 }, 3: { patk: 0.08, matk: 0.08 }, 5: { crit: 6, cdr: 0.08, dmgRed: 0.06 } },
+    desc: { 2: '이동 속도 +8%, 체력 재생', 3: '공격력 +8%', 5: '치명타 +6, 재사용 대기 -8%, 받는 피해 -6%' } },
+  sunking: { name: '태양 사막왕', ch: 2, color: '#ffd060',
+    bosses: { 9: 'feet', 10: 'hands', 11: 'head', 12: 'armor', 13: 'weapon' },
+    bonus: { 2: { def: 0.12, mdef: 0.12 }, 3: { patk: 0.1, matk: 0.1 }, 5: { aspd: 0.12, crit: 8, exp: 0.1 } },
+    desc: { 2: '방어 · 마법 방어 +12%', 3: '공격력 +10%', 5: '공격 속도 +12%, 치명타 +8, 경험치 +10%' } },
+  tide: { name: '해왕의 물결', ch: 3, color: '#60c8ff',
+    bosses: { 15: 'feet', 16: 'hands', 17: 'head', 18: 'armor', 19: 'weapon' },
+    bonus: { 2: { regen: 0.008, spd: 0.06 }, 3: { patk: 0.12, matk: 0.12, def: 0.08 }, 5: { dmgRed: 0.1, cdr: 0.12, crit: 6 } },
+    desc: { 2: '체력 재생, 이동 속도 +6%', 3: '공격력 +12%, 방어 +8%', 5: '받는 피해 -10%, 재사용 대기 -12%, 치명타 +6' } },
+  genesis: { name: '창세의 별무리', ch: 4, color: '#e0a0ff',
+    bosses: { 21: 'feet', 22: 'hands', 23: 'head', 24: 'armor', 25: 'weapon' },
+    bonus: { 2: { spd: 0.1, aspd: 0.08 }, 3: { patk: 0.15, matk: 0.15 }, 5: { crit: 10, cdr: 0.15, dmgRed: 0.1, exp: 0.15 } },
+    desc: { 2: '이동 속도 +10%, 공격 속도 +8%', 3: '공격력 +15%', 5: '치명타 +10, 재사용 대기 -15%, 받는 피해 -10%, 경험치 +15%' } },
+};
+for (const [k, S] of Object.entries(SETS)) S.id = k;
 const TIER_NAMES = ['견습', '여행자의', '숙련된', '기사의', '수정', '잿불', '서리', '별빛', '달빛', '안개', '태양', '천공', '용암', '꿈결',
   '산호', '파도', '심해', '고래뼈', '해왕의', '구름', '폭풍', '태엽', '오로라', '성운', '창세의'];
 const BONUS_KEYS = ['str', 'con', 'int', 'spr', 'dex', 'hp', 'crit'];
@@ -965,6 +1020,9 @@ for (let g = 1; g <= 4; g++) {
   R('a_luck' + g, 'alch', { cons: 'lucky' + g, n: 1 }, { [m('herb')]: 2, [m('ess')]: 2 });
   R('s_wep' + g, 'smith', { gear: 'weapon' }, { [m('ore')]: 6, [m('wood')]: 2, [m('ess')]: 2 }, { silver: 300 * g * g });
   R('s_arm' + g, 'smith', { gear: 'armor' }, { [m('ore')]: 5, [m('wood')]: 1, [m('ess')]: 2 }, { silver: 300 * g * g });
+  R('s_helm' + g, 'smith', { gear: 'helm' }, { [m('ore')]: 4, [m('herb')]: 1, [m('ess')]: 1 }, { silver: 220 * g * g });
+  R('s_glove' + g, 'smith', { gear: 'gloves' }, { [m('ore')]: 2, [m('fish')]: 2, [m('ess')]: 1 }, { silver: 220 * g * g });
+  R('s_boot' + g, 'smith', { gear: 'boots' }, { [m('wood')]: 3, [m('ore')]: 2, [m('ess')]: 1 }, { silver: 220 * g * g });
   R('j_ring' + g, 'jewel', { gear: 'ring' }, { [m('ore')]: 3, gem: 1, [m('ess')]: 1 }, { silver: 250 * g * g });
   R('j_amul' + g, 'jewel', { gear: 'amulet' }, { [m('ore')]: 2, pearl: 1, [m('ess')]: 2 }, { silver: 250 * g * g });
   R('j_gem' + g, 'jewel', { mat: 'gem', n: 1 }, { [m('ore')]: 4 });
@@ -979,7 +1037,7 @@ for (const k of PASSIVE) if (MOBS[k]) MOBS[k].passive = true;
 module.exports = {
   CHAPTERS, MAX_LV, CLASS_MAX, MAX_RANK, RANK_LV, SKILL_MAX, STATS, STAT_NAMES, STAT_DESC, expNeed, classNeed,
   BASE, CLASSES, SKILLS, ADVANCE, LINES, advOptions, PETS, MOBS, mobStats, ZONES, THEMES, NPCS, QUESTS,
-  RARITY, ITEM_BASES, TIER_NAMES, BONUS_KEYS, BONUS_NAMES, POTIONS, potKey, ENHANCE, SHRINES, EVENTS, STYLE,
+  RARITY, ITEM_BASES, SLOTS, SETS, BOSS_TRAITS, TIER_NAMES, BONUS_KEYS, BONUS_NAMES, POTIONS, potKey, ENHANCE, SHRINES, EVENTS, STYLE,
   skillPower, rankPower,
   GATHER, MATS, PROFS, PROF_MAX, profNeed, CONS, RECIPES,
 };

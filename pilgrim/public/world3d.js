@@ -1530,6 +1530,8 @@ function effect(f) {
       break;
     }
     case 'quest': { const p = entPos(f.id); if (p) text(p.x, 3.4, p.z, '퀘스트 완료!', '#ffe070', { size: 28, life: 2, vy: 0.6 }); if (Snd) Snd.play('quest'); break; }
+    case 'bblink': { burst(f.x, 1.2, f.y, '#b080ff', 16, 4, { life: 0.5 }); ring(f.x, f.y, 2.2, '#c090ff', { life: 0.5 }); if (Snd) Snd.play('dash'); break; }
+    case 'bpull': { for (let i = 0; i < 3; i++) ring(f.x, f.y, f.r * (1 - i * 0.25), '#6040a0', { life: 0.6 + i * 0.15, from: 1, width: 0.4 }); for (let i = 0; i < 24; i++) { const a = i * 0.26, d = f.r * 0.9; particle(f.x + Math.cos(a) * d, 0.5, f.y + Math.sin(a) * d, '#8060c0', { vx: -Math.cos(a) * d * 1.6, vz: -Math.sin(a) * d * 1.6, vy: 0, grav: 0, life: 0.6, size: 0.4 }); } if (Snd) Snd.play('boom'); break; }
     case 'gath': {
       const ic = { herb: '🌿', ore: '🪨', fish: '🐟', wood: '🪵' }[f.g] || '✨';
       for (let i = 0; i < 3; i++) text(f.x + (i - 1) * 0.4, 1.6 + i * 0.25, f.y, ic, '#fff', { size: 20, life: 1.1, vy: 1.4, outline: 'rgba(0,0,0,0)' });

@@ -50,7 +50,7 @@ function newChar({ id, name, base, look }) {
     mats: {}, profs: {}, cons: {}, glv: {},
     lv: 1, exp: 0, statPts: 0, alloc: { str: 0, con: 0, int: 0, spr: 0, dex: 0 },
     classes: [{ id: b, lv: 1, exp: 0 }], skills: {}, skillPts: { all: 1 }, spv: 2,
-    inv: [], equip: { weapon: null, armor: null, acc: null }, silver: 100, pots: { hp: 5, sp: 3 },
+    inv: [], equip: Object.fromEntries(Object.keys(D.SLOTS).map((k) => [k, null])), silver: 100, pots: { hp: 5, sp: 3 },
     quest: 0, qprog: 0, maxZone: 1, zone: 0, hotbar: Array(12).fill(null), created: Date.now(), playTime: 0, kills: 0,
   };
   // 고른 머리 모양 · 눈은 처음부터 가진 것으로
@@ -101,9 +101,10 @@ let itemSeq = Date.now() % 100000;
 /** 장비 만들기. tier = 지역 번호(1~7) */
 function makeItem(tier, rarity, baseKey, scale = 1) {
   const t = clamp(tier | 0, 1, D.ZONES.length - 1);
-  const base = D.ITEM_BASES[baseKey] ? baseKey : Object.keys(D.ITEM_BASES)[Math.floor(Math.random() * 8)];
+  const keys = Object.keys(D.ITEM_BASES);
+  const base = D.ITEM_BASES[baseKey] ? baseKey : keys[Math.floor(Math.random() * keys.length)];
   const B = D.ITEM_BASES[base];
-  const R = D.RARITY[clamp(rarity | 0, 0, 4)];
+  const R = D.RARITY[clamp(rarity | 0, 0, D.RARITY.length - 1)];
   const L = D.ZONES[t].lv[0] + 2;
   const it = { uid: 'i' + (itemSeq++).toString(36) + Math.floor(Math.random() * 1296).toString(36), base, slot: B.slot, tier: t, rarity: R.id, lv: D.ZONES[t].lv[0], name: `${D.TIER_NAMES[t]} ${B.name}`, icon: B.icon, s: {} };
   if (B.slot === 'weapon') {
@@ -116,6 +117,15 @@ function makeItem(tier, rarity, baseKey, scale = 1) {
     it.s.def = Math.round(a * B.def);
     it.s.mdef = Math.round(a * B.mdef);
     it.s.hp = Math.round(L * 4 * R.mult * scale);
+  } else if (B.slot === 'head') {
+    const a = (4 + L * 1.6) * R.mult * scale;
+    it.s.def = Math.round(a * B.def); it.s.mdef = Math.round(a * B.mdef); it.s.hp = Math.round(L * 4 * B.hp * R.mult * scale);
+  } else if (B.slot === 'hands') {
+    const w = (10 + L * 5.5) * R.mult * scale * B.atk;
+    it.s.patk = Math.round(w); it.s.matk = Math.round(w); it.s.crit = B.crit;
+  } else if (B.slot === 'feet') {
+    const a = (4 + L * 1.6) * R.mult * scale;
+    it.s.def = Math.round(a * B.def); it.s.mdef = Math.round(a * B.mdef); it.s.dex = Math.max(1, Math.round(B.dex + L * 0.05));
   }
   const nb = R.bonus + (B.slot === 'acc' ? 2 : 0);
   for (let i = 0; i < nb; i++) {
@@ -123,8 +133,24 @@ function makeItem(tier, rarity, baseKey, scale = 1) {
     const v = k === 'hp' ? Math.round(10 + L * rnd(3, 6)) : k === 'crit' ? Math.max(1, Math.round(L * rnd(0.04, 0.08))) : Math.max(1, Math.round(1 + L * rnd(0.06, 0.16)));
     it.s[k] = (it.s[k] || 0) + v;
   }
-  it.price = Math.round((10 + L * 8) * (1 + R.id * 1.2) * (B.slot === 'acc' ? 1.2 : 1));
+  it.price = Math.round((10 + L * 8) * (1 + R.id * 1.2) * (B.slot === 'acc' || B.slot === 'neck' ? 1.2 : 1));
   return it;
+}
+/** 세트 장비 한 부위 (그 보스가 정해진 부위를 떨어뜨림) */
+function makeSetItem(setId, slot, tier, weaponBase) {
+  const S = D.SETS[setId];
+  const base = slot === 'weapon' ? weaponBase : slot === 'armor' ? (weaponBase === 'staff' || weaponBase === 'mace' ? 'robe' : 'armor') : { head: 'helm', hands: 'gloves', feet: 'boots' }[slot];
+  const it = makeItem(tier, 5, base, 1.08);
+  it.set = setId; it.name = `${S.name}의 ${D.ITEM_BASES[base].name}`;
+  return it;
+}
+/** 입은 세트 장비 개수와 효과 */
+function setBonus(c) {
+  const cnt = {};
+  for (const it of Object.values(c.equip)) if (it && it.set) cnt[it.set] = (cnt[it.set] || 0) + 1;
+  const b = {};
+  for (const [id, n] of Object.entries(cnt)) for (const [need, v] of Object.entries(D.SETS[id].bonus)) if (n >= +need) for (const [k, x] of Object.entries(v)) b[k] = (b[k] || 0) + x;
+  return { cnt, b };
 }
 function rollRarity(boost = 0) {
   const x = Math.random();
@@ -143,8 +169,10 @@ function calcStats(c) {
   for (const k of D.STATS) st[k] = B.start[k] + Math.floor(B.growth[k] * (c.lv - 1)) + (c.alloc[k] || 0);
   const eq = { patk: 0, matk: 0, def: 0, mdef: 0, hp: 0, crit: 0 };
   for (const it of Object.values(c.equip)) if (it) for (const [k, v] of Object.entries(it.s)) { if (k in st) st[k] += v; else eq[k] = (eq[k] || 0) + v; }
+  const sb = setBonus(c);
   return {
     ...st,
+    sets: sb.cnt, setB: sb.b,
     mhp: Math.round(100 + st.con * 17 + c.lv * 15 + eq.hp),
     msp: Math.round(50 + st.spr * 6 + st.int * 2 + c.lv * 3),
     patk: Math.round(10 + st.str * 2 + c.lv * 2 + eq.patk),
@@ -324,6 +352,10 @@ class World {
     for (const cl of char.classes) if (D.CLASSES[cl.id]) learnClass(char, cl.id);
     // 1장을 끝낸 캐릭터: 2장(달빛 항구 · 안개 늪)을 열어 줌
     // 새 장이 생기면 이전 장을 끝낸 캐릭터에게 다음 지역을 열어 줌
+    // 장비 부위가 늘었어요: 빈 칸 만들고, 목걸이는 목걸이 칸으로
+    for (const k of Object.keys(D.SLOTS)) if (!(k in char.equip)) char.equip[k] = null;
+    for (const it of [...char.inv, ...Object.values(char.equip)]) if (it && it.base === 'amulet') it.slot = 'neck';
+    if (char.equip.acc && char.equip.acc.slot === 'neck') { if (!char.equip.neck) char.equip.neck = char.equip.acc; else char.inv.push(char.equip.acc); char.equip.acc = null; }
     char.mats = char.mats || {}; char.profs = char.profs || {}; char.cons = char.cons || {}; char.glv = char.glv || {};
     const cq = D.QUESTS[char.quest];
     if (cq && char.maxZone < cq.zone) char.maxZone = cq.zone;
@@ -356,7 +388,7 @@ class World {
     p.sp = Math.min(p.S.msp, Math.round(p.S.msp * ratioS));
     p.dirty = true;
   }
-  buffSum(e, k) { let s = 0; for (const b of e.buffs || []) if (b.v[k]) s += b.v[k]; return s; }
+  buffSum(e, k) { let s = (e.S && e.S.setB && e.S.setB[k]) || 0; for (const b of e.buffs || []) if (b.v[k]) s += b.v[k]; return s; }
   /** 최종 능력치 (강화 효과 반영) */
   stat(e, k) {
     if (e.isMob) return e[k] || 0;
@@ -492,6 +524,7 @@ class World {
         return null;
       }
       case 'unequip': {
+        if (!D.SLOTS[c.slot]) return null;
         const it = ch.equip[c.slot];
         if (!it) return null;
         if (ch.inv.length >= INV_MAX) return '가방이 가득 찼어요.';
@@ -1038,7 +1071,16 @@ class World {
       dmg = hit.atk * hit.mult * rnd(0.9, 1.1) * (100 / (100 + Math.max(0, def)));
     }
     let crit = false;
-    if (src && !src.isMob && !hit.flat) { if (Math.random() * 100 < this.stat(src, 'crit') + hit.critBonus) { crit = true; dmg *= 1.6; } }
+    if (src && !src.isMob && !hit.flat) { if (Math.random() * 100 < this.stat(src, 'crit') + hit.critBonus) { crit = true; dmg *= this.hasTrait(t, 'weak') ? 2.2 : 1.6; } }
+    // 보스 특성 (맞는 쪽)
+    if (t.isMob && t.boss && src && !src.isMob && !hit.flat) {
+      if (this.hasTrait(t, 'dodge') && !crit && Math.random() < 0.25) { this.fx(z, { k: 'miss', x: r1(t.x), y: r1(t.y) }); return; }
+      if (this.hasTrait(t, 'weak') && !crit) dmg *= 0.8;
+      if (this.hasTrait(t, 'shell')) dmg *= Math.abs(angDiff(Math.atan2(src.y - t.y, src.x - t.x), t.f)) < 1.6 ? 0.5 : 1.3;
+      if (t.ward && (hit.type === 'm' ? 'm' : 'p') === t.ward) dmg *= 0.25;
+    }
+    // 보스 특성 (때리는 쪽): 광폭
+    if (src && src.isMob && src.frenzy) dmg *= 1 + src.frenzy * 0.1;
     if (hit.execute && t.isMob && t.hp < t.mhp * hit.execute) dmg *= 2; // 처형: 체력이 적은 적에게 두 배
     if (src && !src.isMob && t.isMob && !hit.flat) { // 연속 타격(콤보): 끊기지 않고 때릴수록 강해짐
       if (!(src.hcUntil > this.time)) src.hc = 0;
@@ -1055,6 +1097,13 @@ class World {
       dmg *= 1 - red;
     }
     dmg = Math.max(1, Math.round(dmg));
+    // 보스 마력 보호막: 마법은 두 배로 깎음
+    if (t.isMob && t.shield > 0) {
+      const mul = hit.type === 'm' ? 2 : 1, a = Math.min(t.shield, dmg * mul);
+      t.shield -= a; dmg -= Math.round(a / mul);
+      if (t.shield <= 0) { t.shield = 0; this.msgs.push({ text: '💥 마력 보호막이 깨졌어요!', kind: 'good' }); }
+      if (dmg <= 0) { this.fx(z, { k: 'dmg', x: r1(t.x), y: r1(t.y), v: 0, c: 0, p: 0, t: t.id }); t.hurtAt = this.time; return; }
+    }
     // 보호막
     if (!t.isMob) for (const b of t.buffs) if (b.shield > 0 && dmg > 0) { const a = Math.min(b.shield, dmg); b.shield -= a; dmg -= a; if (b.shield <= 0) b.until = 0; }
     t.hp -= dmg;
@@ -1062,6 +1111,11 @@ class World {
     if (hit.status) this.applyStatus(t, hit.status, src);
     if (hit.knock && t.isMob && !t.boss && src) { const a = Math.atan2(t.y - src.y, t.x - src.x); this.moveBy(z, t, Math.cos(a) * hit.knock, Math.sin(a) * hit.knock, t.size * 0.4); }
     if (hit.drain && src && !src.isMob) this.healP(src, dmg * hit.drain, z);
+    if (src && src.isMob && src.boss && !t.isMob && this.hasTrait(src, 'lifesteal')) src.hp = Math.min(src.mhp, src.hp + dmg * 0.4);
+    if (t.isMob && t.boss && src && !src.isMob && !hit.flat && this.hasTrait(t, 'thorns') && dist(src, t) < 3.5 + (t.size || 1) * 0.4) {
+      const back = Math.min(Math.round(dmg * 0.12), Math.round(src.S.mhp * 0.04));
+      if (back > 0) { src.hp = Math.max(1, src.hp - back); src.dirty = true; this.fx(z, { k: 'dmg', x: r1(src.x), y: r1(src.y), v: back, c: 0, p: 1, t: src.id }); }
+    }
     if (src && !src.isMob && src.buffs) { const st = this.buffSum(src, 'steal'); if (st > 0) this.healP(src, dmg * st, z); }
     if (t.isMob) {
       t.hurtAt = this.time;
@@ -1093,6 +1147,7 @@ class World {
   }
   healP(t, amount, z) {
     if (t.dead) return;
+    if (z && z.boss && z.boss.engaged && this.hasTrait(z.boss, 'healcut') && dist(t, z.boss) < 12) amount *= 0.5;
     const a = Math.round(amount);
     const real = Math.min(a, t.S.mhp - t.hp);
     t.hp += real;
@@ -1176,6 +1231,7 @@ class World {
         const st = (p.char.stats = p.char.stats || {}); st.boss = st.boss || {}; st.boss[m.k] = (st.boss[m.k] || 0) + 1;
         if (humans.length >= 2) st.duo = (st.duo || 0) + 1;
         this.cosmeticDrop(p, 0.35); this.checkTitles(p);
+        this.setDrop(p, z.id);
       }
       z.boss = null; z.bossAt = this.time + 90;
       this.msgs.push({ text: `🏆 ${D.MOBS[m.k].name}을(를) 쓰러뜨렸어요!`, kind: 'good' });
@@ -1190,6 +1246,20 @@ class World {
       if (Math.random() < (luck ? 0.14 : 0.07) || m.elite) this.dropItem(z, m.x, m.y, makeItem(tier, rollRarity(luck || m.elite ? 1 : 0)));
       if (Math.random() < 0.06) this.dropPot(z, m.x, m.y, D.potKey(Math.random() < 0.6 ? 'hp' : 'sp', z.def.chapter), 1);
     }
+  }
+  /** 세트 장비: 보스마다 정해진 부위, 사람마다 따로 (8번 잡으면 반드시) */
+  setDrop(p, zid) {
+    const set = Object.values(D.SETS).find((S) => S.bosses[zid]);
+    if (!set) return;
+    const c = p.char, pity = (c.setPity = c.setPity || {});
+    pity[zid] = (pity[zid] || 0) + 1;
+    if (Math.random() >= 0.16 && pity[zid] < 8) return;
+    pity[zid] = 0;
+    const it = makeSetItem(set.id, set.bosses[zid], zid, D.BASE[c.base].weapon);
+    if (c.inv.length >= INV_MAX) { const z = this.zone(p.zone); this.dropItem(z, p.x, p.y, it); } else c.inv.push(it);
+    this.note(p, `🌟 세트 장비! ${it.icon} ${it.name}`, 'loot5');
+    this.msgs.push({ text: `🌟 ${p.name}이(가) 세트 장비 「${it.name}」을(를) 얻었어요!`, kind: 'good' });
+    p.dirty = true;
   }
   dropItem(z, x, y, item) { z.drops.push({ id: this.uid(), x, y, item, at: this.time, until: this.time + 120 }); }
   dropPot(z, x, y, pot, n) { z.drops.push({ id: this.uid(), x, y, pot, n, at: this.time, until: this.time + 120 }); }
@@ -1537,7 +1607,7 @@ class World {
       const aggro = m.boss ? z.map.arena.r : hurt ? 14 : (M.passive && !m.elite) ? 0 : 6.5;
       const cx = m.boss ? z.map.arena.x : m.x, cy = m.boss ? z.map.arena.y : m.y;
       t = aggro ? this.nearestFoe(z, 'mob', cx, cy, aggro, !m.boss && !hurt) : null;
-      if (t && m.boss && !m.engaged) { m.engaged = true; m.engagedAt = this.time; this.msgs.push({ text: `⚠ ${M.name}이(가) 깨어났어요!`, kind: 'bad' }); if (M.tip) this.msgs.push({ text: `💡 공략: ${M.tip}`, kind: 'info' }); }
+      if (t && m.boss && !m.engaged) { m.engaged = true; m.engagedAt = this.time; this.msgs.push({ text: `⚠ ${M.name}이(가) 깨어났어요!`, kind: 'bad' }); if (M.tip) this.msgs.push({ text: `💡 공략: ${M.tip}`, kind: 'info' }); if (M.traits) this.msgs.push({ text: `⚠ 특성: ${M.traits.map((k) => D.BOSS_TRAITS[k].icon + ' ' + D.BOSS_TRAITS[k].name).join(' · ')}`, kind: 'bad' }); }
     }
     m.target = t ? t.id : null;
     if (!t) {
@@ -1550,6 +1620,7 @@ class World {
     }
     const d = dist(m, t);
     m.f = Math.atan2(t.y - m.y, t.x - m.x);
+    if (m.boss) this.bossTraits(z, m);
     // 보스 패턴
     if (m.boss && this.time >= m.nextPat && d < 18) { this.bossPattern(z, m, t); return; }
     const range = this.mobRange(m);
@@ -1972,8 +2043,33 @@ class World {
     }
   }
   /** 보스가 싸움을 놓치면 공략 장치 정리 */
+  /** 보스 특성이 있나 */
+  hasTrait(m, k) { return !!(m && m.boss && D.MOBS[m.k].traits && D.MOBS[m.k].traits.includes(k)); }
+  /** 보스 특성: 매 틱 (싸우는 중일 때만) */
+  bossTraits(z, m) {
+    const T = D.MOBS[m.k].traits; if (!T || !m.engaged) return;
+    const t = this.time, foes = this.players.filter((p) => p.zone === z.id && !p.dead);
+    const near = (r) => foes.filter((p) => Math.hypot(p.x - m.x, p.y - m.y) < r);
+    for (const k of T) {
+      if (k === 'regen' && m.hurtAt < t - 3) m.hp = Math.min(m.mhp, m.hp + m.mhp * 0.012 * DT);
+      else if (k === 'frenzy') m.frenzy = Math.min(6, Math.floor((t - (m.engagedAt || t)) / 20));
+      else if (k === 'burn' && (m.burnAt || 0) <= t) { m.burnAt = t + 1; for (const p of near(5)) this.damage(z, p, { flat: Math.max(1, Math.round(p.S.mhp * 0.015)), src: m.id, team: 'mob' }); }
+      else if (k === 'chill') for (const p of near(6)) { const s = p.status || (p.status = {}); if (!(s.slowUntil > t + 0.3) || s.slowK <= 0.3) { s.slowUntil = t + 0.5; s.slowK = Math.max(s.slowUntil > t && s.slowK || 0, 0.3); } }
+      else if (k === 'blink' && (m.blinkAt || (m.blinkAt = t + 12)) <= t) {
+        m.blinkAt = t + 12;
+        const far = foes.filter((p) => Math.hypot(p.x - z.map.arena.x, p.y - z.map.arena.y) < z.map.arena.r + 4).sort((a, b) => dist(b, m) - dist(a, m))[0];
+        if (far) { this.fx(z, { k: 'bblink', x: r1(m.x), y: r1(m.y) }); const a = Math.random() * 6.28; const nx = far.x + Math.cos(a) * 2, ny = far.y + Math.sin(a) * 2; if (!this.blockedAt(z, nx, ny, 0.5)) { m.x = nx; m.y = ny; } this.fx(z, { k: 'bblink', x: r1(m.x), y: r1(m.y) }); }
+      } else if (k === 'ward') m.ward = Math.floor((t - (m.engagedAt || t)) / 15) % 2 ? 'm' : 'p';
+      else if (k === 'shieldcycle' && (m.shAt || (m.shAt = t + 8)) <= t) { m.shAt = t + 22; m.shield = Math.round(m.mhp * 0.08); this.msgs.push({ text: `🔮 ${D.MOBS[m.k].name}이(가) 마력 보호막을 둘렀어요! (마법 피해 두 배)`, kind: 'bad' }); }
+      else if (k === 'pull' && (m.pullAt || (m.pullAt = t + 10)) <= t) {
+        m.pullAt = t + 10;
+        this.fx(z, { k: 'bpull', x: r1(m.x), y: r1(m.y), r: 14 });
+        for (const p of near(14)) { const a = Math.atan2(m.y - p.y, m.x - p.x), d = Math.min(3.5, dist(p, m) - 1.5); if (d > 0) this.moveBy(z, p, Math.cos(a) * d, Math.sin(a) * d); p.dirty = true; }
+      }
+    }
+  }
   bossReset(z, m) {
-    m.guard = null; z.mech = null;
+    m.guard = null; z.mech = null; m.shield = 0; m.frenzy = 0; m.ward = null; m.blinkAt = m.pullAt = m.shAt = 0;
     for (const x of z.mobs.filter((q) => q.minionOf === m.id && (q.drumOf || q.prisonOf))) this.releaseProp(z, x);
     z.mobs = z.mobs.filter((q) => !(q.minionOf === m.id && (q.drumOf || q.prisonOf || q.pillarOf || q.orbOf)));
   }
@@ -2194,7 +2290,7 @@ class World {
     if (z.gat) { const pre = p.id + ':'; v.gc = Object.keys(z.gat).filter((k) => k.startsWith(pre) && z.gat[k] > t).map((k) => k.slice(pre.length)); }
     if (p.gather) v.me.ga = { k: p.gather.k, f: Math.round(((t - p.gather.start) / p.gather.dur) * 100) / 100 };
     if (z.ev) { const E = D.EVENTS[z.ev.k]; v.ev = { n: E.name, d: E.desc, l: Math.ceil(z.ev.until - t), p: z.ev.prog, need: z.ev.need }; }
-    if (boss) v.boss = { n: D.MOBS[boss.k].name, hp: Math.round(boss.hp), mhp: boss.mhp, lv: boss.lv, g: boss.guard === 'drums' ? 'd' : boss.guard === 'front' && boss.guardUntil > t ? 'f' : 0 };
+    if (boss) v.boss = { n: D.MOBS[boss.k].name, k: boss.k, hp: Math.round(boss.hp), mhp: boss.mhp, lv: boss.lv, g: boss.guard === 'drums' ? 'd' : boss.guard === 'front' && boss.guardUntil > t ? 'f' : 0, sh: boss.shield ? Math.round(boss.shield) : 0, fr: boss.frenzy || 0, wd: boss.ward || 0 };
     else if (z.boss === null && z.bossAt > t && !z.map.town) v.bossIn = Math.ceil(z.bossAt - t);
     // 필드 보스: 살아 있으면 위치, 아니면 다시 나오기까지 남은 시간
     if (!z.map.town) { if (z.fb) v.fb = { n: '거대한 ' + D.MOBS[z.fb.k].name, x: r1(z.fb.x), y: r1(z.fb.y), hp: Math.round(z.fb.hp), mhp: z.fb.mhp }; else if (z.fbAt > t) v.fbIn = Math.ceil(z.fbAt - t); }

@@ -758,3 +758,52 @@ test('각성 연속기: 전직하면 이전 랭크 스킬에 연속 단계가 �
   assert.ok(/각성/.test(cb[0].name));
   for (const line of Object.values(D.LINES)) for (let i = 1; i < line.length; i++) assert.ok(D.rankPower(line[i]) >= D.rankPower(line[i - 1]) * 1.25, `${line[i]} 가 더 셈`);
 });
+
+test('장비 부위 일곱 칸 · 보스 세트 장비 (전설 다음 등급) · 세트 효과', () => {
+  const { w, p } = setup('sw');
+  const c = p.char;
+  assert.deepStrictEqual(Object.keys(c.equip).sort(), Object.keys(D.SLOTS).sort());
+  for (const b of ['helm', 'gloves', 'boots']) { const it = makeItem(3, 2, b); assert.ok(Object.keys(it.s).length >= 3, b); assert.ok(D.SLOTS[it.slot]); }
+  assert.strictEqual(makeItem(3, 1, 'amulet').slot, 'neck');
+  // 세트: 보스마다 정해진 부위, 8번째에는 반드시
+  c.lv = 60; c.inv = [];
+  for (let i = 0; i < 8; i++) w.setDrop(p, 3);
+  const piece = c.inv.find((x) => x.set === 'pilgrim');
+  assert.ok(piece && piece.slot === 'feet' && piece.rarity === 5);
+  // 다섯 부위 다 입으면 세트 효과
+  const spd0 = w.moveSpeed(p), atk0 = w.stat(p, 'patk');
+  for (const zid of [3, 4, 5, 6, 7]) for (let i = 0; i < 8; i++) w.setDrop(p, zid);
+  for (const it of c.inv.filter((x) => x.set === 'pilgrim')) { it.lv = 1; w.command('a', { t: 'equip', uid: it.uid }); }
+  assert.strictEqual(p.S.sets.pilgrim, 5);
+  assert.ok(w.moveSpeed(p) > spd0 * 1.07, '2세트: 이동 속도');
+  assert.ok(w.stat(p, 'patk') > atk0, '3세트: 공격력');
+  assert.ok(w.buffSum(p, 'cdr') >= 0.08, '5세트: 재사용 대기 감소');
+  // 옛 저장: 장신구 칸의 목걸이 → 목걸이 칸
+  const old = newChar('old', 'mg'); delete old.equip.neck; delete old.equip.head; old.equip.acc = makeItem(2, 1, 'amulet'); old.equip.acc.slot = 'acc';
+  w.addPlayer('o', old);
+  assert.ok(old.equip.neck && old.equip.neck.base === 'amulet' && !old.equip.acc && 'head' in old.equip);
+});
+
+test('보스 특성: 보스마다 다른 성질 (재생 · 껍질 · 보호막 · 원소 순환 · 치유 저주 · 중력)', () => {
+  for (const k of Object.keys(D.MOBS).filter((x) => D.MOBS[x].boss)) assert.ok(D.MOBS[k].traits && D.MOBS[k].traits.every((t) => D.BOSS_TRAITS[t]), k);
+  const sig = new Set(Object.values(D.MOBS).filter((m) => m.boss).map((m) => m.traits.join('+')));
+  assert.ok(sig.size >= 15, '조합이 다양함');
+  // 재생: 안 맞으면 체력이 참
+  { const { w, z, boss } = bossRoom(1); boss.hp = boss.mhp * 0.5; boss.hurtAt = -10; for (let i = 0; i < 40; i++) w.bossTraits(z, boss); assert.ok(boss.hp > boss.mhp * 0.5); }
+  // 껍질: 등 뒤가 훨씬 아픔
+  { const { w, z, a, boss } = bossRoom(4); boss.f = 0; const hit = () => { const h0 = boss.hp; w.damage(z, boss, { atk: 1000, mult: 1, type: 'p', src: 'a', team: 'ally', critBonus: -999 }); return h0 - boss.hp; };
+    a.x = boss.x + 2; a.y = boss.y; const front = hit(); a.x = boss.x - 2; const back = hit(); assert.ok(back > front * 2, `등 ${back} 앞 ${front}`); }
+  // 마력 보호막: 마법이 두 배로 깎음
+  { const { w, z, boss } = bossRoom(6); boss.engagedAt = w.time; boss.shAt = w.time - 1; w.bossTraits(z, boss); const sh = boss.shield; assert.ok(sh > 0); const h0 = boss.hp;
+    w.damage(z, boss, { flat: 100, src: 'a', team: 'ally', type: 'm' }); assert.strictEqual(boss.hp, h0, '보호막이 막음'); assert.strictEqual(boss.shield, sh - 200); }
+  // 원소 순환: 보호 중인 쪽은 덜 아픔
+  { const { w, z, a, boss } = bossRoom(10); boss.engagedAt = w.time; w.bossTraits(z, boss); assert.strictEqual(boss.ward, 'p'); a.x = boss.x + 2; a.y = boss.y;
+    const h0 = boss.hp; w.damage(z, boss, { atk: 1000, mult: 1, type: 'p', src: 'a', team: 'ally', critBonus: -999 }); const p1 = h0 - boss.hp;
+    const h1 = boss.hp; w.damage(z, boss, { atk: 1000, mult: 1, type: 'm', src: 'a', team: 'ally', critBonus: -999 }); const m1 = h1 - boss.hp; assert.ok(m1 > p1 * 2, `마법 ${m1} 물리 ${p1}`); }
+  // 치유 저주: 가까이서는 절반만 회복
+  { const { w, z, a, boss } = bossRoom(3); a.hp = 1000; a.S.mhp = 1e6; a.x = boss.x + 2; a.y = boss.y; w.healP(a, 1000, z); assert.strictEqual(a.hp, 1500); }
+  // 중력: 끌어당김
+  { const { w, z, a, boss } = bossRoom(13); a.x = boss.x + 8; a.y = boss.y; boss.pullAt = w.time - 1; const d0 = Math.hypot(a.x - boss.x, a.y - boss.y); w.bossTraits(z, boss); assert.ok(Math.hypot(a.x - boss.x, a.y - boss.y) < d0 - 2); }
+  // 보스 바에 특성이 보임
+  { const { w } = bossRoom(10); assert.ok(w.view('a').boss.k === 'b_pharaoh'); }
+});

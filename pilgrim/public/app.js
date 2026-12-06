@@ -509,7 +509,7 @@ function renderHud() {
   $('#buffs').innerHTML = me.buffs.map((b) => `<div class="buff" title="${esc(b.n)}${b.sh ? ` (보호막 ${b.sh})` : ''}">${b.i}<small>${b.l}</small></div>`).join('');
   // 보스
   const bb = $('#bossbar');
-  if (v.boss) { bb.classList.remove('hidden'); bb.innerHTML = `<div class="bn">👑 Lv.${v.boss.lv} ${esc(v.boss.n)}${v.boss.g === 'd' ? ' <span class="bguard">🥁 북이 지켜 주는 중 · 북을 부수세요!</span>' : v.boss.g === 'f' ? ' <span class="bguard">💎 수정 갑옷 · 등 뒤를 노리세요!</span>' : ''}</div>${gbar('', v.boss.hp, v.boss.mhp)}`; }
+  if (v.boss) { bb.classList.remove('hidden'); bb.innerHTML = `<div class="bn">👑 Lv.${v.boss.lv} ${esc(v.boss.n)}${v.boss.g === 'd' ? ' <span class="bguard">🥁 북이 지켜 주는 중 · 북을 부수세요!</span>' : v.boss.g === 'f' ? ' <span class="bguard">💎 수정 갑옷 · 등 뒤를 노리세요!</span>' : ''}</div>${gbar('', v.boss.hp, v.boss.mhp)}${v.boss.sh ? `<div class="bshield">🔮 보호막 ${v.boss.sh.toLocaleString()} (마법 ×2)</div>` : ''}<div class="btraits">${(app.cat.mobs[v.boss.k]?.traits || []).map((k) => { const T = app.cat.bossTraits[k]; const st = k === 'frenzy' && v.boss.fr ? ` +${v.boss.fr * 10}%` : k === 'ward' && v.boss.wd ? (v.boss.wd === 'p' ? ' · 지금 물리 보호' : ' · 지금 마법 보호') : ''; return `<span class="btrait ${(k === 'frenzy' && v.boss.fr) || (k === 'ward' && v.boss.wd) || (k === 'shieldcycle' && v.boss.sh) ? 'on' : ''}" title="${esc(T.desc)}">${T.icon} ${T.name}${st}</span>`; }).join('')}</div>`; }
   else bb.classList.add('hidden');
   // 핫바 쿨타임
   const slots = document.querySelectorAll('#hotbar .slot');
@@ -695,8 +695,14 @@ function itemTip(it, compare = true) {
     return `<div>${statLabel(k)} +${v}${diff}</div>`;
   }).join('');
   if (cur && cur.uid !== it.uid) for (const [k, v] of Object.entries(cur.s)) if (!(k in it.s)) lines += `<div class="worse">${statLabel(k)} -${v}</div>`;
-  const slot = { weapon: '무기', armor: '갑옷', acc: '장신구' }[it.slot];
-  return `<div class="tn" style="color:${R.color}">${it.icon} ${esc(it.name)}</div><div class="ts">${R.name} ${slot} · 착용 레벨 ${it.lv}</div>${lines}<div class="ts">판매 가격 🪙${it.price}</div>`;
+  const slot = app.cat.slots[it.slot] || '장신구';
+  let set = '';
+  if (it.set) {
+    const S = app.cat.sets[it.set], have = app.sheet.S.sets?.[it.set] || 0;
+    const where = Object.entries(S.bosses).map(([zid, sl]) => `${app.cat.slots[sl]}: ${app.cat.mobs[app.cat.zones[zid]?.boss]?.name || zid}`).join(' · ');
+    set = `<div class="setbox"><b style="color:${S.color}">🌟 ${esc(S.name)} 세트 (${have}/5)</b>${Object.entries(S.desc).map(([n, d]) => `<div class="${have >= +n ? 'on' : 'off'}">${n}세트: ${esc(d)}</div>`).join('')}<div class="hint">${esc(where)}</div></div>`;
+  }
+  return `<div class="tn" style="color:${R.color}">${it.icon} ${esc(it.name)}</div><div class="ts">${R.name} ${slot} · 착용 레벨 ${it.lv}</div>${lines}${set}<div class="ts">판매 가격 🪙${it.price}</div>`;
 }
 function skillTip(id) {
   const sk = app.cat.skills[id];
@@ -728,9 +734,10 @@ new MutationObserver(() => bindTips($('#hotbar'))).observe($('#hotbar'), { child
 function winChar() {
   const s = app.sheet, S = s.S;
   const stats = ['str', 'con', 'int', 'spr', 'dex'].map((k) => `<div class="sn" data-tip="stat:${k}">${app.cat.statNames[k]}</div><div class="hint">${s.alloc[k] ? `(+${s.alloc[k]})` : ''}</div><div class="sv">${S[k]}</div><div>${s.statPts > 0 ? `<button class="small" data-st="${k}">＋</button>` : ''}</div>`).join('');
-  const eq = ['weapon', 'armor', 'acc'].map((sl) => { const it = s.equip[sl]; return `<div class="eqs ${it ? 'r' + it.rarity : ''}" data-uneq="${sl}" ${it ? `data-tip="item:${it.uid}"` : ''}><div class="ic">${it ? it.icon : '　'}</div>${it ? `<span class="tc${it.rarity}">${esc(it.name)}</span>` : `<span class="hint">${{ weapon: '무기', armor: '갑옷', acc: '장신구' }[sl]} 없음</span>`}</div>`; }).join('');
+  const eq = Object.keys(app.cat.slots).map((sl) => { const it = s.equip[sl]; return `<div class="eqs ${it ? 'r' + it.rarity : ''}" data-uneq="${sl}" ${it ? `data-tip="item:${it.uid}"` : ''}><div class="ic">${it ? it.icon : '　'}</div>${it ? `<span class="tc${it.rarity}">${esc(it.name)}</span>` : `<span class="hint">${app.cat.slots[sl]} 없음</span>`}</div>`; }).join('');
+  const setLine = Object.entries(S.sets || {}).map(([id, n]) => { const St = app.cat.sets[id]; return `<div class="setbox"><b style="color:${St.color}">🌟 ${esc(St.name)} ${n}/5</b> ${Object.entries(St.desc).map(([k, d]) => `<span class="${n >= +k ? 'on' : 'off'}">· ${k}세트: ${esc(d)}</span>`).join(' ')}</div>`; }).join('');
   return `<div class="classrow">${s.classes.map((c, i) => `<span class="clsbadge" style="border-color:${clsOf(c.id).color};color:${clsOf(c.id).color}">${i + 1}랭크 ${clsOf(c.id).icon} ${clsOf(c.id).name} Lv.${c.lv}</span>`).join('')}</div>
-    <div class="equip">${eq}</div>
+    <div class="equip">${eq}</div>${setLine}
     <h3>능력치 ${s.statPts > 0 ? `<span style="color:#ffe080;font-size:.8em">— 남은 포인트 ${s.statPts}</span>` : ''}</h3>
     <div class="stats">${stats}</div>
     <div class="derived">
@@ -911,8 +918,8 @@ function winCraft() {
     const pr = s.profs[tab];
     const list = Object.values(C.recipes).filter((r) => r.prof === tab);
     body = `<p class="hint">${C.profs[tab].icon} ${C.profs[tab].name} Lv.${pr.lv} — ${town ? '마을 작업대에서 만들 수 있어요.' : '<b>마을에서만 만들 수 있어요.</b>'}</p>` + list.map((r) => {
-      const o = r.out, nm = o.cons ? C.cons[o.cons].name : o.pot ? C.potions[o.pot].name : o.mat ? C.mats[o.mat].name : `✦ ${r.g}장 ${{ weapon: '무기', armor: '갑옷', ring: '반지', amulet: '목걸이' }[o.gear]} (희귀~영웅)`;
-      const ic = o.cons ? C.cons[o.cons].icon : o.pot ? C.potions[o.pot].icon : o.mat ? C.mats[o.mat].icon : { weapon: '🗡', armor: '🥋', ring: '💍', amulet: '📿' }[o.gear];
+      const o = r.out, nm = o.cons ? C.cons[o.cons].name : o.pot ? C.potions[o.pot].name : o.mat ? C.mats[o.mat].name : `✦ ${r.g}장 ${{ weapon: '무기', armor: '갑옷', ring: '반지', amulet: '목걸이', helm: '투구', gloves: '장갑', boots: '신발' }[o.gear]} (희귀~영웅)`;
+      const ic = o.cons ? C.cons[o.cons].icon : o.pot ? C.potions[o.pot].icon : o.mat ? C.mats[o.mat].icon : { weapon: '🗡', armor: '🥋', ring: '💍', amulet: '📿', helm: '⛑️', gloves: '🧤', boots: '👢' }[o.gear];
       const desc = o.cons ? C.cons[o.cons].desc : o.pot ? C.potions[o.pot].desc : '';
       const ok = pr.lv >= r.lv && Object.entries(r.mats).every(([k, v]) => (s.pools?.[k] ?? mats[k] ?? 0) >= v) && s.silver >= (r.silver || 0);
       return `<div class="shop-item recipe ${pr.lv < r.lv ? 'locked' : ''}"><span class="ic">${ic}</span><span class="nm">${esc(nm)}${o.n > 1 ? ` ×${o.n}` : ''} <span class="hint">${r.g}장 · 필요 Lv.${r.lv}${desc ? ' · ' + esc(desc) : ''}</span><br>${Object.entries(r.mats).map(([k, v]) => matCell(k, v)).join('')}${r.silver ? ` <span class="mat">🪙${r.silver.toLocaleString()}</span>` : ''}</span>
