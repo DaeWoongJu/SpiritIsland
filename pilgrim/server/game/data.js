@@ -319,11 +319,58 @@ const NPCS = [
 
 // ───────────── 꾸미기 (의상실) ─────────────
 // 겉모습(face)은 클래스별 몸 5가지, 모자·망토는 모든 몸에 씌울 수 있어요. auto = 그 몸의 원래 것
+// 꾸미기: 칸마다 물건 { n: 이름, p: 값 (0 = 공짜), r: 1 = 보스·필드 보스에게서만, how: 칭호 얻는 법 }
+const it = (n, p, extra) => ({ n, p, ...extra });
 const STYLE = {
   faces: 5,
-  hats: { auto: '기본', none: '없음', knight: '기사 투구', barb: '털모자', mage: '마법사 모자', skel: '해골 투구', hood: '어둠 두건', witch: '뾰족 모자' },
-  capes: { auto: '기본', none: '없음', knight: '기사 망토', barb: '털 망토', mage: '마법사 망토', rogue: '여행자 망토', dark: '해진 망토' },
-  price: { face: 300, cloth: 150, hat: 200, cape: 200 },
+  price: { face: 300, cloth: 150, acc: 100 },
+  slots: ['hat', 'head', 'facc', 'back', 'tail', 'cape', 'aura', 'pet', 'title'],
+  names: { hat: '모자', head: '머리 장식', facc: '얼굴 장식', back: '등 장식', tail: '꼬리', cape: '망토', aura: '오라', pet: '펫', title: '칭호' },
+  icons: { hat: '🎩', head: '🎀', facc: '👓', back: '🪽', tail: '🦊', cape: '🧣', aura: '✨', pet: '🐾', title: '🏷' },
+  items: {
+    hat: {
+      auto: it('기본', 0), none: it('없음', 0),
+      knight: it('기사 투구', 200), barb: it('털모자', 200), mage: it('마법사 모자', 200), skel: it('해골 투구', 250), hood: it('어둠 두건', 250), witch: it('뾰족 모자', 250),
+      straw: it('밀짚모자', 300), beret: it('베레모', 300), party: it('고깔모자', 250), santa: it('겨울 방울모자', 400), pirate: it('선장 모자', 500),
+      frog: it('개구리 모자', 600), shroom: it('버섯 모자', 600), chef: it('요리사 모자', 400), tophat: it('신사 모자', 700), bunnyhood: it('토끼 후드', 800),
+      catcap: it('고양이 모자', 800), cloud: it('구름 모자', 1200, { r: 1 }), starhat: it('별빛 마법모', 1500, { r: 1 }),
+    },
+    head: {
+      none: it('없음', 0), cat: it('고양이 귀', 400), bunny: it('토끼 귀', 400), fox: it('여우 귀', 450), bear: it('곰 귀', 400), ribbon: it('큰 리본', 350),
+      flower: it('꽃 화관', 500), sprout: it('새싹', 250), antenna: it('더듬이', 300), horns: it('꼬마 뿔', 500), headphone: it('헤드폰', 600), pin: it('별 머리핀', 300),
+      halo: it('천사 고리', 2000, { r: 1 }), crown: it('작은 왕관', 2500, { r: 1 }), flamecrown: it('불꽃 왕관', 3000, { r: 1 }),
+    },
+    facc: {
+      none: it('없음', 0), glasses: it('동그란 안경', 250), shades: it('선글라스', 400), blush: it('발그레 볼', 150), patch: it('안대', 300), mustache: it('콧수염', 200),
+      heart: it('하트 안경', 500), star: it('별 스티커', 200), mask: it('여우 가면', 700), mono: it('외알 안경', 600, { r: 1 }),
+    },
+    back: {
+      none: it('없음', 0), bag: it('모험 가방', 300), angel: it('천사 날개', 1500), bat: it('박쥐 날개', 1200), fairy: it('요정 날개', 1200), butterfly: it('나비 날개', 1000),
+      balloon: it('하트 풍선', 600), shell: it('거북 등껍질', 500), dragon: it('용의 날개', 3000, { r: 1 }), starwing: it('별빛 날개', 4000, { r: 1 }), crystal: it('수정 날개', 3500, { r: 1 }),
+    },
+    tail: {
+      none: it('없음', 0), cat: it('고양이 꼬리', 350), fox: it('여우 꼬리', 500), bunny: it('토끼 꼬리', 250), devil: it('악마 꼬리', 600), dragon: it('용 꼬리', 1800, { r: 1 }), nine: it('구미호 꼬리', 4000, { r: 1 }),
+    },
+    cape: { auto: it('기본', 0), none: it('없음', 0), knight: it('기사 망토', 200), barb: it('털 망토', 200), mage: it('마법사 망토', 200), rogue: it('여행자 망토', 200), dark: it('해진 망토', 300) },
+    aura: {
+      none: it('없음', 0), sparkle: it('반짝이', 800), heart: it('하트', 1000), petal: it('꽃잎', 1000), snow: it('눈송이', 1000), leaf: it('나뭇잎', 800), note: it('음표', 1000),
+      bubble: it('비눗방울', 900), flame: it('불꽃', 2500, { r: 1 }), star: it('별가루', 3000, { r: 1 }), void: it('어둠 소용돌이', 3500, { r: 1 }),
+    },
+    pet: {
+      none: it('없음', 0), shroom: it('버섯이', 800), bunny: it('판다', 1000), sprout: it('선인장', 800), wolf: it('아기 사슴', 1000), turtle: it('나무 정령', 900), hawk: it('짹짹이', 900),
+      bat: it('꼬마 박쥐', 1000), crab: it('꽃게', 900), goblin: it('꼬마 도깨비', 1200), wraith: it('꼬마 유령', 1500), lizard: it('아기 용', 4000, { r: 1 }), yeti: it('아기 설인', 3000, { r: 1 }),
+      starsp: it('별 해골', 3500, { r: 1 }), voidb: it('꼬마 문어', 3500, { r: 1 }), imp: it('꼬마 악마', 3000, { r: 1 }),
+    },
+    title: {
+      none: it('없음', 0), pilgrim: it('새내기 순례자', 0), b_shroom: it('버섯 사냥꾼', -1, { how: '거대 버섯왕 처치' }), b_goblin: it('족장의 천적', -1, { how: '고블린 족장 처치' }),
+      b_abbot: it('수도원 정화자', -1, { how: '타락한 수도원장 처치' }), b_crystal: it('수정 부수는 자', -1, { how: '수정 거인 처치' }), b_wyvern: it('하늘을 꺾은 자', -1, { how: '잿불 와이번 처치' }),
+      b_queen: it('서리를 녹인 자', -1, { how: '서리 여왕 처치' }), b_lord: it('별을 되찾은 영웅', -1, { how: '그림자 군주 처치' }), hunter: it('필드 보스 사냥꾼', -1, { how: '필드 보스 3마리 처치' }),
+      duo: it('환상의 짝꿍', -1, { how: '친구와 함께 보스 5번 처치' }), lv30: it('숙련된 모험가', -1, { how: '레벨 30 달성' }), lv60: it('전설의 순례자', -1, { how: '레벨 60 달성' }),
+      rich: it('반짝이는 부자', -1, { how: '실버 50,000 모으기' }), fashion: it('패션 리더', -1, { how: '꾸미기 25개 모으기' }), slayer: it('천 마리 사냥꾼', -1, { how: '몬스터 1,000마리 처치' }),
+    },
+  },
+  accColors: ['#ffffff', '#ffd0e0', '#ff7aa8', '#e84848', '#ffa040', '#ffe060', '#90e070', '#40c0a0', '#60b8ff', '#5870e8', '#a070f0', '#5a4038', '#303040'],
+  emotes: ['👋', '😊', '😂', '😍', '😢', '😮', '😡', '👍', '🎉', '💤', '❓', '❗', '💖', '🙏'],
 };
 
 // ───────────── 퀘스트 ─────────────

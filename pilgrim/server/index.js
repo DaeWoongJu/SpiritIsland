@@ -371,6 +371,7 @@ wss.on('connection', (ws) => {
         if (msg.give) { const it = makeItem(msg.give[0], msg.give[1], msg.give[2]); it.lv = 1; wp.char.inv.push(it); room.world.command(player.id, { t: 'equip', uid: it.uid }); }
         if (msg.fb) room.world.zone(wp.zone).fbAt = 0;
         if (msg.sig) { const z = room.world.zone(wp.zone); if (z.boss) { z.boss.engaged = true; room.world.bossSig(z, z.boss, wp, msg.sig); } }
+        if (msg.ownAll) { for (const [slot, items] of Object.entries(D.STYLE.items)) for (const k of Object.keys(items)) wp.char.owned = [...new Set([...(wp.char.owned || []), slot + ':' + k])]; }
         if (msg.bossz) { const z = room.world.zone(wp.zone); z.bossAt = room.world.time; }
         wp.dirty = true;
         break;

@@ -14,6 +14,13 @@ const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= Math.PI * 2;
 const r1 = (v) => Math.round(v * 10) / 10;
 
 // ───────────── 캐릭터 (저장되는 부분) ─────────────
+/** 클래스를 얻으면 그 클래스 스킬 3개를 모두 1레벨로 배우고 단축키 빈칸에 넣음 */
+function learnClass(c, cls) {
+  for (const sk of D.CLASSES[cls].skills) {
+    if (!c.skills[sk.id]) c.skills[sk.id] = 1;
+    if (!c.hotbar.includes(sk.id)) { const i = c.hotbar.indexOf(null); if (i >= 0) c.hotbar[i] = sk.id; }
+  }
+}
 function newChar({ id, name, base, look }) {
   const b = D.BASE[base] ? base : 'sw';
   const c = {
@@ -24,8 +31,7 @@ function newChar({ id, name, base, look }) {
     quest: 0, qprog: 0, maxZone: 1, zone: 0, hotbar: Array(8).fill(null), created: Date.now(), playTime: 0, kills: 0,
   };
   // 첫 스킬은 처음부터 배운 채로 시작
-  const first = D.CLASSES[b].skills[0].id;
-  c.skills[first] = 1; c.hotbar[0] = first;
+  learnClass(c, b);
   c.equip.weapon = makeItem(1, 0, D.BASE[b].weapon, 0.6);
   c.equip.armor = makeItem(1, 0, b === 'mg' || b === 'cl' ? 'robe' : 'armor', 0.6);
   return c;
@@ -219,6 +225,7 @@ class World {
     const p = { id, name: char.name, bot: !!opts.bot, leader: opts.leader || null, char, zone: 0, x: 0, y: 0, f: Math.PI / 2,
       hp: 1, sp: 1, dead: false, deadAt: 0, cds: {}, buffs: [], st: {}, atkCd: 0, lock: 0, slowMove: 0, potCd: 0,
       inp: { mx: 0, my: 0, ax: 0, ay: 0, atk: false }, an: 0, ak: '', lastHurt: -99, reviving: null, dirty: true, notes: [], combatUntil: 0 };
+    for (const cl of char.classes) if (D.CLASSES[cl.id]) learnClass(char, cl.id); // 예전 캐릭터도 클래스 스킬을 모두 배운 상태로
     p.S = calcStats(char);
     p.hp = p.S.mhp; p.sp = p.S.msp;
     this.players.push(p);
@@ -410,21 +417,41 @@ class World {
         return null;
       }
       case 'restyle': {
-        // 의상실: 바뀐 것마다 값을 받음
-        if (!this.nearNpc(p, 'style')) return '의상실 루루 곁에서만 꾸밀 수 있어요.';
-        const want = c.look || {}, look = ch.look, P = D.STYLE.price;
+        // 의상실 / 옷장: 가진 꾸미기는 어디서나 공짜로 바꿔 입고, 새로 사는 건 의상실 루루 곁에서만
+        const want = c.look || {}, look = ch.look, ST = D.STYLE, P = ST.price;
+        const owned = this.owned(ch);
         const next = { ...look };
-        let cost = 0;
-        if (want.face !== undefined) { const f = Math.abs(Number(want.face) | 0) % D.STYLE.faces; if (f !== (look.face | 0)) { next.face = f; cost += P.face; } }
-        if (typeof want.cloth === 'string' && /^#[0-9a-fA-F]{6}$/.test(want.cloth) && want.cloth !== look.cloth) { next.cloth = want.cloth; cost += P.cloth; }
-        if (want.hat !== undefined && D.STYLE.hats[want.hat] && want.hat !== (look.hat || 'auto')) { next.hat = want.hat; cost += P.hat; }
-        if (want.cape !== undefined && D.STYLE.capes[want.cape] && want.cape !== (look.cape || 'auto')) { next.cape = want.cape; cost += P.cape; }
-        if (!cost) return '바뀐 곳이 없어요.';
-        if (ch.silver < cost) return `실버가 부족해요. (${cost} 필요)`;
+        let cost = 0; const buy = [];
+        if (want.face !== undefined) { const f = Math.abs(Number(want.face) | 0) % ST.faces; if (f !== (look.face | 0)) { next.face = f; cost += P.face; } }
+        for (const k of ['cloth', 'acc']) if (typeof want[k] === 'string' && /^#[0-9a-fA-F]{6}$/.test(want[k]) && want[k] !== look[k]) { next[k] = want[k]; cost += P[k === 'cloth' ? 'cloth' : 'acc']; }
+        for (const slot of ST.slots) {
+          const v = want[slot];
+          if (v === undefined || v === (look[slot] || this.defSlot(slot))) continue;
+          const item = ST.items[slot][v];
+          if (!item) return '없는 꾸미기예요.';
+          if (!owned.has(`${slot}:${v}`) && item.p !== 0) {
+            if (slot === 'title') return `아직 얻지 못한 칭호예요. (${item.how})`;
+            if (item.r) return `「${item.n}」은(는) 보스나 필드 보스에게서만 얻을 수 있어요.`;
+            cost += item.p; buy.push(`${slot}:${v}`);
+          }
+          next[slot] = v;
+        }
+        if (JSON.stringify(next) === JSON.stringify(look)) return '바뀐 곳이 없어요.';
+        if (cost && !this.nearNpc(p, 'style')) return '새 꾸미기는 의상실 루루에게서 살 수 있어요. 가진 것만 바꿔 입을 수 있어요.';
+        if (ch.silver < cost) return `실버가 부족해요. (${cost.toLocaleString()} 필요)`;
         ch.silver -= cost;
+        ch.owned = [...new Set([...(ch.owned || []), ...buy])];
         ch.look = next;
+        this.checkTitles(p);
         this.fx(z, { k: 'buff', id: p.id, c: '#ffb0d8' });
         p.dirty = true;
+        return null;
+      }
+      case 'emote': {
+        const e = Number(c.e) | 0;
+        if (!(e >= 0 && e < D.STYLE.emotes.length) || p.emoteAt > this.time - 0.8) return null;
+        p.emoteAt = this.time;
+        this.fx(z, { k: 'emote', id: p.id, e: D.STYLE.emotes[e] });
         return null;
       }
       case 'buy': {
@@ -454,6 +481,8 @@ class World {
         if (!opts.includes(c.cls)) return null;
         ch.classes.push({ id: c.cls, lv: 1, exp: 0 });
         ch.skillPts[c.cls] = (ch.skillPts[c.cls] || 0) + 1;
+        learnClass(ch, c.cls);
+        this.note(p, `📘 ${D.CLASSES[c.cls].name} 스킬 3개를 모두 배웠어요! 단축키에 넣어 두었어요.`, 'good');
         this.fx(z, { k: 'lvup', id: p.id, c: D.CLASSES[c.cls].color });
         this.msgs.push({ text: `🎉 ${p.name}님이 ${rankOf(ch)}랭크 「${D.CLASSES[c.cls].name}」(으)로 전직했어요!`, kind: 'good' });
         p.dirty = true;
@@ -858,6 +887,7 @@ class World {
         if (p.char.qprog >= q.n) this.completeQuest(p, z);
       }
     }
+    if (m.boss || m.elite || Math.random() < 0.05) for (const p of here) this.checkTitles(p);
     this.fx(z, { k: 'silver', x: r1(m.x), y: r1(m.y), v: m.silver });
     // 떨어뜨리는 물건
     const tier = z.id;
@@ -865,10 +895,17 @@ class World {
       for (let i = 0; i < 2 + here.filter((p) => !p.bot).length; i++) this.dropItem(z, m.x + rnd(-2, 2), m.y + rnd(-2, 2), makeItem(tier, rollRarity(2)));
       this.dropPot(z, m.x, m.y, 'hp', 3); this.dropPot(z, m.x + 1, m.y, 'sp', 3);
       this.bossReset(z, m);
+      const humans = here.filter((p) => !p.bot);
+      for (const p of humans) {
+        const st = (p.char.stats = p.char.stats || {}); st.boss = st.boss || {}; st.boss[m.k] = (st.boss[m.k] || 0) + 1;
+        if (humans.length >= 2) st.duo = (st.duo || 0) + 1;
+        this.cosmeticDrop(p, 0.35); this.checkTitles(p);
+      }
       z.boss = null; z.bossAt = this.time + 90;
       this.msgs.push({ text: `🏆 ${D.MOBS[m.k].name}을(를) 쓰러뜨렸어요!`, kind: 'good' });
     } else if (m.elite) {
       const humans = here.filter((p) => !p.bot).length;
+      for (const p of here.filter((q) => !q.bot)) { const st = (p.char.stats = p.char.stats || {}); st.fb = (st.fb || 0) + 1; this.cosmeticDrop(p, 0.25); this.checkTitles(p); }
       for (let i = 0; i < 2 + humans; i++) this.dropItem(z, m.x + rnd(-2, 2), m.y + rnd(-2, 2), makeItem(Math.min(7, tier + (Math.random() < 0.3 ? 1 : 0)), rollRarity(2)));
       this.dropPot(z, m.x, m.y, 'hp', 2); this.dropPot(z, m.x + 1, m.y, 'sp', 2);
       this.msgs.push({ text: `🏆 필드 보스 「거대한 ${D.MOBS[m.k].name}」을(를) 쓰러뜨렸어요!`, kind: 'good' });
@@ -1523,6 +1560,37 @@ class World {
     return null;
   }
 
+  // ───────── 꾸미기 ─────────
+  defSlot(slot) { return slot === 'hat' || slot === 'cape' ? 'auto' : 'none'; }
+  owned(ch) { return new Set(ch.owned || []); }
+  /** 칭호 얻기: 조건을 채운 칭호를 옷장에 넣음 */
+  checkTitles(p) {
+    if (p.bot) return;
+    const ch = p.char, own = this.owned(ch), st = ch.stats || {};
+    const T = D.STYLE.items.title, got = [];
+    const ok = {
+      hunter: (st.fb || 0) >= 3, duo: (st.duo || 0) >= 5, lv30: ch.lv >= 30, lv60: ch.lv >= 60, rich: ch.silver >= 50000,
+      fashion: [...own].filter((x) => !x.startsWith('title:')).length >= 25, slayer: (ch.kills || 0) >= 1000,
+    };
+    for (const k of Object.keys(T)) if (T[k].p < 0 && !own.has(`title:${k}`) && (ok[k] || (st.boss && st.boss[k]))) got.push(k);
+    if (!got.length) return;
+    ch.owned = [...own, ...got.map((k) => `title:${k}`)];
+    for (const k of got) this.note(p, `🏷 칭호 「${T[k].n}」을(를) 얻었어요! 옷장(U)에서 달 수 있어요.`, 'good');
+    p.dirty = true;
+  }
+  /** 보스 보물: 보스·필드 보스에게서만 나오는 꾸미기 */
+  cosmeticDrop(p, chance) {
+    if (p.bot || Math.random() >= chance) return;
+    const own = this.owned(p.char), pool = [];
+    for (const [slot, items] of Object.entries(D.STYLE.items)) for (const [k, v] of Object.entries(items)) if (v.r && !own.has(`${slot}:${k}`)) pool.push([slot, k]);
+    if (!pool.length) return;
+    const [slot, k] = pool[Math.floor(Math.random() * pool.length)];
+    p.char.owned = [...own, `${slot}:${k}`];
+    this.note(p, `🎁 보물 꾸미기 「${D.STYLE.items[slot][k].n}」(${D.STYLE.names[slot]})을(를) 얻었어요! 옷장(U)에서 입어 보세요.`, 'good');
+    this.msgs.push({ text: `🎁 ${p.name}님이 보물 꾸미기 「${D.STYLE.items[slot][k].n}」을(를) 얻었어요!`, kind: 'good' });
+    p.dirty = true;
+  }
+
   // ───────── AI 동료 ─────────
   botThink(b) {
     const c = b.char;
@@ -1545,7 +1613,7 @@ class World {
       const pick = opts[Math.floor(Math.random() * opts.length)];
       if (pick) {
         c.classes.push({ id: pick, lv: 1, exp: 0 });
-        c.skillPts[pick] = 1;
+        c.skillPts[pick] = 1; learnClass(c, pick);
         this.msgs.push({ text: `🤖 ${b.name}이(가) 「${D.CLASSES[pick].name}」(으)로 전직했어요!`, kind: 'good' });
         b.dirty = true;
       }
@@ -1684,7 +1752,7 @@ class World {
     const c = p.char;
     const top = topClass(c);
     return {
-      id: c.id, name: c.name, base: c.base, look: c.look, lv: c.lv, exp: c.exp, need: D.expNeed(c.lv), statPts: c.statPts, alloc: c.alloc,
+      id: c.id, name: c.name, base: c.base, look: c.look, owned: c.owned || [], lv: c.lv, exp: c.exp, need: D.expNeed(c.lv), statPts: c.statPts, alloc: c.alloc,
       classes: c.classes.map((x) => ({ ...x, need: x.lv < D.CLASS_MAX ? D.classNeed(c.classes.indexOf(x) + 1, x.lv) : 0 })),
       skills: c.skills, skillPts: c.skillPts, inv: c.inv, equip: c.equip, silver: c.silver, pots: c.pots, quest: c.quest, qprog: c.qprog, maxZone: c.maxZone,
       trade: this.tradeView(p), hotbar: c.hotbar, S: p.S, canAdvance: top.lv >= D.CLASS_MAX && c.classes.length < D.MAX_RANK,

@@ -10,6 +10,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { A, loadAll, makeHero, heroSpec, makeMob, propModel, propPieces, toon, GRAD, RARITY_COLORS } from './assets.js';
+import { animCosmetics } from './cosmetics.js';
 
 const S = {
   cat: null, renderer: null, scene: null, camera: null, canvas: null, overlay: null, octx: null, dpr: 1,
@@ -766,9 +767,9 @@ function update(v, meId) {
   for (const p of v.ps) {
     seen.add(p.id);
     let e = S.players.get(p.id);
-    const key = [p.cls, p.look.hair, p.look.cloth, p.look.face, p.look.hat, p.look.cape, ...(p.eq || [])].join('|');
+    const key = [p.cls, JSON.stringify(p.look), ...(p.eq || [])].join('|');
     if (!e || e.key !== key) {
-      if (e) S.dyn.remove(e.root);
+      if (e) { S.dyn.remove(e.root); if (e.pet) S.dyn.remove(e.pet.root); }
       if (A.ready) {
         const H = makeHero(heroSpec(p.base, p.cls, p.look, p.eq));
         const root = new THREE.Group(), tilt = new THREE.Group();
@@ -777,8 +778,9 @@ function update(v, meId) {
         root.userData.ent = true;
         root.position.set(p.x, 0, p.y);
         S.dyn.add(root);
-        e = { ...H, root, tilt, shadowM, model: true, key, x: p.x, y: p.y, f: p.f, an: p.an, deadT: 0, hitT: 9 };
+        e = { ...H, root, tilt, shadowM, model: true, key, x: p.x, y: p.y, f: p.f, an: p.an, deadT: 0, hitT: 9, emote: e && e.emote };
         S.players.set(p.id, e);
+        e.pet = makePet(p.look.pet, p.x, p.y);
         // 상위 클래스는 발밑에 클래스 색 빛
         const C2 = cat.classes[p.cls];
         if (C2 && C2.rank >= 2) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: C2.color, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false })); sp.scale.set(1.6, 1.6, 1); sp.position.y = 0.15; root.add(sp); e.glow = sp; }
@@ -797,7 +799,7 @@ function update(v, meId) {
     e.tx = p.x; e.ty = p.y; e.tf = p.f;
     if (p.an !== e.an) { e.an = p.an; e.anim = p.ak; e.animT = 0; if (e.model) e.ctl.trigger(p.ak); }
   }
-  for (const [id, e] of S.players) if (!seen.has(id)) { S.dyn.remove(e.root); S.players.delete(id); }
+  for (const [id, e] of S.players) if (!seen.has(id)) { S.dyn.remove(e.root); if (e.pet) S.dyn.remove(e.pet.root); S.players.delete(id); }
   // 몬스터
   const seenM = new Set();
   for (const a of v.ms) {
@@ -994,6 +996,53 @@ const magicTex = canvasTex(256, 256, (g, w) => {
 const pillarTex = canvasTex(4, 128, (g, w, h) => { const lg = g.createLinearGradient(0, 0, 0, h); lg.addColorStop(0, 'rgba(255,255,255,0)'); lg.addColorStop(0.6, 'rgba(255,255,255,0.55)'); lg.addColorStop(1, 'rgba(255,255,255,1)'); g.fillStyle = lg; g.fillRect(0, 0, w, h); });
 const addMat = (color, map, opacity = 1) => new THREE.MeshBasicMaterial({ color, map, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 /** 수명이 있는 효과 오브젝트: upd(f 0→1, o) 로 모양을 바꾸고, 끝나면 정리 */
+// ───────── 꾸미기: 오라 · 펫 ─────────
+const emojiTexCache = new Map();
+function emojiTex(ch) {
+  if (!emojiTexCache.has(ch)) emojiTexCache.set(ch, canvasTex(64, 64, (g) => { g.font = '48px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 32, 36); }));
+  return emojiTexCache.get(ch);
+}
+const AURA = {
+  sparkle: { tex: () => starTex, c: '#fff4a0', add: true, rate: 7 }, heart: { e: '💗', rate: 3 }, petal: { e: '🌸', rate: 4, fall: true }, snow: { e: '❄️', rate: 4, fall: true },
+  leaf: { e: '🍃', rate: 3.5, fall: true }, note: { e: '🎵', rate: 2.5 }, bubble: { tex: () => glowTex, c: '#a0e8ff', add: true, rate: 5, big: true },
+  flame: { tex: () => glowTex, c: '#ff8030', add: true, rate: 16 }, star: { tex: () => starTex, c: '#ffd040', add: true, rate: 12 }, void: { tex: () => glowTex, c: '#a050ff', add: true, rate: 14, spin: true },
+};
+function auraTick(e, kind, dt, moving) {
+  const A2 = AURA[kind];
+  if (!A2 || Math.random() > dt * A2.rate * (moving ? 1.4 : 1)) return;
+  const map = A2.e ? emojiTex(A2.e) : A2.tex();
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map, color: A2.c || '#ffffff', transparent: true, depthWrite: false, blending: A2.add ? THREE.AdditiveBlending : THREE.NormalBlending }));
+  const a0 = Math.random() * 6.28, r0 = 0.35 + Math.random() * 0.4, y0 = A2.fall ? 2.2 + Math.random() * 0.4 : 0.2 + Math.random() * 1.2, x0 = e.x, z0 = e.y;
+  const sz = A2.e ? 0.32 : A2.big ? 0.45 : 0.4;
+  sp.position.set(x0 + Math.cos(a0) * r0, y0, z0 + Math.sin(a0) * r0);
+  fxObj(sp, 1.3, (t, o) => {
+    const a = A2.spin ? a0 + t * 5 : a0;
+    o.position.set(x0 + Math.cos(a) * r0 * (A2.spin ? 1 + t * 0.6 : 1) + (A2.fall ? Math.sin(t * 9 + a0) * 0.15 : 0), A2.fall ? y0 - t * 1.9 : y0 + t * 1.1, z0 + Math.sin(a) * r0 * (A2.spin ? 1 + t * 0.6 : 1));
+    o.scale.setScalar(sz * (t < 0.15 ? t / 0.15 : 1) * (A2.add ? 1 - t * 0.5 : 1));
+    o.material.opacity = t > 0.6 ? (1 - t) / 0.4 : 1;
+  });
+}
+function makePet(k, x, y) {
+  if (!k || k === 'none' || !A.ready) return null;
+  const M = makeMob({ id: k, size: k === 'hawk' ? 0.55 : 0.42 });
+  if (!M) return null;
+  const root = new THREE.Group(); root.add(M.inner); root.position.set(x - 1, 0, y);
+  const sh = shadowDisc(0.25); root.add(sh);
+  S.dyn.add(root);
+  return { ...M, root, x: x - 1, y, f: 0, fly: ['hawk', 'bat', 'wraith', 'starsp', 'voidb'].includes(k), sp: 0 };
+}
+function petTick(P, e, dt, now) {
+  // 주인 뒤쪽 옆에서 졸졸 따라옴
+  const tx = e.x - Math.cos(e.fr || 0) * 1.0 + Math.sin(e.fr || 0) * 0.7, ty = e.y - Math.sin(e.fr || 0) * 1.0 - Math.cos(e.fr || 0) * 0.7;
+  const dx = tx - P.x, dy = ty - P.y, d = Math.hypot(dx, dy);
+  const moving = d > 0.25;
+  if (d > 12) { P.x = tx; P.y = ty; }
+  else if (moving) { const v = Math.min(d, dt * Math.max(3, d * 4.5)); P.x += (dx / d) * v; P.y += (dy / d) * v; P.f = Math.atan2(dy, dx); }
+  else P.f += (Math.atan2(e.y - P.y, e.x - P.x) - P.f) * Math.min(1, dt * 3);
+  P.root.position.set(P.x, P.fly ? 0.9 + Math.sin(now * 3) * 0.15 : Math.abs(Math.sin(now * 9)) * (moving ? 0.12 : 0), P.y);
+  P.root.rotation.y = -P.f;
+  if (P.ctl) P.ctl.update(dt, moving);
+}
 function fxObj(obj, life, upd) { S.dyn.add(obj); S.fxo.push({ obj, life, t: 0, upd }); upd(0, obj); return obj; }
 /** 타격 불꽃: 별 + 튀는 불티 */
 function hitSpark(x, y, z, color, big) {
@@ -1134,6 +1183,7 @@ function effect(f) {
     }
     case 'beam': beamLine(f.x, f.y, f.x2, f.y2, f.c, { y: 1.1, jag: 0.6 }); if (Snd) Snd.play('zap'); break;
     case 'buff': { const p = entPos(f.id); if (p) { ring(p.x, p.z, 1.3, f.c, { life: 0.7, y: 0.1 }); pillar(p.x, p.z, 0.9, 3.5, f.c, 0.7); magicCircle(p.x, p.z, 1.2, f.c, 0.9); for (let i = 0; i < 10; i++) { const a = i * 0.63; particle(p.x + Math.cos(a) * 0.8, 0.2, p.z + Math.sin(a) * 0.8, f.c, { vy: 2.5, grav: -0.5, life: 0.9, size: 0.35 }); } } if (Snd) Snd.play('buff'); break; }
+    case 'emote': { const pe = S.players.get(f.id); if (pe) pe.emote = { ch: f.e, t: performance.now() / 1000 }; break; }
     case 'lvup': {
       const p = entPos(f.id);
       if (p) {
@@ -1193,6 +1243,9 @@ function frame() {
     }
     if (e.model) {
       e.ctl.update(adt, !!d.mv && !d.dead, !!d.dead, 1.15);
+      animCosmetics(e.live, now, !!d.mv && !d.dead);
+      if (!d.dead) auraTick(e, d.look && d.look.aura, dt, !!d.mv);
+      if (e.pet) petTick(e.pet, e, dt, now);
       if (e.glow) { e.glow.visible = !d.dead; e.glow.material.opacity = 0.28 + Math.sin(now * 3) * 0.08; }
       e.hitT = (e.hitT ?? 9) + dt;
       continue;
@@ -1426,6 +1479,9 @@ function drawOverlay(dt) {
     g.font = '14px Jua, sans-serif'; g.lineWidth = 4; g.strokeStyle = '#1a1020';
     const nm = `Lv.${d.lv} ${d.n}`;
     g.strokeText(nm, sx, sy - 8); g.fillStyle = col; g.fillText(nm, sx, sy - 8);
+    const tt = d.look && d.look.title && S.cat.style?.items.title[d.look.title];
+    if (tt && d.look.title !== 'none') { g.font = '12px Jua, sans-serif'; g.lineWidth = 3; const tx = `「${tt.n}」`; g.strokeText(tx, sx, sy - 24); g.fillStyle = tt.p < 0 ? '#ffd860' : '#c8e8ff'; g.fillText(tx, sx, sy - 24); }
+    if (e.emote && performance.now() / 1000 - e.emote.t < 2.6) { const a = performance.now() / 1000 - e.emote.t, up = Math.min(1, a * 6); g.save(); g.globalAlpha = a > 2.2 ? (2.6 - a) / 0.4 : 1; g.font = `${Math.round(18 + up * 14)}px sans-serif`; g.fillText(e.emote.ch, sx, sy - 44 - up * 8 + Math.sin(a * 6) * 2); g.restore(); }
     if (id !== S.meId) bar(g, sx, sy - 2, 46, 5, d.hp / d.mhp, '#58d868');
     if (d.sh) { g.font = '14px sans-serif'; g.fillText('🛡', sx + 34, sy - 4); }
     if (d.dead) { g.font = '16px Jua, sans-serif'; g.fillStyle = '#ffd0d0'; g.strokeText('쓰러짐 — [F] 일으키기', sx, sy - 28); g.fillText('쓰러짐 — [F] 일으키기', sx, sy - 28); }
@@ -1514,9 +1570,13 @@ function preview(canvas, base, cls, look, eq) {
   if (PV.key !== key) {
     PV.key = key;
     if (PV.hero) PV.scene.remove(PV.hero.root);
+    if (PV.pet) { PV.scene.remove(PV.pet.root); PV.pet = null; }
     const H = makeHero(heroSpec(base, cls, look, eq));
     const root = new THREE.Group(); root.add(H.inner); root.rotation.y = -Math.PI / 2 + 0.5;
     PV.scene.add(root); PV.hero = { ...H, root, t: 0 };
+    PV.petK = look.pet;
+    const PM = look.pet && look.pet !== 'none' ? makeMob({ id: look.pet, size: look.pet === 'hawk' ? 0.55 : 0.42 }) : null;
+    if (PM) { const pr = new THREE.Group(); pr.add(PM.inner); pr.position.set(0.95, 0, 0.35); pr.rotation.y = -Math.PI / 2 - 0.4; PV.scene.add(pr); PV.pet = { ...PM, root: pr }; }
     H.ctl.trigger('cheer');
   }
   const w = canvas.clientWidth || 220, h = canvas.clientHeight || 260;
@@ -1530,7 +1590,8 @@ function preview(canvas, base, cls, look, eq) {
       if (!PV.canvas.isConnected || PV.canvas.offsetParent === null) { PV.running = false; return; }
       requestAnimationFrame(loop);
       const dt = Math.min(0.05, PV.clock.getDelta());
-      if (PV.hero) { PV.hero.ctl.update(dt, false, false); PV.hero.root.rotation.y = -Math.PI / 2 + Math.sin(performance.now() / 1600) * 0.6; }
+      if (PV.hero) { PV.hero.ctl.update(dt, false, false); PV.hero.root.rotation.y = -Math.PI / 2 + Math.sin(performance.now() / 1600) * 0.6 + (PV.spin || 0); animCosmetics(PV.hero.live, performance.now() / 1000, false); }
+      if (PV.pet) { PV.pet.ctl.update(dt, false); PV.pet.root.position.y = ['hawk', 'bat', 'wraith', 'starsp', 'voidb'].includes(PV.petK) ? 0.6 : 0; }
       PV.r.render(PV.scene, PV.cam);
     };
     loop();
@@ -1538,4 +1599,4 @@ function preview(canvas, base, cls, look, eq) {
   return true;
 }
 
-window.World3D = { init, update, setZone, preview, groundPoint, moveDir, setLocal, setTarget, screenOf, effect, setGfx, GFX_MODES, get gfx() { return S.gfx; }, get ready() { return S.ready; }, get zoneId() { return S.zoneId; }, _S: S };
+window.World3D = { previewSpin: (v) => { PV.spin = v; }, init, update, setZone, preview, groundPoint, moveDir, setLocal, setTarget, screenOf, effect, setGfx, GFX_MODES, get gfx() { return S.gfx; }, get ready() { return S.ready; }, get zoneId() { return S.zoneId; }, _S: S };

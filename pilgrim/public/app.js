@@ -259,6 +259,8 @@ window.addEventListener('keydown', (e) => {
     case 'KeyK': toggleWin('skill'); break;
     case 'KeyJ': case 'KeyL': toggleWin('quest'); break;
     case 'KeyM': toggleWin('map'); break;
+    case 'KeyU': toggleWin('style'); break;
+    case 'KeyT': toggleWin('emote'); break;
     case 'KeyR': if (app.v && app.v.me.dead) cmd({ t: 'respawn' }); break;
     case 'Escape': if (Object.keys(app.wins).length) closeAllWins(); else toggleWin('menu'); break;
     case 'Enter': $('#chatline').classList.remove('hidden'); $('#chatline input').focus(); e.preventDefault(); break;
@@ -566,7 +568,7 @@ function drawMinimap() {
   g.font = '12px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   for (const pt of map.portals) { const [x, y] = P(pt.x, pt.y); g.fillText('🌀', x, y); }
   if (map.warp) { const [x, y] = P(map.warp.x, map.warp.y); g.fillText('✨', x, y); }
-  if (map.town) for (const n of app.cat.npcs) { const [x, y] = P(n.x, n.y); g.fillText({ shop: '💰', master: '🎓', warp: '✨', story: '💬' }[n.role], x, y); }
+  if (map.town) for (const n of app.cat.npcs) { const [x, y] = P(n.x, n.y); g.fillText(({ shop: '💰', master: '🎓', warp: '✨', story: '💬', style: '👗' }[n.role] || '•'), x, y); }
   for (const d of app.v.dr) { const [x, y] = P(d[1], d[2]); g.fillStyle = d[3] >= 0 ? app.cat.rarity[d[3]].color : '#f88'; g.fillRect(x - 1.5, y - 1.5, 3, 3); }
   for (const m of app.v.ms) {
     const [x, y] = P(m[2], m[3]);
@@ -583,10 +585,10 @@ function drawMinimap() {
 }
 
 // ───────────── 창 ─────────────
-const WIN_TITLES = { char: '👤 캐릭터', inv: '🎒 가방', skill: '📘 스킬', quest: '📜 퀘스트', map: '🗺 세계 지도', menu: '⚙ 메뉴', shop: '💰 잡화상 마르타', master: '🎓 교관 이든', warp: '✨ 별의 석상', story: '💬 장로 한나', style: '👗 의상실 루루', trade: '🤝 교환' };
-const WIN_POS = { char: [20, 120], inv: [-1, 120], skill: [420, 90], quest: [420, 120], map: [420, 100], menu: [420, 140], shop: [20, 120], master: [380, 90], warp: [420, 120], story: [420, 150], style: [380, 80], trade: [380, 120] };
+const WIN_TITLES = { emote: '😊 감정 표현', char: '👤 캐릭터', inv: '🎒 가방', skill: '📘 스킬', quest: '📜 퀘스트', map: '🗺 세계 지도', menu: '⚙ 메뉴', shop: '💰 잡화상 마르타', master: '🎓 교관 이든', warp: '✨ 별의 석상', story: '💬 장로 한나', style: '👗 옷장 · 의상실', trade: '🤝 교환' };
+const WIN_POS = { emote: [420, 380], char: [20, 120], inv: [-1, 120], skill: [420, 90], quest: [420, 120], map: [420, 100], menu: [420, 140], shop: [20, 120], master: [380, 90], warp: [420, 120], story: [420, 150], style: [380, 80], trade: [380, 120] };
 document.querySelectorAll('.mini-btns button').forEach((b) => { b.onclick = () => toggleWin(b.dataset.w); });
-function toggleWin(k) { if (app.wins[k]) closeWin(k); else openWin(k); Sound.play('click'); }
+function toggleWin(k) { if (app.wins[k]) closeWin(k); else { if (k === 'style') app.style = null; openWin(k); } Sound.play('click'); }
 function closeWin(k) { if (k === 'trade' && !app.tradeClosing && app.sheet?.trade) cmd({ t: 'trade', act: 'cancel' }); const w = app.wins[k]; if (w) { w.remove(); delete app.wins[k]; } hideTip(); }
 function closeAllWins() { for (const k of Object.keys(app.wins)) closeWin(k); }
 function openWin(k) {
@@ -594,7 +596,7 @@ function openWin(k) {
   if (app.wins[k]) { renderWin(k); return; }
   if (k === 'shop' && !app.wins.inv) openWin('inv');
   const w = document.createElement('div');
-  w.className = 'win panel' + (['skill', 'master', 'map'].includes(k) ? ' wide' : '');
+  w.className = 'win panel' + (['skill', 'master', 'map', 'style'].includes(k) ? ' wide' : '');
   w.innerHTML = `<div class="wh">${WIN_TITLES[k]}<button class="x small">✕</button></div><div class="wb"></div>`;
   const [x, y] = WIN_POS[k];
   w.style.left = (x < 0 ? window.innerWidth - 420 : Math.min(x, window.innerWidth - 400)) + 'px';
@@ -617,7 +619,7 @@ function renderWin(k) {
   const w = app.wins[k];
   if (!w) return;
   const body = w.querySelector('.wb');
-  const fn = { char: winChar, inv: winInv, skill: winSkill, quest: winQuest, map: winMap, menu: winMenu, shop: winShop, master: winMaster, warp: winWarp, story: winStory, style: winStyle, trade: winTrade }[k];
+  const fn = { char: winChar, inv: winInv, skill: winSkill, quest: winQuest, map: winMap, menu: winMenu, shop: winShop, master: winMaster, warp: winWarp, story: winStory, style: winStyle, trade: winTrade, emote: winEmote }[k];
   const sc = body.scrollTop;
   body.innerHTML = fn();
   body.scrollTop = sc;
@@ -752,20 +754,56 @@ function winTrade() {
     <div class="st-foot"><span></span><button class="small" data-tr-cancel>취소</button><button class="primary" data-tr-ok ${tr.myOk ? 'disabled' : ''}>${tr.myOk ? '상대를 기다리는 중…' : '확인'}</button></div>`;
 }
 /** 의상실: 고른 모습을 미리 보고, 바뀐 것만 값을 냄 */
+function styleCur() {
+  const L = app.sheet.look, ST = app.cat.style, o = { face: L.face | 0, cloth: L.cloth, acc: L.acc || '' };
+  for (const k of ST.slots) o[k] = L[k] || (k === 'hat' || k === 'cape' ? 'auto' : 'none');
+  return o;
+}
+function nearStyleNpc() {
+  const n = app.cat.npcs.find((x) => x.role === 'style'), me = app.local || app.v?.me;
+  return !!(n && me && app.v && app.v.z === 0 && Math.hypot(n.x - me.x, n.y - me.y) < 4);
+}
+function styleCost(sel, cur, own) {
+  const ST = app.cat.style, P = ST.price;
+  let cost = (sel.face !== cur.face ? P.face : 0) + (sel.cloth !== cur.cloth ? P.cloth : 0) + (sel.acc !== cur.acc ? P.acc : 0);
+  for (const k of ST.slots) if (sel[k] !== cur[k]) { const it = ST.items[k][sel[k]]; if (it && it.p > 0 && !own.has(`${k}:${sel[k]}`)) cost += it.p; }
+  return cost;
+}
 function winStyle() {
-  const s = app.sheet, ST = app.cat.style, cur = { face: s.look.face | 0, cloth: s.look.cloth, hat: s.look.hat || 'auto', cape: s.look.cape || 'auto' };
+  const s = app.sheet, ST = app.cat.style, cur = styleCur();
   const sel = (app.style = app.style || { ...cur });
-  const cost = (sel.face !== cur.face ? ST.price.face : 0) + (sel.cloth !== cur.cloth ? ST.price.cloth : 0) + (sel.hat !== cur.hat ? ST.price.hat : 0) + (sel.cape !== cur.cape ? ST.price.cape : 0);
-  const row = (key, opts, price) => `<div class="st-row"><b>${{ face: '겉모습', cloth: '옷 색', hat: '머리', cape: '망토' }[key]}</b> <span class="hint">🪙${price}</span><div class="st-opts">${opts}</div></div>`;
-  const btn = (key, v, label) => `<button class="small ${sel[key] === v ? 'primary' : ''}" data-sty="${key}" data-v="${v}">${label}</button>`;
-  const faces = BODIES[s.base].map((n, i) => btn('face', i, BODY_NAMES[n])).join('');
-  const cloths = [app.cat.base[s.base].color, ...CLOTHS].map((c) => `<span class="sw ${sel.cloth === c ? 'on' : ''}" data-sty="cloth" data-v="${c}" style="background:${c}"></span>`).join('');
-  const hats = Object.entries(ST.hats).map(([k, n]) => btn('hat', k, n)).join('');
-  const capes = Object.entries(ST.capes).map(([k, n]) => btn('cape', k, n)).join('');
-  return `<p class="hint">${esc(app.cat.npcs.find((n) => n.role === 'style').line)}</p>
-    <div class="st-wrap"><div class="st-prev" id="st-prev"></div><div class="st-list">
-    ${row('face', faces, ST.price.face)}${row('cloth', cloths, ST.price.cloth)}${row('hat', hats, ST.price.hat)}${row('cape', capes, ST.price.cape)}</div></div>
-    <div class="st-foot"><span>🪙 ${s.silver.toLocaleString()} 실버</span><button class="small" data-sty-reset>되돌리기</button><button class="primary" data-sty-buy ${cost ? '' : 'disabled'}>${cost ? `🪙${cost} 내고 바꾸기` : '바뀐 곳이 없어요'}</button></div>`;
+  const own = new Set(s.owned || []);
+  const cost = styleCost(sel, cur, own), near = nearStyleNpc();
+  const tab = (app.styleTab = app.styleTab || 'look');
+  const tabs = [['look', '🙂 겉모습'], ...ST.slots.map((k) => [k, `${ST.icons[k]} ${ST.names[k]}`])].map(([k, n]) => `<button class="small ${tab === k ? 'primary' : ''}" data-sty-tab="${k}">${n}</button>`).join('');
+  let body;
+  if (tab === 'look') {
+    const btn = (key, v, label) => `<button class="small ${sel[key] === v ? 'primary' : ''}" data-sty="${key}" data-v="${v}">${label}</button>`;
+    const faces = BODIES[s.base].map((n, i) => btn('face', i, BODY_NAMES[n])).join('');
+    const sw = (key, c, title = '') => `<span class="sw ${sel[key] === c ? 'on' : ''}" data-sty="${key}" data-v="${c}" title="${title}" style="background:${c || 'conic-gradient(#ff8ab0,#ffd040,#90e070,#60b8ff,#a070f0,#ff8ab0)'}"></span>`;
+    const cloths = [app.cat.base[s.base].color, ...CLOTHS].map((c) => sw('cloth', c)).join('');
+    const accs = ['', ...ST.accColors].map((c) => sw('acc', c, c ? '' : '장식마다 기본 색')).join('');
+    body = `<div class="st-row"><b>얼굴·체형</b> <span class="hint">🪙${ST.price.face}</span><div class="st-opts">${faces}</div></div>
+      <div class="st-row"><b>옷 색</b> <span class="hint">🪙${ST.price.cloth}</span><div class="st-opts">${cloths}</div></div>
+      <div class="st-row"><b>장식 색</b> <span class="hint">🪙${ST.price.acc} · 리본·가방·꼬리·날개 등 색이 바뀌어요</span><div class="st-opts">${accs}</div></div>`;
+  } else {
+    const items = Object.entries(ST.items[tab]);
+    const have = items.filter(([k, it]) => it.p === 0 || own.has(`${tab}:${k}`)).length;
+    const cards = items.map(([k, it]) => {
+      const mine = it.p === 0 || own.has(`${tab}:${k}`), locked = !mine && (it.r || it.p < 0), on = sel[tab] === k;
+      const tag = on && cur[tab] === k ? '<i class="worn">입는 중</i>' : mine ? '<i class="own">보유</i>' : it.p < 0 ? `<i class="lock">🔒 ${esc(it.how)}</i>` : it.r ? '<i class="rare">✨ 보스 보물</i>' : `<i>🪙${it.p.toLocaleString()}</i>`;
+      return `<button class="st-card ${on ? 'on' : ''} ${locked ? 'locked' : ''} ${it.r ? 'r' : ''}" ${locked ? 'disabled' : ''} data-sty="${tab}" data-v="${k}"><b>${esc(it.n)}</b>${tag}</button>`;
+    }).join('');
+    body = `<div class="hint">모은 것 ${have} / ${items.length}${tab === 'title' ? ' · 칭호는 업적을 이루면 저절로 생겨요' : ' · ✨ 보물은 보스·필드 보스를 잡으면 가끔 얻어요'}</div><div class="st-grid">${cards}</div>`;
+  }
+  const total = Object.entries(ST.items).reduce((a, [k, o]) => a + Object.keys(o).length, 0);
+  return `<p class="hint">${near ? esc(app.cat.npcs.find((n) => n.role === 'style').line) : '👗 옷장: 가진 꾸미기는 어디서나 바꿔 입을 수 있어요. 새로 사려면 마을의 의상실 루루에게 가세요.'}</p>
+    <div class="st-tabs">${tabs}</div>
+    <div class="st-wrap"><div class="st-prev" id="st-prev"><button class="small st-spin" data-sty-spin title="뒤로 돌려 보기">↻</button></div><div class="st-list">${body}</div></div>
+    <div class="st-foot"><span>🪙 ${s.silver.toLocaleString()} 실버 · 꾸미기 ${own.size} / ${total}</span><button class="small" data-sty-rand title="가진 것 중에서 무작위로">🎲 랜덤 코디</button><button class="small" data-sty-reset>되돌리기</button><button class="primary" data-sty-buy ${JSON.stringify(sel) === JSON.stringify(cur) ? 'disabled' : ''}>${cost ? `🪙${cost.toLocaleString()} 내고 바꾸기` : JSON.stringify(sel) === JSON.stringify(cur) ? '바뀐 곳이 없어요' : '바꿔 입기'}</button></div>`;
+}
+function winEmote() {
+  return `<div class="emo-grid">${app.cat.style.emotes.map((e, i) => `<button class="emo" data-emo="${i}">${e}</button>`).join('')}</div><p class="hint">T 키로 열고 닫아요. 머리 위에 말풍선처럼 떠요.</p>`;
 }
 function myEq() { return app.v?.ps.find((p) => p.id === app.you)?.eq; }
 function winShop() {
@@ -823,8 +861,18 @@ function bindWin(k, body) {
     const holder = body.querySelector('#st-prev');
     if (holder) { holder.appendChild(app.styleCanvas); W3.preview(app.styleCanvas, app.sheet.base, app.sheet.classes[app.sheet.classes.length - 1].id, { ...app.sheet.look, ...app.style }, myEq()); }
     for (const b of body.querySelectorAll('[data-sty]')) b.onclick = () => { const key = b.dataset.sty; app.style[key] = key === 'face' ? Number(b.dataset.v) : b.dataset.v; renderWin('style'); };
+    for (const b of body.querySelectorAll('[data-sty-tab]')) b.onclick = () => { app.styleTab = b.dataset.styTab; renderWin('style'); };
+    const sp = body.querySelector('[data-sty-spin]'); if (sp) sp.onclick = (ev) => { ev.stopPropagation(); app.styleSpin = app.styleSpin ? 0 : Math.PI; W3.previewSpin(app.styleSpin); };
+    const rd = body.querySelector('[data-sty-rand]'); if (rd) rd.onclick = () => {
+      const ST = app.cat.style, own = new Set(app.sheet.owned || []);
+      for (const k of ST.slots) { if (k === 'title') continue; const opts = Object.entries(ST.items[k]).filter(([v, it]) => it.p === 0 || own.has(`${k}:${v}`)).map(([v]) => v); app.style[k] = opts[Math.floor(Math.random() * opts.length)]; }
+      renderWin('style');
+    };
     const rs = body.querySelector('[data-sty-reset]'); if (rs) rs.onclick = () => { app.style = null; renderWin('style'); };
     const by = body.querySelector('[data-sty-buy]'); if (by) by.onclick = () => { cmd({ t: 'restyle', look: app.style }); };
+  }
+  if (k === 'emote') {
+    for (const b of body.querySelectorAll('[data-emo]')) b.onclick = () => { cmd({ t: 'emote', e: Number(b.dataset.emo) }); closeWin('emote'); };
   }
   for (const b of body.querySelectorAll('[data-autopot]')) b.onclick = () => { setAutoPot(b.dataset.autopot, Number(b.dataset.n)); renderWin('menu'); };
   for (const b of body.querySelectorAll('[data-gfx]')) b.onclick = () => { W3.setGfx(b.dataset.gfx); renderWin('menu'); };

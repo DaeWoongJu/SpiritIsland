@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { attachCosmetics } from './cosmetics.js';
 
 export const A = { ready: false, failed: false, chars: {}, mobs: {}, packs: {}, clips: {}, gear: {} };
 
@@ -209,11 +210,11 @@ export function heroSpec(base, cls, look, eq) {
     if (r && !/^Skeleton_/.test(r)) r = T.r[gi];
     if (T.l && l && (/Shield/.test(l) || /Offhand/.test(l)) && /Shield/.test(l) === /Shield/.test(T.l[gi])) l = T.l[gi];
   }
-  return { body, r, l, st: gear.st, cloth: look.cloth, hat: look.hat, cape: look.cape, wRar: wr, aRar: ar };
+  return { body, r, l, st: gear.st, cloth: look.cloth, hat: look.hat, cape: look.cape, wRar: wr, aRar: ar, cos: look };
 }
 
 /** 사람 모양 모델 하나 만들기 */
-export function makeHero({ body, r, l, st, cloth, tint, hideHat, scale = 0.78, emissive, fx, hat, cape, wRar = 0, aRar = 0 }) {
+export function makeHero({ body, r, l, st, cloth, tint, hideHat, scale = 0.78, emissive, fx, hat, cape, wRar = 0, aRar = 0, cos }) {
   const src = A.chars[body];
   const model = SkeletonUtils.clone(src.scene);
   // 모자 · 망토 바꿔 끼우기 (재질은 아래에서 같이 다듬음)
@@ -254,8 +255,9 @@ export function makeHero({ body, r, l, st, cloth, tint, hideHat, scale = 0.78, e
   const wr = attach('handslotr', r), wl = attach('handslotl', l);
   // 무기 희귀도 → 무기가 그 색으로 빛남
   if (wRar >= 2) for (const w of [wr, wl]) if (w) w.traverse((o) => { if (o.isMesh) { o.material.emissive.set(RARITY_COLORS[wRar]); o.material.emissiveIntensity = [0, 0, 0.3, 0.5, 0.75][wRar]; } });
+  const live = cos ? attachCosmetics(model, cos, mats) : [];
   const inner = new THREE.Group(); inner.add(model); inner.rotation.y = Math.PI / 2; inner.scale.setScalar(scale);
-  return { inner, model, mats, st: st || '1h', wr, wl, wRar, ctl: new HeroAnim(model, st || '1h') };
+  return { inner, model, mats, st: st || '1h', wr, wl, wRar, live, ctl: new HeroAnim(model, st || '1h') };
 }
 
 /** 사람 모양 동작: 다리(L) 와 상체(U) 를 따로 섞음 */

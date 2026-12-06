@@ -1,0 +1,176 @@
+/* 별빛 순례자 — 꾸미기 장식 (코드로 만든 귀여운 소품)
+ * 모두 이 게임을 위해 새로 만든 모양이에요. 캐릭터 뼈(머리·가슴·엉덩이)에 붙여요.
+ * 좌표는 뼈 기준: +y 위, +z 앞(얼굴 쪽). 머리 뼈 기준 머리 꼭대기 ≈ 1.05, 얼굴 앞 ≈ 0.5 */
+import * as THREE from 'three';
+import { GRAD } from './assets.js';
+
+const matCache = new Map();
+function M(color, o = {}) {
+  const key = color + JSON.stringify(o);
+  if (!matCache.has(key)) matCache.set(key, new THREE.MeshToonMaterial({ color, gradientMap: GRAD, ...o }));
+  return matCache.get(key);
+}
+const glowM = (c, k = 0.6) => M(c, { emissive: c, emissiveIntensity: k });
+const seeM = (c, op = 0.55) => M(c, { emissive: c, emissiveIntensity: 0.5, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false });
+function mesh(geo, mat, p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1]) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(...p); m.rotation.set(...r); m.scale.set(...s);
+  m.castShadow = true;
+  return m;
+}
+const sph = (r, w = 16, h = 12) => new THREE.SphereGeometry(r, w, h);
+const cyl = (a, b, h, n = 20) => new THREE.CylinderGeometry(a, b, h, n);
+const cone = (r, h, n = 16) => new THREE.ConeGeometry(r, h, n);
+const tor = (r, t, arc = Math.PI * 2) => new THREE.TorusGeometry(r, t, 10, 32, arc);
+const cap = (r, l) => new THREE.CapsuleGeometry(r, l, 6, 12);
+function starGeo(R = 0.12, r = 0.055, d = 0.04) {
+  const s = new THREE.Shape();
+  for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + (i * Math.PI) / 5, q = i % 2 ? r : R; i ? s.lineTo(Math.cos(a) * q, Math.sin(a) * q) : s.moveTo(Math.cos(a) * q, Math.sin(a) * q); }
+  return new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 2 }).center();
+}
+function heartGeo(k = 0.1, d = 0.04) {
+  const s = new THREE.Shape();
+  s.moveTo(0, -k); s.bezierCurveTo(k * 1.6, k * 0.3, k * 0.8, k * 1.4, 0, k * 0.6); s.bezierCurveTo(-k * 0.8, k * 1.4, -k * 1.6, k * 0.3, 0, -k);
+  return new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelSize: 0.01, bevelThickness: 0.01, bevelSegments: 2 }).center();
+}
+function wingGeo(pts, d = 0.03) {
+  const s = new THREE.Shape(); s.moveTo(0, 0);
+  for (const [x, y] of pts) s.lineTo(x, y);
+  return new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false });
+}
+const tube = (pts, r) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), 24, r, 8, false);
+const G = (...kids) => { const g = new THREE.Group(); for (const k of kids) if (k) g.add(k); return g; };
+const mirror = (fn) => G(fn(1), fn(-1));
+
+// 얼굴 높이 (머리 뼈 기준)
+const EY = 0.47, FZ = 0.5;
+
+// ───────── 모자 (기존 모자 대신 씀) ─────────
+const HATS = {
+  straw: (c) => G(mesh(cyl(0.74, 0.76, 0.05, 32), M('#e8c870'), [0, 1.0, 0]), mesh(cyl(0.44, 0.5, 0.32), M('#e8c870'), [0, 1.17, 0]), mesh(cyl(0.505, 0.505, 0.09), M(c || '#e05050'), [0, 1.08, 0])),
+  beret: (c) => G(mesh(sph(0.6, 24, 12), M(c || '#c03848'), [0.05, 1.0, -0.02], [0, 0, 0.18], [1, 0.32, 1]), mesh(cyl(0.03, 0.04, 0.1, 8), M(c || '#c03848'), [0.08, 1.2, 0])),
+  party: (c) => G(mesh(cone(0.3, 0.72), M(c || '#ff70b0'), [0, 1.38, 0], [0, 0, 0.12]), mesh(sph(0.1), M('#ffe060'), [-0.08, 1.75, 0]), mesh(tor(0.29, 0.04), M('#ffffff'), [0, 1.04, 0], [Math.PI / 2, 0, 0])),
+  santa: (c) => G(mesh(cone(0.46, 0.85), M(c || '#d83838'), [0, 1.34, -0.12], [-0.45, 0, 0]), mesh(tor(0.48, 0.1), M('#ffffff'), [0, 1.0, 0], [Math.PI / 2, 0, 0]), mesh(sph(0.13), M('#ffffff'), [0, 1.62, -0.48])),
+  pirate: (c) => G(mesh(cyl(0.72, 0.72, 0.06, 32), M(c || '#2a2430'), [0, 1.02, 0], [0, 0, 0], [1, 1, 0.72]), mesh(sph(0.5, 24, 12), M(c || '#2a2430'), [0, 1.04, 0], [0, 0, 0], [1, 0.62, 0.95]),
+    mesh(cyl(0.72, 0.72, 0.08, 32, 1), M('#e8c060'), [0, 1.03, 0], [0, 0, 0], [1.01, 0.4, 0.73]), mesh(sph(0.09), M('#ffffff'), [0, 1.25, 0.46])),
+  frog: (c) => G(mesh(sph(0.6, 24, 16), M(c || '#70c850'), [0, 0.88, -0.02], [0, 0, 0], [1, 0.72, 1]),
+    mirror((s) => G(mesh(sph(0.16), M('#ffffff'), [s * 0.24, 1.3, 0.2]), mesh(sph(0.08), M('#202020'), [s * 0.24, 1.33, 0.33])))),
+  shroom: (c) => { const g = G(mesh(sph(0.78, 28, 16), M(c || '#e04848'), [0, 1.04, 0], [0, 0, 0], [1, 0.55, 1])); for (const [x, z, r] of [[0.3, 0.3, 0.12], [-0.35, 0.15, 0.1], [0.05, -0.4, 0.13], [-0.2, -0.25, 0.08], [0.45, -0.15, 0.09], [0, 0.05, 0.1]]) g.add(mesh(sph(r, 10, 8), M('#fff6e8'), [x, 1.04 + Math.sqrt(Math.max(0, 0.78 * 0.78 - x * x - z * z)) * 0.55, z], [0, 0, 0], [1, 0.5, 1])); return g; },
+  chef: () => G(mesh(cyl(0.4, 0.38, 0.36), M('#ffffff'), [0, 1.15, 0]), mesh(sph(0.5, 20, 12), M('#ffffff'), [0, 1.42, 0], [0, 0, 0], [1, 0.62, 1])),
+  tophat: (c) => G(mesh(cyl(0.62, 0.62, 0.05, 32), M('#24202a'), [0, 1.02, 0]), mesh(cyl(0.38, 0.4, 0.62), M('#24202a'), [0, 1.35, 0]), mesh(cyl(0.41, 0.41, 0.1), M(c || '#c03848'), [0, 1.12, 0])),
+  bunnyhood: (c) => G(mesh(new THREE.SphereGeometry(0.66, 28, 16, Math.PI * 0.85, Math.PI * 1.3), M(c || '#fff4f8', { side: THREE.DoubleSide }), [0, 0.58, -0.04]),
+    mirror((s) => G(mesh(cap(0.1, 0.5), M(c || '#fff4f8'), [s * 0.22, 1.42, -0.1], [0, 0, -s * 0.2]), mesh(cap(0.05, 0.38), M('#ffb0c8'), [s * 0.22, 1.42, -0.02], [0, 0, -s * 0.2])))),
+  catcap: (c) => G(mesh(new THREE.SphereGeometry(0.66, 28, 16, Math.PI * 0.85, Math.PI * 1.3), M(c || '#ffb860', { side: THREE.DoubleSide }), [0, 0.58, -0.04]),
+    mirror((s) => G(mesh(cone(0.2, 0.36, 12), M(c || '#ffb860'), [s * 0.34, 1.16, 0], [0, 0, -s * 0.4]), mesh(cone(0.11, 0.22, 12), M('#ffc8d8'), [s * 0.33, 1.14, 0.08], [0, 0, -s * 0.4])))),
+  cloud: () => { const g = G(); for (const [x, y, z, r] of [[0, 1.22, 0, 0.36], [0.32, 1.15, 0.05, 0.26], [-0.32, 1.15, -0.02, 0.27], [0.1, 1.4, -0.1, 0.25], [-0.15, 1.18, 0.28, 0.22]]) g.add(mesh(sph(r, 14, 10), glowM('#ffffff', 0.25), [x, y, z])); g.userData.bob = 1; return g; },
+  starhat: (c) => G(mesh(cyl(0.78, 0.8, 0.05, 32), M(c || '#2a3070'), [0, 1.0, 0]), mesh(cone(0.42, 0.95, 24), M(c || '#2a3070'), [0, 1.5, -0.08], [-0.2, 0, 0]),
+    mesh(starGeo(0.16, 0.07), glowM('#ffe060', 0.9), [0, 2.0, -0.28]), mesh(starGeo(0.07, 0.03, 0.02), glowM('#ffe060', 0.9), [0.25, 1.3, 0.3]), mesh(starGeo(0.05, 0.02, 0.02), glowM('#a0e0ff', 0.9), [-0.2, 1.55, 0.15])),
+};
+
+// ───────── 머리 장식 ─────────
+const HEAD = {
+  cat: (c) => mirror((s) => G(mesh(cone(0.18, 0.34, 12), M(c || '#4a3a38'), [s * 0.34, 1.04, 0], [0, 0, -s * 0.35]), mesh(cone(0.1, 0.22, 12), M('#ffb0c8'), [s * 0.33, 1.02, 0.07], [0, 0, -s * 0.35]))),
+  bunny: (c) => mirror((s) => G(mesh(cap(0.1, 0.55), M(c || '#ffffff'), [s * 0.2, 1.42, -0.05], [0, 0, -s * 0.15]), mesh(cap(0.05, 0.42), M('#ffb0c8'), [s * 0.2, 1.42, 0.03], [0, 0, -s * 0.15]))),
+  fox: (c) => mirror((s) => G(mesh(cone(0.22, 0.42, 12), M(c || '#f08838'), [s * 0.33, 1.07, 0], [0, 0, -s * 0.3]), mesh(cone(0.08, 0.14, 12), M('#3a2020'), [s * 0.39, 1.24, 0], [0, 0, -s * 0.3]), mesh(cone(0.12, 0.24, 12), M('#fff4e8'), [s * 0.32, 1.03, 0.08], [0, 0, -s * 0.3]))),
+  bear: (c) => mirror((s) => G(mesh(sph(0.17), M(c || '#8a5a38'), [s * 0.4, 0.98, 0], [0, 0, 0], [1, 1, 0.6]), mesh(sph(0.09), M('#e8b890'), [s * 0.4, 0.98, 0.07], [0, 0, 0], [1, 1, 0.4]))),
+  ribbon: (c) => G(mirror((s) => mesh(cone(0.17, 0.3, 12), M(c || '#ff6aa0'), [0.3 + s * 0.17, 1.02, 0.05], [0, 0, (s * Math.PI) / 2])), mesh(sph(0.08), M(c || '#ff6aa0'), [0.3, 1.02, 0.05])),
+  flower: () => { const g = G(mesh(tor(0.5, 0.035), M('#5aa040'), [0, 0.98, 0], [Math.PI / 2, 0, 0])); const cols = ['#ff8ab0', '#ffffff', '#ffd040', '#b088ff']; for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2, f = G(); for (let k = 0; k < 5; k++) { const b = (k / 5) * Math.PI * 2; f.add(mesh(sph(0.055, 8, 6), M(cols[i % 4]), [Math.cos(b) * 0.06, 0, Math.sin(b) * 0.06])); } f.add(mesh(sph(0.04, 8, 6), M('#ffcc30'), [0, 0.02, 0])); f.position.set(Math.cos(a) * 0.5, 0.99, Math.sin(a) * 0.5); g.add(f); } return g; },
+  sprout: () => G(mesh(cyl(0.025, 0.03, 0.28, 8), M('#5aa040'), [0, 1.18, 0]), mirror((s) => mesh(sph(0.15, 12, 8), M('#78d050'), [s * 0.13, 1.33, 0], [0, 0, s * 0.5], [1, 0.3, 0.6]))),
+  antenna: (c) => mirror((s) => G(mesh(cyl(0.02, 0.02, 0.42, 6), M('#303040'), [s * 0.17, 1.2, 0], [0, 0, -s * 0.3]), mesh(sph(0.08), glowM(c || '#ffd040', 0.4), [s * 0.235, 1.4, 0]))),
+  horns: (c) => mirror((s) => mesh(cone(0.08, 0.3, 10), M(c || '#8a2030'), [s * 0.27, 1.05, 0.18], [0.3, 0, -s * 0.35])),
+  headphone: (c) => G(mesh(tor(0.6, 0.05, Math.PI), M(c || '#5870e8'), [0, 0.52, 0]), mirror((s) => mesh(cyl(0.17, 0.17, 0.12), M(c || '#5870e8'), [s * 0.6, 0.5, 0], [0, 0, Math.PI / 2])), mirror((s) => mesh(cyl(0.12, 0.12, 0.13), M('#303040'), [s * 0.6, 0.5, 0], [0, 0, Math.PI / 2]))),
+  pin: (c) => mesh(starGeo(0.12, 0.055), glowM(c || '#ffd040', 0.35), [0.42, 0.85, 0.28], [0, 0.6, 0.2]),
+  halo: () => { const g = G(mesh(tor(0.36, 0.045), glowM('#ffe680', 1.0), [0, 1.42, 0], [Math.PI / 2, 0, 0])); g.userData.bob = 1; return g; },
+  crown: () => { const g = G(mesh(cyl(0.3, 0.32, 0.16, 20, 1), M('#ffc830', { side: THREE.DoubleSide, emissive: '#ffc830', emissiveIntensity: 0.25 }), [0, 1.1, 0])); for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; g.add(mesh(cone(0.06, 0.14, 8), M('#ffc830'), [Math.cos(a) * 0.3, 1.24, Math.sin(a) * 0.3])); g.add(mesh(sph(0.04, 8, 6), glowM(['#ff4060', '#40a0ff', '#40e080'][i % 3], 0.6), [Math.cos(a) * 0.31, 1.11, Math.sin(a) * 0.31])); } return g; },
+  flamecrown: () => { const g = G(mesh(tor(0.32, 0.04), glowM('#ff8030', 0.6), [0, 1.08, 0], [Math.PI / 2, 0, 0])); const fl = []; for (let i = 0; i < 7; i++) { const a = (i / 7) * Math.PI * 2, f = mesh(cone(0.07, 0.28, 8), glowM(i % 2 ? '#ffd040' : '#ff6020', 1.0), [Math.cos(a) * 0.32, 1.22, Math.sin(a) * 0.32]); fl.push(f); g.add(f); } g.userData.flick = fl; return g; },
+};
+
+// ───────── 얼굴 장식 ─────────
+const FACE = {
+  glasses: (c) => G(mirror((s) => mesh(tor(0.13, 0.025), M(c || '#3a3040'), [s * 0.2, EY, FZ + 0.04])), mesh(cyl(0.015, 0.015, 0.14, 6), M(c || '#3a3040'), [0, EY + 0.02, FZ + 0.04], [0, 0, Math.PI / 2])),
+  shades: (c) => G(mirror((s) => mesh(new THREE.BoxGeometry(0.28, 0.16, 0.04), M(c || '#202028', { emissive: '#303050', emissiveIntensity: 0.3 }), [s * 0.19, EY, FZ + 0.05])), mesh(new THREE.BoxGeometry(0.14, 0.03, 0.03), M('#202028'), [0, EY + 0.04, FZ + 0.05])),
+  blush: () => mirror((s) => mesh(new THREE.CircleGeometry(0.09, 16), M('#ff8aa8', { transparent: true, opacity: 0.75, depthWrite: false }), [s * 0.33, EY - 0.16, FZ - 0.02], [0, s * 0.55, 0], [1.3, 0.8, 1])),
+  patch: () => G(mesh(new THREE.CircleGeometry(0.13, 16), M('#1a1a20', { side: THREE.DoubleSide }), [-0.2, EY, FZ + 0.05]), mesh(tor(0.57, 0.018), M('#1a1a20'), [0, EY + 0.1, 0], [Math.PI / 2 - 0.25, 0, 0])),
+  mustache: (c) => mirror((s) => mesh(cap(0.04, 0.14), M(c || '#4a3028'), [s * 0.09, EY - 0.24, FZ + 0.04], [0, 0, (s * Math.PI) / 2.6])),
+  heart: (c) => G(mirror((s) => mesh(heartGeo(0.11), M(c || '#ff4070', { emissive: c || '#ff4070', emissiveIntensity: 0.2 }), [s * 0.2, EY, FZ + 0.05])), mesh(cyl(0.012, 0.012, 0.12, 6), M('#303040'), [0, EY + 0.03, FZ + 0.05], [0, 0, Math.PI / 2])),
+  star: (c) => mesh(starGeo(0.07, 0.03, 0.015), glowM(c || '#ffd040', 0.3), [0.3, EY - 0.17, FZ], [0, 0.5, 0]),
+  mask: () => G(mesh(sph(0.26, 16, 12), M('#fff8f0'), [0, 0, 0], [0, 0, 0], [1.1, 0.75, 0.35]), mirror((s) => mesh(cone(0.08, 0.16, 8), M('#fff8f0'), [s * 0.17, 0.2, 0], [0, 0, -s * 0.3])),
+    mirror((s) => mesh(new THREE.BoxGeometry(0.12, 0.025, 0.02), M('#e03030'), [s * 0.11, 0.04, 0.09], [0, 0, s * 0.3])), mesh(sph(0.03, 6, 6), M('#202020'), [0, -0.08, 0.09])),
+  mono: () => G(mesh(tor(0.12, 0.022), M('#ffc830', { emissive: '#ffc830', emissiveIntensity: 0.3 }), [-0.2, EY, FZ + 0.05]), mesh(tube([[-0.32, EY - 0.05, FZ + 0.04], [-0.38, EY - 0.3, FZ - 0.05], [-0.3, EY - 0.55, FZ - 0.1]], 0.01), M('#ffc830'))),
+};
+// 여우 가면은 얼굴 옆에 비스듬히 씀
+const FACE_POS = { mask: { p: [0.44, 0.75, 0.22], r: [0, 1.0, 0.25] } };
+
+// ───────── 등 장식 (가슴 뼈 기준) ─────────
+const BACK_Z = -0.32;
+function wings(make, spread = 0.5) {
+  const L = new THREE.Group(), R = new THREE.Group();
+  const l = make(1), r = make(-1);
+  L.add(l); R.add(r);
+  L.position.set(0.1, 0.4, BACK_Z); R.position.set(-0.1, 0.4, BACK_Z);
+  L.scale.setScalar(1.75); R.scale.setScalar(1.75);
+  L.rotation.y = -spread; R.rotation.y = spread;
+  const g = G(L, R); g.userData.flap = { L, R, base: spread };
+  return g;
+}
+const BACK = {
+  bag: (c) => G(mesh(new THREE.BoxGeometry(0.5, 0.52, 0.26), M(c || '#a06838'), [0, 0.05, BACK_Z - 0.12]), mesh(new THREE.BoxGeometry(0.52, 0.2, 0.28), M('#7a4a28'), [0, 0.26, BACK_Z - 0.12]),
+    mesh(sph(0.05, 8, 6), M('#ffd040'), [0, 0.18, BACK_Z - 0.27]), mirror((s) => mesh(new THREE.BoxGeometry(0.07, 0.6, 0.04), M('#7a4a28'), [s * 0.17, 0.05, BACK_Z + 0.02]))),
+  angel: () => wings((s) => { const g = G(); for (let i = 0; i < 5; i++) g.add(mesh(sph(0.12, 10, 8), glowM('#ffffff', 0.25), [s * (0.18 + i * 0.12), 0.18 - i * 0.07 + (i === 0 ? 0.1 : 0), -0.02], [0, 0, s * (0.5 + i * 0.2)], [0.9, 2.6 - i * 0.3, 0.35])); return g; }),
+  bat: (c) => wings((s) => mesh(wingGeo([[0.25, 0.35], [0.7, 0.45], [0.62, 0.15], [0.5, 0.05], [0.38, -0.12], [0.22, -0.02], [0.1, -0.15]]), M(c || '#4a2860', { side: THREE.DoubleSide }), [0, -0.05, 0], [0, s < 0 ? Math.PI : 0, 0])),
+  fairy: (c) => wings((s) => G(mesh(new THREE.CircleGeometry(0.3, 20), seeM(c || '#90e8ff'), [s * 0.28, 0.2, 0], [0, 0, s * 0.6], [1, 0.55, 1]), mesh(new THREE.CircleGeometry(0.2, 20), seeM(c || '#90e8ff'), [s * 0.2, -0.12, 0], [0, 0, -s * 0.5], [1, 0.55, 1]))),
+  butterfly: (c) => wings((s) => G(mesh(new THREE.CircleGeometry(0.3, 20), M(c || '#ff9a40', { side: THREE.DoubleSide }), [s * 0.28, 0.22, 0], [0, 0, s * 0.3], [1, 0.8, 1]), mesh(new THREE.CircleGeometry(0.22, 20), M(c || '#ff9a40', { side: THREE.DoubleSide }), [s * 0.2, -0.14, 0], [0, 0, -s * 0.3], [1, 0.8, 1]),
+    mesh(new THREE.CircleGeometry(0.07, 12), M('#ffffff', { side: THREE.DoubleSide }), [s * 0.34, 0.28, 0.005]), mesh(new THREE.CircleGeometry(0.05, 12), M('#303040', { side: THREE.DoubleSide }), [s * 0.22, -0.16, 0.005]))),
+  dragon: (c) => wings((s) => G(mesh(wingGeo([[0.3, 0.5], [0.95, 0.6], [0.8, 0.25], [0.65, 0.12], [0.5, -0.1], [0.3, 0.0], [0.15, -0.2]]), M(c || '#3a9a58', { side: THREE.DoubleSide }), [0, -0.05, 0], [0, s < 0 ? Math.PI : 0, 0]),
+    mesh(cyl(0.025, 0.035, 0.85, 6), M('#2a5a38'), [s * 0.45, 0.48, 0.02], [0, 0, -s * 1.42])), 0.6),
+  starwing: () => wings((s) => { const g = G(); for (let i = 0; i < 4; i++) g.add(mesh(starGeo(0.16 - i * 0.025, 0.07 - i * 0.01, 0.03), glowM(i % 2 ? '#ffe680' : '#fff4c0', 0.9), [s * (0.2 + i * 0.17), 0.22 + i * 0.05, 0], [0, 0, i * 0.4])); return g; }),
+  crystal: () => wings((s) => { const g = G(); for (let i = 0; i < 4; i++) g.add(mesh(new THREE.OctahedronGeometry(0.12), M('#80e8ff', { emissive: '#40c0ff', emissiveIntensity: 0.6, transparent: true, opacity: 0.85 }), [s * (0.18 + i * 0.13), 0.2 + i * 0.05, 0], [0, 0, s * (0.6 + i * 0.15)], [0.6, 2.4 - i * 0.35, 0.6])); return g; }),
+  balloon: (c) => { const b = mesh(heartGeo(0.22, 0.14), M(c || '#ff4070', { emissive: c || '#ff4070', emissiveIntensity: 0.2 }), [0.55, 1.75, BACK_Z - 0.2]); const g = G(b, mesh(tube([[0.12, 0.2, BACK_Z - 0.05], [0.4, 0.9, BACK_Z - 0.15], [0.55, 1.5, BACK_Z - 0.2]], 0.008), M('#ffffff'))); g.userData.bob = 1; return g; },
+  shell: (c) => G(mesh(sph(0.42, 20, 14), M(c || '#5a9a48'), [0, 0.0, BACK_Z - 0.05], [0, 0, 0], [1.05, 1.1, 0.55]), mesh(tor(0.42, 0.04), M('#e8d090'), [0, 0, BACK_Z + 0.02], [0, 0, 0], [1.05, 1.1, 1])),
+};
+
+// ───────── 꼬리 (엉덩이 뼈 기준) ─────────
+const TZ = -0.28;
+function swayG(...kids) { const g = G(...kids); g.scale.setScalar(1.3); const p = new THREE.Group(); p.position.set(0, 0.12, TZ); p.add(g); const w = G(p); w.userData.sway = p; return w; }
+const TAIL = {
+  cat: (c) => swayG(mesh(tube([[0, 0, 0], [0, 0.05, -0.3], [0, 0.35, -0.5], [0.08, 0.65, -0.45]], 0.06), M(c || '#4a3a38'))),
+  fox: (c) => swayG(mesh(sph(0.22, 16, 12), M(c || '#f08838'), [0, 0.22, -0.32], [0.7, 0, 0], [0.9, 2.0, 0.9]), mesh(sph(0.15, 12, 10), M('#fff4e8'), [0, 0.55, -0.55], [0.7, 0, 0], [0.9, 1.3, 0.9])),
+  bunny: (c) => swayG(mesh(sph(0.15, 14, 10), M(c || '#ffffff'), [0, 0.02, -0.05])),
+  devil: (c) => swayG(mesh(tube([[0, 0, 0], [0, -0.1, -0.3], [0, 0.15, -0.55], [0, 0.4, -0.6]], 0.03), M(c || '#a02838')), mesh(cone(0.08, 0.16, 4), M(c || '#a02838'), [0, 0.48, -0.6])),
+  dragon: (c) => swayG(mesh(cone(0.16, 0.9, 12), M(c || '#3a9a58'), [0, 0.0, -0.45], [-Math.PI / 2 - 0.25, 0, 0]), ...[0, 1, 2].map((i) => mesh(cone(0.05, 0.12, 6), M('#f0d060'), [0, 0.1 - i * 0.02, -0.25 - i * 0.22]))),
+  nine: () => { const kids = []; for (let i = 0; i < 9; i++) { const a = (i - 4) * 0.28; const t = G(mesh(sph(0.13, 12, 8), M('#fff8f0', { emissive: '#ffe0a0', emissiveIntensity: 0.25 }), [0, 0.3, -0.3], [0.6, 0, 0], [0.8, 2.4, 0.8]), mesh(sph(0.08, 10, 8), glowM('#ffd060', 0.6), [0, 0.66, -0.52])); t.rotation.z = a; kids.push(t); } return swayG(...kids); },
+};
+
+const SLOT = { hat: ['head', HATS], head: ['head', HEAD], facc: ['head', FACE], back: ['chest', BACK], tail: ['hips', TAIL] };
+export const PROC_HATS = new Set(Object.keys(HATS));
+
+/** 꾸미기를 모델 뼈에 붙임. 돌려주는 것: 움직이는 장식 목록 (날개·꼬리·둥실) */
+export function attachCosmetics(model, look, mats) {
+  const live = [];
+  for (const slot of ['hat', 'head', 'facc', 'back', 'tail']) {
+    const key = look && look[slot];
+    const [bone, table] = SLOT[slot];
+    const fn = key && table[key];
+    if (!fn) continue;
+    const b = model.getObjectByName(bone);
+    if (!b) continue;
+    const obj = fn(look.acc);
+    if (slot === 'facc' && FACE_POS[key]) { obj.position.set(...FACE_POS[key].p); obj.rotation.set(...FACE_POS[key].r); }
+    b.add(obj);
+    obj.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); mats.push(o.material); o.frustumCulled = false; } });
+    if (obj.userData.flap || obj.userData.sway || obj.userData.bob || obj.userData.flick) live.push(obj);
+  }
+  return live;
+}
+
+/** 매 프레임: 날개 퍼덕, 꼬리 살랑, 둥실 */
+export function animCosmetics(live, t, moving) {
+  if (!live) return;
+  for (const o of live) {
+    const u = o.userData;
+    if (u.flap) { const k = Math.sin(t * (moving ? 11 : 4)) * (moving ? 0.35 : 0.15); u.flap.L.rotation.y = -u.flap.base - k; u.flap.R.rotation.y = u.flap.base + k; }
+    if (u.sway) { u.sway.rotation.y = Math.sin(t * (moving ? 8 : 3)) * 0.35; u.sway.rotation.x = Math.sin(t * 2.3) * 0.08; }
+    if (u.bob) o.position.y = Math.sin(t * 2.4) * 0.05;
+    if (u.flick) u.flick.forEach((f, i) => { f.scale.y = 0.8 + Math.sin(t * 12 + i * 1.7) * 0.25; });
+  }
+}

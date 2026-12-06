@@ -71,7 +71,7 @@ test('레벨업 · 스탯 · 스킬 · 전직', () => {
   assert.strictEqual(w.command('a', { t: 'stat', s: 'int', n: 3 }), null);
   assert.strictEqual(p.char.alloc.int, 3);
   assert.strictEqual(w.command('a', { t: 'skillUp', id: 'mg_quake' }), null);
-  assert.strictEqual(p.char.skills.mg_quake, 1);
+  assert.strictEqual(p.char.skills.mg_quake, 2, '처음부터 배운 스킬 + 1');
   assert.ok(p.char.hotbar.includes('mg_quake'));
   // 교관에게서 멀면 전직 불가
   assert.match(w.command('a', { t: 'advance', cls: 'pyro' }), /교관/);
@@ -82,6 +82,7 @@ test('레벨업 · 스탯 · 스킬 · 전직', () => {
   assert.strictEqual(w.command('a', { t: 'advance', cls: 'pyro' }), null);
   assert.strictEqual(p.char.classes[1].id, 'pyro');
   assert.strictEqual(p.char.skillPts.pyro, 1);
+  assert.ok(D.CLASSES.pyro.skills.every((s) => p.char.skills[s.id] >= 1), '전직하면 스킬 3개를 모두 배움');
 });
 
 test('모든 스킬을 실제로 써도 오류가 없고, 범위 공격은 몬스터를 맞힌다', () => {
@@ -216,20 +217,48 @@ test('구르기: 앞으로 빠르게 이동하고, 잠깐 피해를 받지 않�
   assert.ok(p.hp < hp, '구르기가 끝나면 다시 맞음');
 });
 
-test('의상실: 곁에서만, 바뀐 것만 값을 받고 겉모습이 바뀐다', () => {
+test('의상실: 새 꾸미기는 루루 곁에서 사고, 가진 것은 어디서나 공짜로 바꿔 입는다', () => {
   const { w, p } = setup('sw');
-  p.char.silver = 1000;
+  const I = D.STYLE.items;
+  p.char.silver = 5000;
   assert.match(w.command('a', { t: 'restyle', look: { hat: 'mage' } }), /루루/);
   const n = D.NPCS.find((x) => x.role === 'style');
   p.x = n.x; p.y = n.y + 1.5;
   assert.match(w.command('a', { t: 'restyle', look: { hat: 'auto', cape: 'auto', face: 0 } }), /바뀐 곳/);
-  assert.match(w.command('a', { t: 'restyle', look: { hat: '없는모자' } }), /바뀐 곳/);
-  assert.strictEqual(w.command('a', { t: 'restyle', look: { hat: 'mage', cape: 'none', face: 2 } }), null);
-  assert.deepStrictEqual([p.char.look.hat, p.char.look.cape, p.char.look.face], ['mage', 'none', 2]);
-  assert.strictEqual(p.char.silver, 1000 - D.STYLE.price.hat - D.STYLE.price.cape - D.STYLE.price.face);
-  p.char.silver = 10;
-  assert.match(w.command('a', { t: 'restyle', look: { cloth: '#123456' } }), /실버/);
+  assert.match(w.command('a', { t: 'restyle', look: { hat: '없는모자' } }), /없는/);
+  assert.match(w.command('a', { t: 'restyle', look: { back: 'starwing' } }), /보스/, '보물은 살 수 없음');
+  assert.match(w.command('a', { t: 'restyle', look: { title: 'b_lord' } }), /칭호/);
+  assert.strictEqual(w.command('a', { t: 'restyle', look: { hat: 'mage', cape: 'none', face: 2, head: 'cat', back: 'angel', pet: 'shroom', aura: 'heart', acc: '#ff7aa8' } }), null);
+  assert.deepStrictEqual([p.char.look.hat, p.char.look.cape, p.char.look.face, p.char.look.head, p.char.look.pet], ['mage', 'none', 2, 'cat', 'shroom']);
+  assert.strictEqual(p.char.silver, 5000 - I.hat.mage.p - D.STYLE.price.face - I.head.cat.p - I.back.angel.p - I.pet.shroom.p - I.aura.heart.p - D.STYLE.price.acc);
+  // 멀리 가도 가진 것은 공짜로 바꿔 입음
+  p.x = 40; p.y = 40;
+  const s0 = p.char.silver;
+  assert.strictEqual(w.command('a', { t: 'restyle', look: { head: 'none', back: 'none', pet: 'none' } }), null);
+  assert.strictEqual(w.command('a', { t: 'restyle', look: { head: 'cat', back: 'angel', pet: 'shroom' } }), null);
+  assert.strictEqual(p.char.silver, s0);
+  assert.match(w.command('a', { t: 'restyle', look: { head: 'bunny' } }), /루루/);
+  assert.strictEqual(w.view('a').ps[0].look.pet, 'shroom');
   assert.deepStrictEqual(w.view('a').ps[0].eq.length, 4);
+  assert.ok(w.sheet(p).owned.includes('back:angel'));
+});
+
+test('꾸미기: 보스 보물·칭호를 얻고, 감정 표현이 보인다', () => {
+  const { w, p } = setup('sw');
+  w.travel(p, 1, 'start');
+  const z = w.zone(1), A = z.map.arena;
+  const boss = w.spawnMob(z, 'b_shroom', 9, A.x, A.y); z.boss = boss;
+  p.x = A.x; p.y = A.y + 2;
+  const r = Math.random; Math.random = () => 0.01;
+  try { w.damage(z, boss, { flat: 1e9, src: 'a', team: 'ally' }); } finally { Math.random = r; }
+  const own = p.char.owned;
+  assert.ok(own.some((x) => { const [sl, k] = x.split(':'); return D.STYLE.items[sl][k].r; }), '보스 보물');
+  assert.ok(own.includes('title:b_shroom'), '보스 칭호');
+  assert.strictEqual(w.command('a', { t: 'restyle', look: { title: 'b_shroom' } }), null);
+  w.command('a', { t: 'emote', e: 3 });
+  assert.ok(z.fx.some((f) => f.k === 'emote' && f.e === D.STYLE.emotes[3]), '감정 표현');
+  p.char.lv = 30; w.checkTitles(p);
+  assert.ok(p.char.owned.includes('title:lv30'));
 });
 
 test('교환: 둘 다 확인하면 아이템·실버를 맞바꾸고, 바뀌면 확인이 풀린다', () => {

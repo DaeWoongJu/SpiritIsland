@@ -239,3 +239,21 @@ h3 { color: var(--gold2); font-size: 1.2em; }
 
 .bguard { color: #ffe080; font-size: 0.85em; margin-left: 6px; animation: bgpulse 0.9s ease-in-out infinite alternate; }
 @keyframes bgpulse { from { opacity: 0.6; } to { opacity: 1; } }
+
+/* 옷장 */
+.st-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 10px; }
+.st-prev { position: relative; }
+.st-spin { position: absolute; right: 6px; bottom: 6px; z-index: 2; }
+.st-list { max-height: 330px; overflow-y: auto; padding-right: 4px; }
+.st-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin-top: 6px; }
+.st-card { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 4px; border-radius: 10px; border: 2px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.06); color: inherit; cursor: pointer; font: inherit; }
+.st-card b { font-size: 13px; font-weight: normal; }
+.st-card i { font-style: normal; font-size: 11px; opacity: 0.85; }
+.st-card i.own { color: #9fe8a0; } .st-card i.worn { color: #ffe080; } .st-card i.rare { color: #ffb0ff; } .st-card i.lock { color: #b8b0c8; font-size: 10px; }
+.st-card.r { background: linear-gradient(160deg, rgba(255,160,255,0.14), rgba(255,220,120,0.10)); }
+.st-card.on { border-color: #ffe080; box-shadow: 0 0 0 2px #ffe08055; }
+.st-card.locked { opacity: 0.55; cursor: not-allowed; }
+.st-card:hover:not(.locked) { background: rgba(255,255,255,0.14); }
+.emo-grid { display: grid; grid-template-columns: repeat(7, 40px); gap: 6px; }
+.emo { font-size: 24px; width: 40px; height: 40px; border-radius: 10px; border: none; background: rgba(255,255,255,0.08); cursor: pointer; }
+.emo:hover { background: rgba(255,255,255,0.2); transform: scale(1.1); }
