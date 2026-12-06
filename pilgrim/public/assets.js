@@ -299,7 +299,7 @@ export const MOBM = {
   lizard: { m: 'dragon', s: 0.75, fx: { hue: 18, sat: 1.1 } }, imp: { m: 'demon', s: 0.9, glow: '#ff7040' }, ogre: { m: 'yeti', s: 0.85, fx: { hue: 28, sat: 0.7, val: 0.85 } },
   icewolf: { m: 'deer', s: 0.95, fx: { hue: 205, sat: 0.45, val: 1.3 } }, yeti: { m: 'yeti', s: 0.9 }, frostwisp: { m: 'ghost', s: 0.95, tint: '#b8f4ff', glow: '#80e8ff' },
   shadowk: { hero: 'Knight', r: '1H_Sword', l: 'Spike_Shield', st: '1h', fx: { hue: 270, sat: 0.6, val: 0.45, all: true }, emissive: '#3a1868' },
-  starsp: { m: 'skull', s: 1.0, fx: { hue: 48, sat: 1.4, val: 1.2 }, glow: '#ffe080' }, voidb: { m: 'cthulhu', s: 0.75, fx: { hue: 285, sat: 0.9 } },
+  starsp: { m: 'skull', s: 1.0, fx: { hue: 48, sat: 1.4, val: 1.2 }, glow: '#ffe080' }, voidb: { m: 'cthulhu', s: 0.75, fx: { hue: 285, sat: 0.8, val: 1.6 }, glow: '#c080ff' },
   b_shroom: { m: 'mushroom', s: 0.75 }, b_goblin: { m: 'greendemon', s: 0.75 },
   b_abbot: { hero: 'Skeleton_Mage', r: 'Skeleton_Staff', st: 'staff', fx: { hue: 320, sat: 1.2 }, emissive: '#601040' },
   b_crystal: { m: 'cyclops', s: 0.75, fx: { hue: 195, sat: 0.9, val: 1.15 }, glow: '#80f0ff' }, b_wyvern: { m: 'dragon', s: 0.6, fx: { hue: 8, sat: 1.2 } },
