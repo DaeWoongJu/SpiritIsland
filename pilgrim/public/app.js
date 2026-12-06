@@ -81,7 +81,7 @@ function renderChars() {
   if (!app.chars.length) list.innerHTML = '<div class="empty">아직 캐릭터가 없어요.<br>「＋ 새 캐릭터」로 첫 순례자를 만들어 보세요!</div>';
   else list.innerHTML = app.chars.map((c) => `
     <div class="char ${c.id === app.pick ? 'on' : ''}" data-id="${c.id}">
-      <div class="face" style="border-color:${c.look.cloth};background:${c.look.hair}44">${baseIcon(c.base)}</div>
+      <div class="face" style="border-color:${c.look.cloth};background:${c.look.hc || (/^#/.test(c.look.hair || '') ? c.look.hair : '#5a3a28')}44">${baseIcon(c.base)}</div>
       <div><div class="nm">${esc(c.name)} ${c.cleared ? '🌟' : ''}</div>
       <div class="sub2">Lv.${c.lv} · ${c.classes.map((x) => clsOf(x).name).join(' → ')}</div>
       <div class="sub2">📍 ${esc(app.cat.zones[c.zone]?.name || '')}</div></div>
@@ -113,13 +113,15 @@ if (urlCode) $('#in-code').value = urlCode.toUpperCase();
 // 캐릭터 만들기
 const HAIRS = ['#3a2a20', '#7a4a28', '#c88848', '#f0d898', '#e8e8f0', '#d85858', '#5878c8', '#68a868', '#a878d8', '#f0a0c0'];
 const CLOTHS = ['#c86848', '#5878c8', '#58a058', '#e8c048', '#a868c8', '#e8e0d0', '#3a3a48', '#d88898', '#48a8a8', '#8a5a38'];
-const cr = { base: 'sw', hair: HAIRS[1], cloth: null, face: 0 };
+const cr = { base: 'sw', hair: HAIRS[1], cloth: null, face: 0, sex: 'm', hs: 'none', hc: '#5a3a28', ec: '#4a78d8' };
+const START_HAIR = { f: ['long', 'twin', 'pony', 'bob', 'buns'], m: ['none', 'spiky', 'ahoge', 'bob'] };
+const crLook = () => ({ cloth: cr.cloth || app.cat.base[cr.base].color, face: cr.face, sex: cr.sex, hair: cr.hs, hs: cr.hs, hc: cr.hc, ec: cr.ec, eyes: cr.sex === 'f' ? 'big' : 'round', brow: 'soft', mouth: 'smile' });
 $('#btn-new').onclick = () => { $('#creator').classList.remove('hidden'); renderCreator(); $('#cr-name').focus(); };
 $('#cr-cancel').onclick = () => $('#creator').classList.add('hidden');
 $('#cr-ok').onclick = () => {
   const name = $('#cr-name').value.trim();
   if (!name) return toast('이름을 적어 주세요.');
-  send({ t: 'newChar', name, base: cr.base, look: { hair: cr.hair, cloth: cr.cloth || app.cat.base[cr.base].color, face: cr.face } });
+  send({ t: 'newChar', name, base: cr.base, look: crLook() });
   $('#creator').classList.add('hidden'); $('#cr-name').value = '';
 };
 function renderCreator() {
@@ -130,8 +132,19 @@ function renderCreator() {
   const sw = (arr, key) => arr.map((c) => `<div class="sw ${(cr[key] || app.cat.base[cr.base].color) === c ? 'on' : ''}" data-k="${key}" data-v="${c}" style="background:${c}"></div>`).join('');
   $('#cr-cloth').innerHTML = sw([app.cat.base[cr.base].color, ...CLOTHS], 'cloth');
   $('#cr-face').innerHTML = BODIES[cr.base].map((n, i) => `<div class="sw body ${cr.face === i ? 'on' : ''}" data-k="face" data-v="${i}">${BODY_NAMES[n]}</div>`).join('');
-  for (const el of document.querySelectorAll('.cr-looks .sw')) el.onclick = () => { cr[el.dataset.k] = el.dataset.k === 'face' ? Number(el.dataset.v) : el.dataset.v; renderCreator(); };
-  const ok = W3.preview($('#cr-preview'), cr.base, cr.base, { hair: cr.hair, cloth: cr.cloth || app.cat.base[cr.base].color, face: cr.face });
+  const ST = app.cat.style;
+  $('#cr-sex').innerHTML = [['m', '🙋‍♂️ 남자'], ['f', '🙋‍♀️ 여자']].map(([v, n]) => `<div class="sw body ${cr.sex === v ? 'on' : ''}" data-k="sex" data-v="${v}">${n}</div>`).join('');
+  $('#cr-hs').innerHTML = START_HAIR[cr.sex].map((v) => `<div class="sw body ${cr.hs === v ? 'on' : ''}" data-k="hs" data-v="${v}">${ST.items.hair[v].n}</div>`).join('');
+  const csw = (arr, key) => arr.map((c) => `<div class="sw ${cr[key] === c ? 'on' : ''}" data-k="${key}" data-v="${c}" style="background:${c}"></div>`).join('');
+  $('#cr-hc').innerHTML = csw(ST.hairColors, 'hc');
+  $('#cr-ec').innerHTML = csw(ST.eyeColors, 'ec');
+  for (const el of document.querySelectorAll('.cr-looks .sw')) el.onclick = () => {
+    const k = el.dataset.k;
+    cr[k] = k === 'face' ? Number(el.dataset.v) : el.dataset.v;
+    if (k === 'sex') cr.hs = START_HAIR[cr.sex][0];
+    renderCreator();
+  };
+  const ok = W3.preview($('#cr-preview'), cr.base, cr.base, crLook());
   $('#cr-preview-wrap').classList.toggle('loading', !ok);
 }
 
@@ -260,6 +273,7 @@ window.addEventListener('keydown', (e) => {
     case 'KeyJ': case 'KeyL': toggleWin('quest'); break;
     case 'KeyM': toggleWin('map'); break;
     case 'KeyU': toggleWin('style'); break;
+    case 'KeyO': toggleWin('craft'); break;
     case 'KeyT': toggleWin('emote'); break;
     case 'KeyR': if (app.v && app.v.me.dead) cmd({ t: 'respawn' }); break;
     case 'Escape': if (Object.keys(app.wins).length) closeAllWins(); else toggleWin('menu'); break;
@@ -429,6 +443,8 @@ function interactable() {
     for (const q of map.chests || []) if (!ac.has(q.id)) cands.push({ d: Math.hypot(q.x - me.x, q.y - me.y), max: 2.6, label: '🎁 보물상자 열기', act: () => cmd({ t: 'act', id: q.id }) });
     for (const q of map.shrines || []) cands.push({ d: Math.hypot(q.x - me.x, q.y - me.y), max: 2.6, label: ac.has(q.id) ? `${app.cat.shrines[q.k].name} (다시 차오르는 중)` : `${app.cat.shrines[q.k].icon} ${app.cat.shrines[q.k].name} — ${app.cat.shrines[q.k].desc}`, act: () => cmd({ t: 'act', id: q.id }) });
     for (const q of map.nodes || []) if (!ac.has(q.id)) cands.push({ d: Math.hypot(q.x - me.x, q.y - me.y), max: 2.6, label: '💠 별조각 캐기', act: () => cmd({ t: 'act', id: q.id }) });
+    const gc = new Set(app.v.gc || []);
+    for (const q of map.gathers || []) { const G = app.cat.gather[q.k]; cands.push({ d: Math.hypot(q.x - me.x, q.y - me.y), max: 2.4, label: gc.has(q.id) ? `${G.icon} 다시 자라는 중…` : app.v.me.ga ? `${G.icon} ${G.verb}… (움직이면 멈춰요)` : `${G.icon} ${G.name} (가만히 서 있어야 해요)`, act: () => { if (!gc.has(q.id) && !app.v.me.ga) cmd({ t: 'gather', id: q.id }); } }); }
   }
   if (map.town) for (const n of npcsHere()) cands.push({ d: Math.hypot(n.x - me.x, n.y - me.y), max: 3.4, label: `${n.name}와(과) 이야기하기`, act: () => talk(n) });
   const best = cands.filter((c) => c.d < c.max).sort((a, b) => a.d - b.d)[0];
@@ -589,6 +605,8 @@ function drawMinimap() {
     const ac = new Set(app.v.ac || []); g.font = '10px sans-serif';
     for (const q of map.chests || []) if (!ac.has(q.id)) { const [x, y] = P(q.x, q.y); g.fillText('🎁', x, y); }
     for (const q of map.shrines || []) { const [x, y] = P(q.x, q.y); g.globalAlpha = ac.has(q.id) ? 0.35 : 1; g.fillText(app.cat.shrines[q.k].icon, x, y); g.globalAlpha = 1; }
+    const gc = new Set(app.v.gc || []);
+    for (const q of map.gathers || []) if (!gc.has(q.id)) { const [x, y] = P(q.x, q.y); g.fillStyle = { herb: '#90e070', ore: '#ffb860', fish: '#70c8ff', wood: '#c89060' }[q.k]; g.beginPath(); g.arc(x, y, 1.6, 0, 7); g.fill(); }
     for (const q of map.nodes || []) if (!ac.has(q.id)) { const [x, y] = P(q.x, q.y); g.fillStyle = '#80e8ff'; g.beginPath(); g.moveTo(x, y - 3); g.lineTo(x + 2.5, y); g.lineTo(x, y + 3); g.lineTo(x - 2.5, y); g.fill(); }
     g.font = '12px sans-serif';
   }
@@ -609,8 +627,8 @@ function drawMinimap() {
 }
 
 // ───────────── 창 ─────────────
-const WIN_TITLES = { emote: '😊 감정 표현', char: '👤 캐릭터', inv: '🎒 가방', skill: '📘 스킬', quest: '📜 퀘스트', map: '🗺 세계 지도', menu: '⚙ 메뉴', shop: '💰 잡화상 마르타', master: '🎓 교관 이든', warp: '✨ 별의 석상', story: '💬 장로 한나', style: '👗 옷장 · 의상실', trade: '🤝 교환' };
-const WIN_POS = { emote: [420, 380], char: [20, 120], inv: [-1, 120], skill: [420, 90], quest: [420, 120], map: [420, 100], menu: [420, 140], shop: [20, 120], master: [380, 90], warp: [420, 120], story: [420, 150], style: [380, 80], trade: [380, 120] };
+const WIN_TITLES = { emote: '😊 감정 표현', char: '👤 캐릭터', inv: '🎒 가방', skill: '📘 스킬', quest: '📜 퀘스트', map: '🗺 세계 지도', menu: '⚙ 메뉴', shop: '💰 잡화상 마르타', master: '🎓 교관 이든', warp: '✨ 별의 석상', story: '💬 장로 한나', style: '👗 옷장 · 의상실', trade: '🤝 교환', craft: '⚒ 채집 · 제작' };
+const WIN_POS = { emote: [420, 380], char: [20, 120], inv: [-1, 120], skill: [420, 90], quest: [420, 120], map: [420, 100], menu: [420, 140], shop: [20, 120], master: [380, 90], warp: [420, 120], story: [420, 150], style: [380, 80], trade: [380, 120], craft: [400, 70] };
 document.querySelectorAll('.mini-btns button').forEach((b) => { b.onclick = () => toggleWin(b.dataset.w); });
 function toggleWin(k) { if (app.wins[k]) closeWin(k); else { if (k === 'style') app.style = null; openWin(k); } Sound.play('click'); }
 function closeWin(k) { if (k === 'trade' && !app.tradeClosing && app.sheet?.trade) cmd({ t: 'trade', act: 'cancel' }); const w = app.wins[k]; if (w) { w.remove(); delete app.wins[k]; } hideTip(); }
@@ -620,7 +638,7 @@ function openWin(k) {
   if (app.wins[k]) { renderWin(k); return; }
   if (k === 'shop' && !app.wins.inv) openWin('inv');
   const w = document.createElement('div');
-  w.className = 'win panel' + (['skill', 'master', 'map', 'style'].includes(k) ? ' wide' : '');
+  w.className = 'win panel' + (['skill', 'master', 'map', 'style', 'craft'].includes(k) ? ' wide' : '');
   w.innerHTML = `<div class="wh">${WIN_TITLES[k]}<button class="x small">✕</button></div><div class="wb"></div>`;
   const [x, y] = WIN_POS[k];
   w.style.left = (x < 0 ? window.innerWidth - 420 : Math.min(x, window.innerWidth - 400)) + 'px';
@@ -643,7 +661,7 @@ function renderWin(k) {
   const w = app.wins[k];
   if (!w) return;
   const body = w.querySelector('.wb');
-  const fn = { char: winChar, inv: winInv, skill: winSkill, quest: winQuest, map: winMap, menu: winMenu, shop: winShop, master: winMaster, warp: winWarp, story: winStory, style: winStyle, trade: winTrade, emote: winEmote }[k];
+  const fn = { char: winChar, inv: winInv, skill: winSkill, quest: winQuest, map: winMap, menu: winMenu, shop: winShop, master: winMaster, warp: winWarp, story: winStory, style: winStyle, trade: winTrade, emote: winEmote, craft: winCraft }[k];
   const sc = body.scrollTop;
   body.innerHTML = fn();
   body.scrollTop = sc;
@@ -842,6 +860,45 @@ function winEmote() {
   return `<div class="emo-grid">${app.cat.style.emotes.map((e, i) => `<button class="emo" data-emo="${i}">${e}</button>`).join('')}</div><p class="hint">T 키로 열고 닫아요. 머리 위에 말풍선처럼 떠요.</p>`;
 }
 function myEq() { return app.v?.ps.find((p) => p.id === app.you)?.eq; }
+/** 가진 강화 주문서 중 이 장비에 쓸 수 있는 가장 약한 것 */
+function scrollBtn(it) {
+  const s = app.sheet, en = it.en || 0;
+  const sc = Object.values(app.cat.cons).filter((c) => c.enh && (s.cons?.[c.id] || 0) > 0 && en < 2 + c.enh * 2).sort((a, b) => a.enh - b.enh)[0];
+  return sc ? `<button class="small" data-enh="${it.uid}" data-scr="${sc.id}" title="${esc(sc.desc)}">📃 주문서 (${s.cons[sc.id]})</button>` : '';
+}
+function winCraft() {
+  const s = app.sheet, C = app.cat, town = app.cat.maps[app.v.z]?.town;
+  const tab = app.craftTab || 'mats';
+  const mats = s.mats || {}, cons = s.cons || {};
+  const matCell = (k, need) => { const M = C.mats[k], have = mats[k] || 0; return `<span class="mat ${need != null && have < need ? 'lack' : ''}" title="${esc(M.name)}">${M.icon}<small>${esc(M.name)}</small> ${need != null ? `${have}/${need}` : have}</span>`; };
+  const tabs = `<div class="tabs">${[['mats', '🧺 재료'], ['prof', '📚 제작 기술'], ['cons', '🍱 먹을 것 · 주문서'], ...Object.keys(s.profs || {}).map((k) => [k, `${C.profs[k].icon} ${C.profs[k].name}`])].map(([k, n]) => `<button class="small ${tab === k ? 'primary' : ''}" data-ctab="${k}">${n}</button>`).join('')}</div>`;
+  let body = '';
+  if (tab === 'mats') {
+    const have = Object.keys(mats).filter((k) => mats[k] > 0 && C.mats[k]);
+    body = `<p class="hint">사냥터 양옆의 꽃 들판(몬스터가 오지 않는 곳)에서 약초 🌿 · 광석 ⛏️ · 낚시 🎣 · 나무 🪓 를 [F]로 모아요. 🔮 정수는 몬스터가 가끔 떨어뜨려요. 맞거나 움직이면 멈춰요.</p>
+      <h3>채집 숙련도</h3><div class="mats">${Object.entries(C.gather).map(([k, G]) => `<span class="mat">${G.icon} ${G.name} <b>Lv.${s.glv?.[k] || 1}</b></span>`).join('')}</div>
+      <h3>가진 재료</h3><div class="mats">${have.length ? have.map((k) => matCell(k)).join('') : '<span class="hint">아직 없어요.</span>'}</div>`;
+  } else if (tab === 'prof') {
+    const mine = Object.keys(s.profs || {});
+    body = `<p class="hint">다섯 가지 중 <b>두 가지</b>를 배울 수 있어요. 만들 때마다 기술 레벨이 오르고, 5레벨마다 다음 장의 재료로 더 좋은 걸 만들 수 있어요. ${town ? '' : '<b>배우기 · 만들기는 마을에서만 돼요.</b>'}</p>
+      ${Object.entries(C.profs).map(([k, P]) => { const pr = s.profs?.[k]; return `<div class="shop-item"><span class="ic">${P.icon}</span><span class="nm">${P.name} ${pr ? `<b>Lv.${pr.lv}</b> <span class="hint">(${pr.exp}/${C.profNeed[pr.lv]})</span>` : ''}<br><span class="hint">${esc(P.desc)}</span></span>${pr ? `<button class="small" data-forget="${k}">잊기</button>` : `<button class="small primary" data-learn="${k}" ${!town || mine.length >= 2 ? 'disabled' : ''}>배우기</button>`}</div>`; }).join('')}`;
+  } else if (tab === 'cons') {
+    const have = Object.keys(cons).filter((k) => cons[k] > 0 && C.cons[k]);
+    body = have.length ? have.map((k) => { const c = C.cons[k]; return `<div class="shop-item"><span class="ic">${c.icon}</span><span class="nm">${esc(c.name)} ×${cons[k]}<br><span class="hint">${esc(c.desc)}</span></span>${c.buff ? `<button class="small primary" data-use="${k}">사용</button>` : '<span class="hint">상점 강화에서 써요</span>'}</div>`; }).join('') : '<p class="hint">요리 · 연금술 · 주문서 기술로 만들 수 있어요.</p>';
+  } else if (C.profs[tab]) {
+    const pr = s.profs[tab];
+    const list = Object.values(C.recipes).filter((r) => r.prof === tab);
+    body = `<p class="hint">${C.profs[tab].icon} ${C.profs[tab].name} Lv.${pr.lv} — ${town ? '마을 작업대에서 만들 수 있어요.' : '<b>마을에서만 만들 수 있어요.</b>'}</p>` + list.map((r) => {
+      const o = r.out, nm = o.cons ? C.cons[o.cons].name : o.pot ? C.potions[o.pot].name : o.mat ? C.mats[o.mat].name : `✦ ${r.g}장 ${{ weapon: '무기', armor: '갑옷', ring: '반지', amulet: '목걸이' }[o.gear]} (희귀~영웅)`;
+      const ic = o.cons ? C.cons[o.cons].icon : o.pot ? C.potions[o.pot].icon : o.mat ? C.mats[o.mat].icon : { weapon: '🗡', armor: '🥋', ring: '💍', amulet: '📿' }[o.gear];
+      const desc = o.cons ? C.cons[o.cons].desc : o.pot ? C.potions[o.pot].desc : '';
+      const ok = pr.lv >= r.lv && Object.entries(r.mats).every(([k, v]) => (mats[k] || 0) >= v) && s.silver >= (r.silver || 0);
+      return `<div class="shop-item recipe ${pr.lv < r.lv ? 'locked' : ''}"><span class="ic">${ic}</span><span class="nm">${esc(nm)}${o.n > 1 ? ` ×${o.n}` : ''} <span class="hint">${r.g}장 · 필요 Lv.${r.lv}${desc ? ' · ' + esc(desc) : ''}</span><br>${Object.entries(r.mats).map(([k, v]) => matCell(k, v)).join('')}${r.silver ? ` <span class="mat">🪙${r.silver.toLocaleString()}</span>` : ''}</span>
+        <button class="small primary" data-craft="${r.id}" data-n="1" ${ok && town ? '' : 'disabled'}>만들기</button>${o.gear ? '' : `<button class="small" data-craft="${r.id}" data-n="5" ${ok && town ? '' : 'disabled'}>×5</button>`}</div>`;
+    }).join('');
+  }
+  return tabs + body;
+}
 function winShop() {
   const s = app.sheet;
   if (!s.shop) return '<p>상인 곁으로 가세요.</p>';
@@ -850,7 +907,7 @@ function winShop() {
   const sum = (it) => Object.entries(it.s).map(([k, v]) => `${app.cat.bonusNames[k] || k} +${v}`).slice(0, 4).join(' · ');
   const gear = s.shop.map((g) => `<div class="shop-item" data-tip="item:${g.uid}"><span class="ic">${g.icon}</span><span class="nm tc${g.rarity}">${esc(g.name)} <span class="hint">Lv.${g.lv} · ${esc(sum(g))}</span></span><b class="hint">🪙${g.cost.toLocaleString()}</b><button class="small" data-buy="${g.uid}">사기</button></div>`).join('');
   const enh = Object.values(s.equip).filter(Boolean).map((it) => { const en = it.en || 0, c = app.cat.enhance; const cost = { silver: Math.round((it.price || 100) * (1 + en) * 1.5), shards: 1 + en * 2 };
-    return `<div class="shop-item" data-tip="item:${it.uid}"><span class="ic">${it.icon}</span><span class="nm tc${it.rarity}">${esc(it.name)}</span>${en >= c.max ? '<b class="hint">최대 강화</b>' : `<span class="hint">+${en + 1} · 성공 ${Math.round(c.chance[en] * 100)}% · 🪙${cost.silver.toLocaleString()} 💠${cost.shards}</span><button class="small primary" data-enh="${it.uid}">강화</button>`}</div>`; }).join('');
+    return `<div class="shop-item" data-tip="item:${it.uid}"><span class="ic">${it.icon}</span><span class="nm tc${it.rarity}">${esc(it.name)}</span>${en >= c.max ? '<b class="hint">최대 강화</b>' : `<span class="hint">+${en + 1} · 성공 ${Math.round(c.chance[en] * 100)}% · 🪙${cost.silver.toLocaleString()} 💠${cost.shards}</span><button class="small primary" data-enh="${it.uid}">강화</button>${scrollBtn(it)}`}</div>`; }).join('');
   return `<p class="hint">${esc(npcLine('shop'))}</p><div class="money"><span>🪙 ${s.silver.toLocaleString()}</span><span>💠 별조각 ${s.shards}</span></div>
     <h3>물약 <span class="hint">(마을마다 파는 물약이 달라요)</span></h3>${pots}
     <h3>장비 <span class="hint">(희귀·영웅 등급 · 5분마다 새 물건이 들어와요)</span></h3>${gear || '<p class="hint">다 팔렸어요. 곧 새 물건이 들어와요.</p>'}
@@ -890,7 +947,12 @@ function bindWin(k, body) {
   for (const b of body.querySelectorAll('[data-warp]')) b.onclick = () => { cmd({ t: 'warp', zone: Number(b.dataset.warp) }); closeWin('warp'); };
   for (const b of body.querySelectorAll('[data-buypot]')) b.onclick = () => { cmd({ t: 'buy', pot: b.dataset.buypot, n: Number(b.dataset.n) }); Sound.play('coin'); };
   for (const b of body.querySelectorAll('[data-buy]')) b.onclick = () => { cmd({ t: 'buy', uid: b.dataset.buy }); Sound.play('coin'); hideTip(); };
-  for (const b of body.querySelectorAll('[data-enh]')) b.onclick = () => { cmd({ t: 'enhance', uid: b.dataset.enh }); Sound.play('buff'); };
+  for (const b of body.querySelectorAll('[data-enh]')) b.onclick = () => { cmd({ t: 'enhance', uid: b.dataset.enh, scroll: b.dataset.scr || undefined }); Sound.play('buff'); };
+  for (const b of body.querySelectorAll('[data-learn]')) b.onclick = () => { cmd({ t: 'learnProf', k: b.dataset.learn }); Sound.play('buff'); };
+  for (const b of body.querySelectorAll('[data-forget]')) b.onclick = () => { if (confirm('이 기술을 잊을까요? 레벨도 사라져요.')) cmd({ t: 'forgetProf', k: b.dataset.forget }); };
+  for (const b of body.querySelectorAll('[data-craft]')) b.onclick = () => { cmd({ t: 'craft', id: b.dataset.craft, n: Number(b.dataset.n) || 1 }); Sound.play('buff'); };
+  for (const b of body.querySelectorAll('[data-use]')) b.onclick = () => { cmd({ t: 'useCons', id: b.dataset.use }); Sound.play('potion'); };
+  for (const b of body.querySelectorAll('[data-ctab]')) b.onclick = () => { app.craftTab = b.dataset.ctab; renderWin('craft'); };
   for (const b of body.querySelectorAll('[data-sellall]')) b.onclick = () => { if (confirm('정말 한꺼번에 팔까요?')) { cmd({ t: 'sellAll', rarity: Number(b.dataset.sellall) }); Sound.play('coin'); } };
   for (const b of body.querySelectorAll('[data-adv]')) b.onclick = () => { const c = clsOf(b.dataset.adv); if (app.sheet.canAdvance && confirm(`「${c.name}」(으)로 전직할까요? 되돌릴 수 없어요.`)) { cmd({ t: 'advance', cls: b.dataset.adv }); closeWin('master'); } };
   if (k === 'trade') {

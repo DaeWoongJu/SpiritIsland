@@ -65,7 +65,8 @@ function buildTown(z) {
 }
 
 function buildField(z) {
-  const [w, h] = z.size;
+  // 가운데는 사냥터(길 · 몬스터), 양옆은 몬스터가 없는 한적한 들판(채집 · 낚시 · 광물)
+  const cw = z.size[0], w = Math.round(cw * 1.6), h = z.size[1];
   const r = rng(1000 + z.id * 97);
   const cx = w / 2;
   // 위쪽은 벽으로 막힌 보스 방(던전), 아래쪽은 사냥터. 보스 방은 문(차원문)으로 들어가요
@@ -77,7 +78,7 @@ function buildField(z) {
   const steps = Math.max(6, Math.round(h / 14));
   for (let i = 1; i < steps; i++) {
     const y = h - 4 - (i / steps) * (h - 4 - (gate.y + 3));
-    path.push([cx + (r() - 0.5) * w * 0.55, y]);
+    path.push([cx + (r() - 0.5) * cw * 0.55, y]);
   }
   path.push([cx, gate.y + 2], [cx, gate.y]);
 
@@ -87,7 +88,7 @@ function buildField(z) {
   let tries = 0;
   const want = Math.min(24, Math.round((w * h) / 520)); // 넓은 지역일수록 무리가 많음
   while (spawns.length < want && tries++ < 5000) {
-    const x = 6 + r() * (w - 12), y = gate.y + 4 + r() * (h - gate.y - 12);
+    const x = cx - cw / 2 + 6 + r() * (cw - 12), y = gate.y + 4 + r() * (h - gate.y - 12);
     const d = distToPath(path, x, y);
     if (d < 3 || d > 13) continue;
     if (spawns.some((s) => Math.hypot(s.x - x, s.y - y) < 9)) continue;
@@ -148,9 +149,20 @@ function buildField(z) {
   const SHR = ['atk', 'spd', 'exp', 'luck'];
   const shrines = spots(2, 2.5, 7, 12).map((q, i) => ({ id: 's' + i, k: SHR[(z.id + i) % SHR.length], ...q }));
   const nodes = spots(Math.round(4 + area2 * 2), 3, 18, 6).map((q, i) => ({ id: 'n' + i, ...q }));
+  // 채집터: 양옆 들판, 몬스터 무리에서 멀리
+  const mx0 = cx - cw / 2 - 1, mx1 = cx + cw / 2 + 1;
+  const gathers = []; let gt = 0;
+  const GK = ['herb', 'ore', 'fish', 'wood'];
+  const gWant = Math.round(((w - cw) * (h - wallY)) / 85);
+  while (gathers.length < gWant && gt++ < 6000) {
+    const left = r() < 0.5, x = left ? 4 + r() * (mx0 - 7) : mx1 + 3 + r() * (w - mx1 - 7), y = wallY + 6 + r() * (h - wallY - 12);
+    if (spawns.some((q) => Math.hypot(q.x - x, q.y - y) < 12) || gathers.some((q) => Math.hypot(q.x - x, q.y - y) < 4)) continue;
+    if (props.some((q) => q.r && Math.hypot(q.x - x, q.y - y) < q.r + 1.5)) continue;
+    gathers.push({ id: 'g' + gathers.length, k: GK[Math.floor(r() * 4)], x, y });
+  }
   const bossName = D.MOBS[z.boss].name;
   return {
-    id: z.id, name: z.name, theme: z.theme, w, h, path, props, spawns, arena, wallY, chests, shrines, nodes,
+    id: z.id, name: z.name, theme: z.theme, w, h, path, props, spawns, arena, wallY, chests, shrines, nodes, gathers, meadow: [mx0, mx1],
     portals: [
       { id: 'back', x: cx, y: h - 2.2, to: z.id - 1, label: D.ZONES[z.id - 1].name },
       { id: 'boss', x: gate.x, y: gate.y, to: z.id, label: `보스 던전 · ${bossName}`, dungeon: true },

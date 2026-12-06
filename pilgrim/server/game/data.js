@@ -756,8 +756,72 @@ const EVENTS = {
   golden: { name: '🐰 황금 토끼 사냥', desc: '도망치는 황금 토끼를 60초 안에 잡아요!', dur: 60, need: 1 },
 };
 
+// ───────── 채집 · 제작 ─────────
+/** 채집 종류 (필드 양옆의 한적한 들판에 있어요 — 몬스터 무리와 멀리 떨어짐) */
+const GATHER = {
+  herb: { name: '약초 캐기', verb: '약초를 캐는 중', icon: '🌿', time: 2.2, rare: ['gem', 0] },
+  ore: { name: '광물 캐기', verb: '곡괭이질 중', icon: '⛏️', time: 2.8, rare: ['gem', 0.08] },
+  fish: { name: '낚시', verb: '낚싯대를 드리우는 중', icon: '🎣', time: 3.2, rare: ['pearl', 0.07] },
+  wood: { name: '나무 베기', verb: '나무를 베는 중', icon: '🪓', time: 2.5, rare: ['amber', 0.06] },
+};
+const MAT_NAMES = {
+  herb: ['들꽃 약초', '늪 이끼풀', '바다 해초', '별빛 꽃'], ore: ['구리 원석', '사막 은광석', '심해 청광석', '별철 원석'],
+  fish: ['은빛 붕어', '늪 메기', '무지개 참치', '별고래 치어'], wood: ['참나무 가지', '버드나무 가지', '산호 나뭇가지', '성운 나무껍질'],
+  ess: ['몬스터 정수', '꿈결 정수', '심해 정수', '창세 정수'],
+};
+const MAT_ICONS = { herb: '🌿', ore: '🪨', fish: '🐟', wood: '🪵', ess: '🔮' };
+const MATS = {
+  gem: { name: '반짝이는 원석', icon: '💎', g: 0 }, pearl: { name: '무지개 진주', icon: '🫧', g: 0 }, amber: { name: '호박 수액', icon: '🍯', g: 0 },
+};
+for (const [k, names] of Object.entries(MAT_NAMES)) names.forEach((n, i) => { MATS[k + (i + 1)] = { name: n, icon: MAT_ICONS[k], g: i + 1, kind: k }; });
+/** 제작 기술 (둘까지 배울 수 있음) */
+const PROFS = {
+  cook: { name: '요리', icon: '🍳', desc: '물고기 · 약초로 음식을 만들어요. 먹으면 10분 동안 강해져요.' },
+  alch: { name: '연금술', icon: '⚗️', desc: '약초로 물약 · 영약을 빚어요. 상점보다 싸고 행운의 물약도 있어요.' },
+  smith: { name: '대장장이', icon: '⚒️', desc: '광석 · 나무로 희귀 이상의 무기 · 갑옷을 두드려 만들어요.' },
+  jewel: { name: '세공', icon: '💍', desc: '원석을 다듬어 반지 · 목걸이를 만들어요.' },
+  scroll: { name: '주문서', icon: '📜', desc: '정수로 강화 주문서(실패 없는 강화)와 힘의 주문서를 써요.' },
+};
+const PROF_MAX = 20;
+const profNeed = (lv) => 20 + lv * 15;
+/** 먹거나 쓰는 것 (요리 · 영약 · 주문서) — buff: 지속 버프 */
+const CONS = {};
+const RECIPES = {};
+const CH_FOOD = [['구운 붕어 꼬치', '약초 생선찜', '들꽃 파이'], ['메기 매운탕', '이끼 스튜', '꿈결 타르트'], ['무지개 초밥', '해초 수프', '진주 푸딩'], ['별고래 스테이크', '별빛 꽃전골', '성운 케이크']];
+for (let g = 1; g <= 4; g++) {
+  const L = (g - 1) * 5 + 1, m = (k) => k + g;
+  const F = CH_FOOD[g - 1];
+  CONS['food_atk' + g] = { name: F[0], icon: ['🍢', '🍲', '🍣', '🥩'][g - 1], buff: { id: 'food', v: { patk: 0.05 + 0.03 * g, matk: 0.05 + 0.03 * g, crit: g }, dur: 600 }, desc: `공격력 +${Math.round((0.05 + 0.03 * g) * 100)}%, 치명타 +${g} (10분)` };
+  CONS['food_def' + g] = { name: F[1], icon: ['🐟', '🥣', '🍜', '🍱'][g - 1], buff: { id: 'food', v: { def: 0.08 + 0.04 * g, mdef: 0.08 + 0.04 * g, regen: 0.002 + 0.001 * g }, dur: 600 }, desc: `방어력 +${Math.round((0.08 + 0.04 * g) * 100)}%, 체력 재생 (10분)` };
+  CONS['food_exp' + g] = { name: F[2], icon: ['🥧', '🍰', '🍮', '🎂'][g - 1], buff: { id: 'food', v: { exp: 0.1 + 0.05 * g }, dur: 600 }, desc: `경험치 +${Math.round((0.1 + 0.05 * g) * 100)}% (10분)` };
+  CONS['elix' + g] = { name: ['바람의 영약', '안개의 영약', '물결의 영약', '별바람 영약'][g - 1], icon: '🧪', buff: { id: 'elix', v: { spd: 0.08 + 0.02 * g, aspd: 0.06 + 0.03 * g }, dur: 300 }, desc: `이동 속도 +${Math.round((0.08 + 0.02 * g) * 100)}%, 공격 속도 +${Math.round((0.06 + 0.03 * g) * 100)}% (5분)` };
+  CONS['lucky' + g] = { name: ['행운의 물약', '달빛 행운 물약', '진주빛 행운 물약', '별빛 행운 물약'][g - 1], icon: '🍀', buff: { id: 'luck', v: { luck: 1, exp: 0.05 * g }, dur: 300 }, desc: `장비가 두 배로 잘 나와요, 경험치 +${5 * g}% (5분)` };
+  CONS['pow' + g] = { name: ['힘의 주문서', '꿈의 주문서', '해일의 주문서', '창세의 주문서'][g - 1], icon: '📜', buff: { id: 'scroll', v: { patk: 0.1 + 0.05 * g, matk: 0.1 + 0.05 * g, dmgRed: 0.03 * g }, dur: 300 }, desc: `공격력 +${Math.round((0.1 + 0.05 * g) * 100)}%, 받는 피해 -${3 * g}% (5분)` };
+  CONS['escroll' + g] = { name: ['강화 주문서', '달빛 강화 주문서', '심해 강화 주문서', '창세 강화 주문서'][g - 1], icon: '📃', enh: g, desc: `강화할 때 쓰면 +${2 + g * 2}강까지는 반드시 성공해요 (별조각 필요 없음)` };
+  const R = (id, prof, out, mats, extra = {}) => { RECIPES[id] = { id, prof, g, lv: L, out, mats, ...extra }; };
+  R('c_atk' + g, 'cook', { cons: 'food_atk' + g, n: 2 }, { [m('fish')]: 2, [m('herb')]: 1 });
+  R('c_def' + g, 'cook', { cons: 'food_def' + g, n: 2 }, { [m('herb')]: 2, [m('wood')]: 1 });
+  R('c_exp' + g, 'cook', { cons: 'food_exp' + g, n: 2 }, { [m('fish')]: 1, [m('herb')]: 2, [m('ess')]: 1 });
+  R('a_hp' + g, 'alch', { pot: potKey('hp', g), n: 5 }, { [m('herb')]: 3 });
+  R('a_sp' + g, 'alch', { pot: potKey('sp', g), n: 5 }, { [m('herb')]: 2, [m('fish')]: 1 });
+  R('a_elix' + g, 'alch', { cons: 'elix' + g, n: 1 }, { [m('herb')]: 2, amber: 1 });
+  R('a_luck' + g, 'alch', { cons: 'lucky' + g, n: 1 }, { [m('herb')]: 2, [m('ess')]: 2 });
+  R('s_wep' + g, 'smith', { gear: 'weapon' }, { [m('ore')]: 6, [m('wood')]: 2, [m('ess')]: 2 }, { silver: 300 * g * g });
+  R('s_arm' + g, 'smith', { gear: 'armor' }, { [m('ore')]: 5, [m('wood')]: 1, [m('ess')]: 2 }, { silver: 300 * g * g });
+  R('j_ring' + g, 'jewel', { gear: 'ring' }, { [m('ore')]: 3, gem: 1, [m('ess')]: 1 }, { silver: 250 * g * g });
+  R('j_amul' + g, 'jewel', { gear: 'amulet' }, { [m('ore')]: 2, pearl: 1, [m('ess')]: 2 }, { silver: 250 * g * g });
+  R('j_gem' + g, 'jewel', { mat: 'gem', n: 1 }, { [m('ore')]: 4 });
+  R('r_enh' + g, 'scroll', { cons: 'escroll' + g, n: 1 }, { [m('ess')]: 3, [m('wood')]: 1, [m('herb')]: 1 });
+  R('r_pow' + g, 'scroll', { cons: 'pow' + g, n: 1 }, { [m('ess')]: 2, [m('herb')]: 1, amber: 1 });
+}
+for (const [k, c] of Object.entries(CONS)) c.id = k;
+/** 공격하지 않는 순한 몬스터 (먼저 때리면 반격) */
+const PASSIVE = ['shroom', 'bunny', 'wolf', 'turtle', 'crab', 'bogshroom', 'bogtree', 'scarab', 'cloudsp', 'seacrab', 'jelly', 'bonedeer', 'aurdeer', 'nebshroom', 'windsp', 'icewolf'];
+for (const k of PASSIVE) if (MOBS[k]) MOBS[k].passive = true;
+
 module.exports = {
   CHAPTERS, MAX_LV, CLASS_MAX, MAX_RANK, SKILL_MAX, STATS, STAT_NAMES, STAT_DESC, expNeed, classNeed,
   BASE, CLASSES, SKILLS, ADVANCE, LINES, advOptions, PETS, MOBS, mobStats, ZONES, THEMES, NPCS, QUESTS,
   RARITY, ITEM_BASES, TIER_NAMES, BONUS_KEYS, BONUS_NAMES, POTIONS, potKey, ENHANCE, SHRINES, EVENTS, STYLE,
+  GATHER, MATS, PROFS, PROF_MAX, profNeed, CONS, RECIPES,
 };

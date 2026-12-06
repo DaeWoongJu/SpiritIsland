@@ -53,8 +53,8 @@ const Chars = {
 const round1 = (v) => Math.round(v * 10) / 10;
 const CATALOG = {
   base: D.BASE, classes: D.CLASSES, advance: D.ADVANCE, pets: D.PETS, zones: D.ZONES, themes: D.THEMES, npcs: D.NPCS, quests: D.QUESTS,
-  potions: D.POTIONS, enhance: D.ENHANCE, shrines: D.SHRINES, chapters: D.CHAPTERS, rarity: D.RARITY, style: D.STYLE, statNames: D.STAT_NAMES, statDesc: D.STAT_DESC, bonusNames: D.BONUS_NAMES, colors: COLORS,
-  mobs: Object.fromEntries(Object.entries(D.MOBS).map(([k, m]) => [k, { id: k, name: m.name, shape: m.shape, color: m.color, c2: m.c2, size: m.size, boss: !!m.boss, fly: !!m.fly, ai: m.ai }])),
+  potions: D.POTIONS, enhance: D.ENHANCE, gather: D.GATHER, mats: D.MATS, profs: D.PROFS, cons: D.CONS, recipes: D.RECIPES, profNeed: Array.from({ length: D.PROF_MAX + 1 }, (_, i) => D.profNeed(i)), profMax: D.PROF_MAX, shrines: D.SHRINES, chapters: D.CHAPTERS, rarity: D.RARITY, style: D.STYLE, statNames: D.STAT_NAMES, statDesc: D.STAT_DESC, bonusNames: D.BONUS_NAMES, colors: COLORS,
+  mobs: Object.fromEntries(Object.entries(D.MOBS).map(([k, m]) => [k, { id: k, name: m.name, shape: m.shape, color: m.color, c2: m.c2, size: m.size, boss: !!m.boss, fly: !!m.fly, ai: m.ai, passive: !!m.passive }])),
   consts: { maxLv: D.MAX_LV, classMax: D.CLASS_MAX, maxRank: D.MAX_RANK, skillMax: D.SKILL_MAX, invMax: 40 },
   maps: MAPS.map((m) => ({ ...m, props: m.props.map((p) => ({ ...p, x: round1(p.x), y: round1(p.y), r: round1(p.r), s: round1(p.s), rot: round1(p.rot) })) })),
 };
@@ -268,7 +268,7 @@ wss.on('connection', (ws) => {
         if (!D.BASE[msg.base]) return fail('클래스를 고르세요.');
         if (Chars.list().some((c) => c.name === name)) return fail('같은 이름의 캐릭터가 이미 있어요.');
         const hex = (v, d) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : d);
-        const c = newChar({ id: 'c' + crypto.randomBytes(6).toString('hex'), name, base: msg.base, look: { hair: hex(msg.look?.hair, '#5a3a28'), cloth: hex(msg.look?.cloth, D.BASE[msg.base].color), face: Math.abs(Number(msg.look?.face) | 0) % 5 } });
+        const c = newChar({ id: 'c' + crypto.randomBytes(6).toString('hex'), name, base: msg.base, look: { cloth: hex(msg.look?.cloth, D.BASE[msg.base].color), face: Math.abs(Number(msg.look?.face) | 0) % 5, sex: msg.look?.sex, hs: msg.look?.hs, hc: hex(msg.look?.hc, undefined), ec: hex(msg.look?.ec, undefined) } });
         Chars.save(c);
         send(ws, { t: 'chars', chars: Chars.list(), made: c.id });
         break;

@@ -127,7 +127,7 @@ h3 { color: var(--gold2); font-size: 1.2em; }
 .mini-name { text-align: center; font-family: var(--title); font-size: 15px; color: var(--gold2); }
 #minimap { display: block; width: 180px; height: 180px; border-radius: 6px; background: #000; }
 .mini-btns { display: flex; justify-content: space-between; margin-top: 4px; }
-.mini-btns button { padding: 2px 0; width: 29px; font-size: 15px; }
+.mini-btns button { padding: 2px 0; flex: 1; min-width: 0; font-size: 14px; }
 .tracker { position: absolute; right: 12px; top: 252px; width: 230px; background: #1c1824c8; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; }
 .tracker b { color: var(--gold2); font-family: var(--title); font-size: 14px; font-weight: 400; }
 .tracker .prog { color: var(--green); font-weight: 700; }
@@ -274,3 +274,11 @@ h3 { color: var(--gold2); font-size: 1.2em; }
 @keyframes evglow { 50% { box-shadow: 0 0 12px rgba(255,210,100,0.6); } }
 .st-card.ev { border-color: #ff9ad8; background: linear-gradient(160deg, rgba(255,150,220,0.18), rgba(255,230,120,0.12)); }
 .st-card i.evt { color: #ffb0e8; }
+
+/* 채집 · 제작 */
+.mats { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.mat { display: inline-flex; align-items: center; gap: 3px; background: rgba(255,240,210,.12); border-radius: 8px; padding: 1px 6px; font-size: 12px; margin: 1px 2px; }
+.mat small { opacity: .8; }
+.mat.lack { color: #ff9a8a; }
+.recipe.locked { opacity: .5; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }

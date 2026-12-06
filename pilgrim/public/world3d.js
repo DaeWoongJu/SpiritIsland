@@ -216,6 +216,21 @@ function paintGround(map, theme) {
     grd.addColorStop(0, col + 'aa'); grd.addColorStop(1, col + '00');
     g.fillStyle = grd; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
   }
+  // 양옆 채집 들판: 조금 밝은 바탕 + 꽃 점 (몬스터가 오지 않는 곳)
+  if (map.meadow) {
+    const [m0, m1] = map.meadow, top = (map.wallY || 0) + 3;
+    for (const [a, b] of [[0, m0], [m1, map.w]]) {
+      const grd = g.createLinearGradient(a * PX, 0, b * PX, 0);
+      const lc = shade(theme.ground, 1.12);
+      if (a === 0) { grd.addColorStop(0, lc + 'aa'); grd.addColorStop(0.85, lc + '88'); grd.addColorStop(1, lc + '00'); } else { grd.addColorStop(0, lc + '00'); grd.addColorStop(0.15, lc + '88'); grd.addColorStop(1, lc + 'aa'); }
+      g.fillStyle = grd; g.fillRect(a * PX, top * PX, (b - a) * PX, (map.h - top) * PX);
+      for (let i = 0; i < (b - a) * (map.h - top) / 3; i++) {
+        g.fillStyle = ['#fff4d0', '#ffd0e0', '#e0d0ff', '#fff'][Math.floor(rnd() * 4)]; g.globalAlpha = 0.7;
+        g.beginPath(); g.arc((a + rnd() * (b - a)) * PX, (top + rnd() * (map.h - top)) * PX, 0.9 + rnd() * 1.3, 0, 7); g.fill();
+      }
+      g.globalAlpha = 1;
+    }
+  }
   // 길
   const drawPath = (pts, width, col, alpha) => {
     g.strokeStyle = col; g.globalAlpha = alpha; g.lineWidth = width * PX; g.lineCap = 'round'; g.lineJoin = 'round';
@@ -370,7 +385,7 @@ function classLook(cat, base, cls, look) {
   const hatOver = { guardian: 'band', berserker: 'band', lancer: 'band', dancer: 'band', priest: 'halo', monk: 'band', exorcist: 'hood', oracle: 'hood', necro: 'hood' };
   const wep = { berserker: 'axe', lancer: 'spear', monk: null };
   return {
-    hair: look.hair, cloth: look.cloth, face: look.face || 0,
+    hair: look.hc || (/^#/.test(look.hair || '') ? look.hair : '#5a3a28'), cloth: look.cloth, face: look.face || 0,
     weapon: cls in wep ? wep[cls] : cat.base[base].weapon,
     hat: hatOver[cls] || hats[base], hatColor: rank2 ? C2.color : shade(look.cloth, 0.8),
     cape: rank2 ? C2.color : null,
@@ -815,6 +830,31 @@ function setZone(zid) {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#80e0ff', transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false })); sp.position.y = 0.5; sp.scale.setScalar(1.8); g.add(sp);
     grp.add(g); S.acts.set(q.id, { g, kind: 'n', sp });
   }
+  // 채집터: 약초 덤불 · 광석 바위 · 낚시터 · 나무 그루터기
+  for (const q of map.gathers || []) {
+    const g = new THREE.Group(); g.position.set(q.x, 0, q.y); g.rotation.y = rnd() * 6;
+    let bob = null;
+    if (q.k === 'herb') {
+      for (let i = 0; i < 5; i++) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), lam(['#6ab858', '#82c860', '#58a050'][i % 3])); l.position.set((rnd() - 0.5) * 0.7, 0.22 + rnd() * 0.15, (rnd() - 0.5) * 0.7); l.scale.set(1, 0.7, 1); g.add(l); }
+      for (let i = 0; i < 4; i++) { const f = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 5), lam(['#ff90b8', '#fff0a0', '#c0a0ff', '#ffffff'][i], { emissive: '#402030', emissiveIntensity: 0.3 })); f.position.set((rnd() - 0.5) * 0.6, 0.48, (rnd() - 0.5) * 0.6); g.add(f); }
+    } else if (q.k === 'ore') {
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55), lam('#9a9088')); rock.position.y = 0.3; rock.scale.set(1.2, 0.8, 1); g.add(rock);
+      for (let i = 0; i < 3; i++) { const c = new THREE.Mesh(Oct(0.13), lam('#ffb860', { emissive: '#804010', emissiveIntensity: 0.5 })); const a = rnd() * 6; c.position.set(Math.cos(a) * 0.45, 0.45 + rnd() * 0.2, Math.sin(a) * 0.45); c.scale.set(0.8, 1.6, 0.8); g.add(c); }
+    } else if (q.k === 'fish') {
+      const pond = new THREE.Mesh(new THREE.CircleGeometry(1.25, 20), new THREE.MeshLambertMaterial({ color: '#5ab0d8', transparent: true, opacity: 0.85 })); pond.rotation.x = -Math.PI / 2; pond.position.y = 0.03; g.add(pond);
+      const rim = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.45, 20), lam('#c8b890')); rim.rotation.x = -Math.PI / 2; rim.position.y = 0.025; g.add(rim);
+      for (let i = 0; i < 3; i++) { const lp = new THREE.Mesh(new THREE.CircleGeometry(0.22, 8), lam('#70b858')); lp.rotation.x = -Math.PI / 2; const a = rnd() * 6; lp.position.set(Math.cos(a) * 0.8, 0.05, Math.sin(a) * 0.8); g.add(lp); }
+      bob = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), lam('#ff5050')); bob.position.set(0.2, 0.08, 0.1); g.add(bob);
+    } else {
+      const st = new THREE.Mesh(Cyl(0.4, 0.48, 0.5, 10), lam('#9a6a40')); st.position.y = 0.25; g.add(st);
+      const top = new THREE.Mesh(new THREE.CircleGeometry(0.4, 10), lam('#e8c890')); top.rotation.x = -Math.PI / 2; top.position.y = 0.51; g.add(top);
+      const log = new THREE.Mesh(Cyl(0.18, 0.18, 1.1, 8), lam('#8a5a34')); log.rotation.z = Math.PI / 2; log.position.set(0.3, 0.18, 0.6); g.add(log);
+      const sprout = new THREE.Mesh(new THREE.SphereGeometry(0.15, 6, 5), lam('#78c060')); sprout.position.set(-0.2, 0.6, 0.1); g.add(sprout);
+    }
+    for (const o of g.children) if (o.isMesh) o.castShadow = true;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#fff0b0', transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false })); sp.position.y = 0.5; sp.scale.setScalar(1.8); g.add(sp);
+    grp.add(g); S.acts.set(q.id, { g, kind: 'g', sp, bob, gk: q.k });
+  }
   // 공중에 떠다니는 빛 (분위기)
   const motes = new THREE.BufferGeometry();
   const n = 140, pos = new Float32Array(n * 3);
@@ -830,6 +870,7 @@ function setZone(zid) {
 let lastV = null;
 function update(v, meId) {
   S.meId = meId;
+  S.meGa = v.me && v.me.ga ? { ...v.me.ga, t: performance.now() / 1000, dur: S.cat.gather?.[v.me.ga.k]?.time || 3 } : null;
   if (S.rebuild) { // 모델을 다 불러왔으면 도형 모습을 모델로 바꿈
     S.rebuild = false;
     for (const e of S.players.values()) S.dyn.remove(e.root);
@@ -993,7 +1034,7 @@ function update(v, meId) {
   }
   for (const [id, e] of S.warns) if (!seenW.has(id)) { S.dyn.remove(e.obj); S.warns.delete(id); }
   // 즐길거리 상태 (쓴 것은 흐리게 · 상자·광맥은 숨김)
-  if (S.acts) { const ac = new Set(v.ac || []); for (const [id, e] of S.acts) { const used = ac.has(id); if (e.kind === 's') { e.sp.visible = !used; e.gem.material = used ? lam('#888890') : e.gem.userData.m; } else e.g.visible = !used; } }
+  if (S.acts) { const ac = new Set([...(v.ac || []), ...(v.gc || [])]); for (const [id, e] of S.acts) { const used = ac.has(id); if (e.kind === 'g') { e.sp.visible = !used; e.g.scale.setScalar(used ? 0.6 : 1); continue; } if (e.kind === 's') { e.sp.visible = !used; e.gem.material = used ? lam('#888890') : e.gem.userData.m; } else e.g.visible = !used; } }
   // 떨어진 물건 (등급 빛기둥)
   const seenD = new Set();
   for (const [id, x, y, rar, icon] of v.dr) {
@@ -1317,6 +1358,13 @@ function effect(f) {
       break;
     }
     case 'quest': { const p = entPos(f.id); if (p) text(p.x, 3.4, p.z, '퀘스트 완료!', '#ffe070', { size: 28, life: 2, vy: 0.6 }); if (Snd) Snd.play('quest'); break; }
+    case 'gath': {
+      const ic = { herb: '🌿', ore: '🪨', fish: '🐟', wood: '🪵' }[f.g] || '✨';
+      for (let i = 0; i < 3; i++) text(f.x + (i - 1) * 0.4, 1.6 + i * 0.25, f.y, ic, '#fff', { size: 20, life: 1.1, vy: 1.4, outline: 'rgba(0,0,0,0)' });
+      burst(f.x, 0.6, f.y, f.g === 'fish' ? '#a0e0ff' : f.g === 'ore' ? '#ffd090' : '#c0ff90', 10, 2.2, { life: 0.5 });
+      if (Snd) Snd.play('pickup');
+      break;
+    }
     case 'die': { burst(f.x, 0.7, f.y, f.boss ? '#ffd060' : '#fff8e0', f.boss ? 50 : 12, f.boss ? 7 : 2.5, { life: f.boss ? 1.4 : 0.6 }); if (f.boss) { S.shake = 0.6; ring(f.x, f.y, 8, '#ffe080', { life: 1.2 }); } if (Snd) Snd.play(f.boss ? 'bossdie' : 'die'); break; }
     case 'silver': { if (S.meId) burst(f.x, 0.6, f.y, '#f0f0f0', 4, 1.2, { life: 0.5, size: 0.25 }); break; }
     case 'down': { const p = entPos(f.id); if (p) burst(p.x, 0.5, p.z, '#a0a0c0', 15, 2); if (Snd) Snd.play('down'); break; }
@@ -1424,7 +1472,7 @@ function frame() {
   for (const e of S.drops.values()) { const t = Math.min(1, (performance.now() - e.born) / 400); e.bag.position.y = 0.3 + Math.sin(t * Math.PI) * 0.9 + Math.sin(now * 3 + e.y0) * 0.05; e.bag.rotation.y += dt; }
   for (const p of S.portals) { p.disc.material.opacity = 0.8 + Math.sin(now * 3) * 0.12; p.disc.rotation.z = -now * 1.5; p.ring.rotation.z = now * 0.6; if (Math.random() < dt * 6) particle(p.pt.x + (Math.random() - 0.5) * 2, 0.3, p.pt.y + (Math.random() - 0.5) * 2, '#c0b0ff', { vy: 2, grav: -0.5, life: 1.2, size: 0.3 }); }
   if (S.warpStar) S.warpStar.rotation.y += dt * 1.2;
-  if (S.acts) for (const e of S.acts.values()) { if (e.gem) { e.gem.rotation.y += dt * 1.5; e.gem.position.y = 1.4 + Math.sin(now * 2) * 0.12; } if (e.sp) e.sp.material.opacity = 0.35 + Math.sin(now * 3 + e.g.position.x) * 0.15; }
+  if (S.acts) for (const e of S.acts.values()) { if (e.gem) { e.gem.rotation.y += dt * 1.5; e.gem.position.y = 1.4 + Math.sin(now * 2) * 0.12; } if (e.sp) e.sp.material.opacity = 0.35 + Math.sin(now * 3 + e.g.position.x) * 0.15; if (e.bob) e.bob.position.y = 0.08 + Math.sin(now * 4 + e.g.position.x) * 0.04; }
   for (const g of S.glows) g.material.opacity = 0.45 + Math.sin(now * 2 + g.position.x) * 0.12;
   if (S.motes) { const pa = S.motes.geometry.attributes.position; for (let i = 0; i < pa.count; i++) { pa.array[i * 3 + 1] += Math.sin(now + i) * dt * 0.2; pa.array[i * 3] += Math.cos(now * 0.5 + i) * dt * 0.15; } pa.needsUpdate = true; }
   for (const n of S.npcs) {
@@ -1582,7 +1630,7 @@ function drawOverlay(dt) {
     const wl = g.measureText(lvT).width, wn = g.measureText(nmT).width, x0 = sx - (wl + wn) / 2;
     g.textAlign = 'left';
     g.strokeText(lvT, x0, sy - 5); g.fillStyle = lvCol; g.fillText(lvT, x0, sy - 5);
-    g.strokeText(nmT, x0 + wl, sy - 5); g.fillStyle = e.elite ? '#ffd040' : '#ffeedd'; g.fillText(nmT, x0 + wl, sy - 5);
+    g.strokeText(nmT, x0 + wl, sy - 5); g.fillStyle = e.elite ? '#ffd040' : e.def.passive ? '#b8f0a0' : '#ffc8b8'; g.fillText(nmT, x0 + wl, sy - 5);
     g.textAlign = 'center';
     const f = e.hp / e.mhp;
     bar(g, sx, sy, e.elite ? 96 : 52, e.elite ? 8 : 6, f, f > 0.5 ? '#e84848' : f > 0.25 ? '#f08030' : '#ffcc30');
@@ -1610,6 +1658,11 @@ function drawOverlay(dt) {
     if (d.sh) { g.font = '14px sans-serif'; g.fillText('🛡', sx + 34, sy - 4); }
     if (d.dead) { g.font = '16px Jua, sans-serif'; g.fillStyle = '#ffd0d0'; g.strokeText('쓰러짐 — [F] 일으키기', sx, sy - 28); g.fillText('쓰러짐 — [F] 일으키기', sx, sy - 28); }
     if (d.rv) { bar(g, sx, sy - 40, 60, 6, d.rv, '#fff080'); }
+    if (d.ga) {
+      const icn = S.cat.gather?.[d.ga]?.icon || '✋', tt = performance.now() / 1000;
+      g.font = '22px sans-serif'; g.save(); g.translate(sx + 22, sy - 34); g.rotate(Math.sin(tt * 8) * 0.5); g.fillText(icn, 0, 0); g.restore();
+      if (id === S.meId && S.meGa) { const f = Math.min(1, S.meGa.f + (tt - S.meGa.t) / (S.meGa.dur || 3)); bar(g, sx, sy - 52, 70, 7, f, '#a0e070'); }
+    }
     if (d.st & 1) { g.font = '16px sans-serif'; g.fillText('💫', sx, sy - 26); }
   }
   // 떨어진 물건 이름

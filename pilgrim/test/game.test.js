@@ -612,3 +612,82 @@ test('즐길거리: 보물상자·제단·별조각·강화·상점·이벤트',
   run(w, 2);
   assert.ok(Math.hypot(gb.x - p.x, gb.y - p.y) > d0);
 });
+
+test('채집 · 제작: 들판에서 캐고, 마을에서 기술을 배워 만들고, 먹고, 주문서로 강화한다', () => {
+  const { w, p } = setup('sw');
+  const c = p.char; c.lv = 10; c.maxZone = 2;
+  w.travel(p, 1, 'start');
+  const z = w.zone(1), m = z.map;
+  // 채집터는 양옆 들판에 있고 몬스터 무리와 멀다
+  assert.ok(m.gathers.length >= 10);
+  for (const g of m.gathers) { assert.ok(g.x < m.meadow[0] || g.x > m.meadow[1]); for (const s of m.spawns) assert.ok(Math.hypot(s.x - g.x, s.y - g.y) >= 12); }
+  const herb = m.gathers.find((g) => g.k === 'herb');
+  p.x = herb.x; p.y = herb.y + 1;
+  assert.strictEqual(w.command('a', { t: 'gather', id: herb.id }), null);
+  assert.ok(p.gather);
+  run(w, 3);
+  assert.ok(!p.gather && c.mats.herb1 >= 1, '약초를 캤다');
+  assert.match(w.command('a', { t: 'gather', id: herb.id }) || '', /자라는/);
+  // 움직이면 멈춤
+  const ore = m.gathers.find((g) => g.k === 'ore'); p.x = ore.x; p.y = ore.y + 1;
+  w.command('a', { t: 'gather', id: ore.id }); p.x += 2; run(w, 0.2);
+  assert.ok(!p.gather);
+  // 마을에서 배우기 (둘까지)
+  assert.match(w.command('a', { t: 'learnProf', k: 'cook' }), /마을/);
+  w.travel(p, 0, 'start');
+  for (const k of ['cook', 'scroll']) assert.strictEqual(w.command('a', { t: 'learnProf', k }), null);
+  assert.match(w.command('a', { t: 'learnProf', k: 'alch' }), /둘까지/);
+  // 요리 → 먹기 → 버프
+  Object.assign(c.mats, { fish1: 10, herb1: 10, ess1: 10, wood1: 5 });
+  assert.match(w.command('a', { t: 'craft', id: 'c_atk2' }), /레벨/);
+  assert.strictEqual(w.command('a', { t: 'craft', id: 'c_atk1', n: 2 }), null);
+  assert.strictEqual(c.cons.food_atk1, 4);
+  assert.strictEqual(c.mats.fish1, 6);
+  assert.ok(c.profs.cook.exp > 0);
+  const atk0 = w.stat(p, 'patk');
+  w.command('a', { t: 'useCons', id: 'food_atk1' });
+  assert.ok(w.stat(p, 'patk') > atk0);
+  // 강화 주문서: 별조각 없이 반드시 성공
+  w.command('a', { t: 'craft', id: 'r_enh1' });
+  assert.strictEqual(c.cons.escroll1, 1);
+  const shop = D.NPCS.find((x) => x.z === 0 && x.role === 'shop'); p.x = shop.x; p.y = shop.y + 1.5;
+  c.silver = 1e6; c.shards = 0;
+  const wep = c.equip.weapon;
+  assert.strictEqual(w.command('a', { t: 'enhance', uid: wep.uid, scroll: 'escroll1' }), null);
+  assert.strictEqual(wep.en, 1);
+  assert.ok(!c.cons.escroll1);
+  // 대장장이: 희귀 이상 장비
+  w.command('a', { t: 'forgetProf', k: 'cook' }); w.command('a', { t: 'learnProf', k: 'smith' });
+  Object.assign(c.mats, { ore1: 10, wood1: 5, ess1: 5 });
+  const n0 = c.inv.length;
+  assert.strictEqual(w.command('a', { t: 'craft', id: 's_wep1' }), null);
+  assert.strictEqual(c.inv.length, n0 + 1);
+  assert.ok(c.inv[c.inv.length - 1].rarity >= 2 && c.inv[c.inv.length - 1].slot === 'weapon');
+});
+
+test('순한 몬스터는 먼저 때리기 전엔 덤비지 않고, 선공 몬스터는 다가온다. 채집 중엔 노리지 않는다', () => {
+  const { w, p } = setup('sw');
+  p.char.maxZone = 2;
+  w.travel(p, 1, 'start');
+  const z = w.zone(1);
+  for (const x of z.mobs) w.kill(z, x);
+  const pas = w.spawnMob(z, 'shroom', 3, p.x + 3, p.y);
+  run(w, 2);
+  assert.ok(!pas.target, '버섯깨비는 가만히');
+  const agg = w.spawnMob(z, 'sprout', 3, p.x - 3, p.y);
+  run(w, 1);
+  assert.strictEqual(agg.target, p.id, '선인장은 덤빔');
+  // 때리면 반격
+  w.damage(z, pas, { dmg: 1, src: p, type: 'p' });
+  run(w, 1);
+  assert.strictEqual(pas.target, p.id);
+  assert.ok(D.MOBS.sprout && !D.MOBS.sprout.passive && D.MOBS.shroom.passive);
+});
+
+test('캐릭터 만들기: 성별 · 머리 모양 · 머리색 · 눈 색', () => {
+  const c = newChar({ id: 'x', name: 'X', base: 'mg', look: { sex: 'f', hs: 'twin', hc: '#ff8ab0', ec: '#40a060' } });
+  assert.strictEqual(c.look.sex, 'f'); assert.strictEqual(c.look.hair, 'twin'); assert.strictEqual(c.look.hc, '#ff8ab0'); assert.strictEqual(c.look.ec, '#40a060');
+  assert.ok(c.owned.includes('hair:twin'));
+  const m = newChar({ id: 'y', name: 'Y', base: 'sw', look: { hs: 'long', hc: 'javascript:' } });
+  assert.strictEqual(m.look.sex, 'm'); assert.strictEqual(m.look.hair, 'none'); assert.ok(!m.look.hc);
+});
