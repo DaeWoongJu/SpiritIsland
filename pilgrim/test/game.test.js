@@ -195,3 +195,23 @@ test('긴 시간 돌려도 멈추지 않는다 (AI 동료와 사냥)', () => {
   }
   assert.ok(p.char.kills > 0, '처치 ' + p.char.kills);
 });
+
+test('구르기: 앞으로 빠르게 이동하고, 잠깐 피해를 받지 않으며, 재사용 대기가 있다', () => {
+  const { w, p } = setup('sw');
+  w.travel(p, 1, 'start');
+  run(w, 0.2);
+  const z = w.zone(1);
+  const x0 = p.x, y0 = p.y;
+  assert.strictEqual(w.command('a', { t: 'dodge', a: -Math.PI / 2 }), null);
+  const hp = p.hp;
+  w.damage(z, p, { atk: 500, mult: 1, src: 0, team: 'mob' });
+  assert.strictEqual(p.hp, hp, '구르는 동안 무적');
+  run(w, 0.5);
+  assert.ok(Math.hypot(p.x - x0, p.y - y0) > 2.5, '구르기로 이동');
+  const x1 = p.x, y1 = p.y;
+  w.command('a', { t: 'dodge', a: Math.PI / 2 }); // 대기 중이라 무시
+  run(w, 0.4);
+  assert.ok(Math.hypot(p.x - x1, p.y - y1) < 0.5, '재사용 대기 중엔 못 구름');
+  w.damage(z, p, { atk: 500, mult: 1, src: 0, team: 'mob' });
+  assert.ok(p.hp < hp, '구르기가 끝나면 다시 맞음');
+});

@@ -249,6 +249,7 @@ window.addEventListener('keydown', (e) => {
   const num = /^Digit([1-8])$/.exec(code);
   if (num) { useSlot(Number(num[1]) - 1); e.preventDefault(); return; }
   switch (code) {
+    case 'ShiftLeft': case 'ShiftRight': dodge(); break;
     case 'KeyQ': cmd({ t: 'potion', k: 'hp' }); break;
     case 'KeyE': cmd({ t: 'potion', k: 'sp' }); break;
     case 'KeyF': interact(); break;
@@ -267,7 +268,7 @@ window.addEventListener('keyup', (e) => app.keys.delete(e.code));
 window.addEventListener('blur', () => { app.keys.clear(); app.mouse.down = false; });
 const view = $('#view');
 view.addEventListener('mousemove', (e) => { app.mouse.x = e.clientX; app.mouse.y = e.clientY; });
-view.addEventListener('mousedown', (e) => { if (e.button === 0) app.mouse.down = true; if (document.activeElement) document.activeElement.blur(); });
+view.addEventListener('mousedown', (e) => { if (e.button === 0) app.mouse.down = true; if (e.button === 2) dodge(); if (document.activeElement) document.activeElement.blur(); });
 window.addEventListener('mouseup', (e) => { if (e.button === 0) app.mouse.down = false; });
 view.addEventListener('contextmenu', (e) => e.preventDefault());
 // 휴대폰: 화면을 누르고 있으면 그쪽으로 이동 + 공격
@@ -297,8 +298,16 @@ function onFrame(dt) {
   else if (app.touch && app.local) { const dx = app.aim.x - app.local.x, dy = app.aim.y - app.local.y, d = Math.hypot(dx, dy); if (d > 1.2) { mx = dx / d; my = dy / d; } }
   const atk = (app.mouse.down || app.keys.has('Space') || (app.touch && app.v && nearFoe())) && !app.v.me.dead;
   app.moving = !!(mx || my);
+  app.lastMove = mx || my ? { mx, my } : null;
+  // 구르기 중이면 그쪽으로 빠르게 (서버와 같은 거리·시간)
+  const dg = app.dodging;
+  if (dg && app.local) {
+    const left = dg.until - performance.now();
+    if (left > 0) { const st = Math.min(dt, left / 1000); stepLocal(dg.vx * st, dg.vy * st); app.local.f = dg.a; }
+    else app.dodging = null;
+  }
   // 내 캐릭터 미리 움직이기
-  if (app.local && app.meSpd > 0 && (mx || my)) {
+  if (app.local && app.meSpd > 0 && (mx || my) && !app.dodging) {
     const s = app.meSpd * dt;
     const nx = app.local.x + mx * s, ny = app.local.y + my * s;
     if (!blocked(nx, ny)) { app.local.x = nx; app.local.y = ny; }
@@ -306,13 +315,44 @@ function onFrame(dt) {
     else if (!blocked(app.local.x, ny)) app.local.y = ny;
     if (!atk) app.local.f = Math.atan2(my, mx);
   }
-  if (atk && app.local) { const t = autoTarget() || app.aim; app.local.f = Math.atan2(t.y - app.local.y, t.x - app.local.x); }
+  autoPotion();
+  if (atk && app.local && !app.dodging) { const t = autoTarget() || app.aim; app.local.f = Math.atan2(t.y - app.local.y, t.x - app.local.x); }
   // 서버로 보내기 (바뀌었거나 0.1초마다)
   const key = `${mx.toFixed(2)},${my.toFixed(2)},${atk ? 1 : 0}`;
   const now = performance.now();
   if (key !== app.lastIn || now - app.lastInAt > 100) {
     app.lastIn = key; app.lastInAt = now;
     send({ t: 'in', mx, my, ax: Math.round(app.aim.x * 10) / 10, ay: Math.round(app.aim.y * 10) / 10, atk });
+  }
+}
+/** 구르기: 움직이는 방향(없으면 바라보는 방향)으로 */
+const DODGE = { dist: 4.2, dur: 0.28, cd: 2.2 };
+function dodge() {
+  if (!app.v || !app.local || app.v.me.dead || app.v.me.dg > 0 || app.dodgeAt > performance.now() - DODGE.cd * 1000) return;
+  const mv = app.lastMove;
+  const a = mv ? Math.atan2(mv.my, mv.mx) : (app.local.f ?? 0);
+  app.dodgeAt = performance.now();
+  app.dodging = { until: performance.now() + DODGE.dur * 1000, vx: Math.cos(a) * DODGE.dist / DODGE.dur, vy: Math.sin(a) * DODGE.dist / DODGE.dur, a };
+  cmd({ t: 'dodge', a: Math.round(a * 1000) / 1000 });
+}
+function stepLocal(dx, dy) {
+  const L = app.local, nx = L.x + dx, ny = L.y + dy;
+  if (!blocked(nx, ny)) { L.x = nx; L.y = ny; } else if (!blocked(nx, L.y)) L.x = nx; else if (!blocked(L.x, ny)) L.y = ny;
+}
+/** 자동 물약: 설정한 % 아래로 내려가면 (HP 먼저) */
+const AUTO_KEY = 'pilgrim.autopot';
+app.autoPot = (() => { try { return { hp: 40, sp: 25, ...JSON.parse(localStorage.getItem(AUTO_KEY) || '{}') }; } catch { return { hp: 40, sp: 25 }; } })();
+function setAutoPot(k, v) { app.autoPot[k] = v; try { localStorage.setItem(AUTO_KEY, JSON.stringify(app.autoPot)); } catch { /* 괜찮음 */ } }
+function autoPotion() {
+  const me = app.v?.me, s = app.sheet;
+  if (!me || !s || me.dead || me.pot > 0 || app.zone === 0) return;
+  const now = performance.now();
+  if (now - (app.autoPotAt || 0) < 700) return;
+  for (const k of ['hp', 'sp']) {
+    const th = app.autoPot[k];
+    if (!th || !(s.pots[k] > 0)) continue;
+    const cur = k === 'hp' ? me.hp / me.mhp : me.sp / me.msp;
+    if (cur * 100 < th) { app.autoPotAt = now; cmd({ t: 'potion', k }); return; }
   }
 }
 function nearFoe() { return !!autoTarget() || app.v.ms.some((m) => !m[10] && Math.hypot(m[2] - app.aim.x, m[3] - app.aim.y) < 2); }
@@ -394,6 +434,7 @@ function renderHud() {
     const i = Number(el.dataset.i);
     let cd = 0, nosp = false;
     if (i < 8) { const id = s.hotbar[i]; if (id) { cd = me.cds[id] || 0; const sk = app.cat.skills[id]; const lv = s.skills[id] || 1; nosp = me.sp < Math.round(sk.sp * (1 + 0.12 * (lv - 1))); } }
+    else if (i === 10) cd = me.dg || 0;
     else { cd = me.pot; el.querySelector('.cnt').textContent = s.pots[i === 8 ? 'hp' : 'sp']; }
     const c = el.querySelector('.cd');
     if (cd > 0) { c.classList.remove('hidden'); c.textContent = cd >= 1 ? Math.ceil(cd) : cd.toFixed(1); } else c.classList.add('hidden');
@@ -435,12 +476,13 @@ function renderHotbar() {
   }
   html += `<div class="slot sep" data-i="8" data-tip="pot:hp"><span class="key">Q</span>❤️<span class="cnt">${s.pots.hp}</span><div class="cd hidden"></div></div>`;
   html += `<div class="slot" data-i="9" data-tip="pot:sp"><span class="key">E</span>💙<span class="cnt">${s.pots.sp}</span><div class="cd hidden"></div></div>`;
+  html += `<div class="slot sep" data-i="10" title="구르기 (Shift / 마우스 오른쪽): 움직이는 방향으로 빠르게 굴러 잠깐 무적"><span class="key">⇧</span>💨<div class="cd hidden"></div></div>`;
   $('#hotbar').innerHTML = html;
   for (const el of document.querySelectorAll('#hotbar .slot')) {
     const i = Number(el.dataset.i);
     el.onclick = () => {
       if (app.pickSlot && i < 8) { cmd({ t: 'hotbar', slot: i, id: app.pickSlot }); app.pickSlot = null; return; }
-      if (i < 8) useSlot(i); else cmd({ t: 'potion', k: i === 8 ? 'hp' : 'sp' });
+      if (i < 8) useSlot(i); else if (i === 10) dodge(); else cmd({ t: 'potion', k: i === 8 ? 'hp' : 'sp' });
     };
     el.oncontextmenu = (e) => { e.preventDefault(); if (i < 8) cmd({ t: 'hotbar', slot: i, id: null }); };
     el.ondragover = (e) => e.preventDefault();
@@ -646,6 +688,7 @@ function winMenu() {
     <button data-menu="save">💾 지금 저장하기 <span class="hint">(30초마다 자동 저장)</span></button>
     <button data-menu="guide">📖 게임 방법</button>
     <button data-menu="sound">${Sound.on ? '🔊 소리 끄기' : '🔇 소리 켜기'}</button>
+    ${['hp', 'sp'].map((k) => `<div class="gfx-row">${k === 'hp' ? '❤️ 자동 HP 물약' : '💙 자동 SP 물약'} ${[0, 25, 40, 60].map((n) => `<button class="small ${app.autoPot[k] === n ? 'primary' : ''}" data-autopot="${k}" data-n="${n}">${n ? n + '% 아래' : '끔'}</button>`).join('')}</div>`).join('')}
     <div class="gfx-row">🎨 그래픽 ${Object.entries(W3.GFX_MODES).map(([k, n]) => `<button class="small ${W3.gfx === k ? 'primary' : ''}" data-gfx="${k}">${n}</button>`).join('')}</div>
     <button data-menu="invite">👥 방 코드 보기 (${esc(app.room?.code || '')})</button>
     <button data-menu="leave" class="danger">🚪 저장하고 나가기</button></div>`;
@@ -690,6 +733,7 @@ function bindWin(k, body) {
   for (const b of body.querySelectorAll('[data-buy]')) b.onclick = () => { cmd({ t: 'buy', base: b.dataset.buy }); Sound.play('coin'); };
   for (const b of body.querySelectorAll('[data-sellall]')) b.onclick = () => { if (confirm('정말 한꺼번에 팔까요?')) { cmd({ t: 'sellAll', rarity: Number(b.dataset.sellall) }); Sound.play('coin'); } };
   for (const b of body.querySelectorAll('[data-adv]')) b.onclick = () => { const c = clsOf(b.dataset.adv); if (app.sheet.canAdvance && confirm(`「${c.name}」(으)로 전직할까요? 되돌릴 수 없어요.`)) { cmd({ t: 'advance', cls: b.dataset.adv }); closeWin('master'); } };
+  for (const b of body.querySelectorAll('[data-autopot]')) b.onclick = () => { setAutoPot(b.dataset.autopot, Number(b.dataset.n)); renderWin('menu'); };
   for (const b of body.querySelectorAll('[data-gfx]')) b.onclick = () => { W3.setGfx(b.dataset.gfx); renderWin('menu'); };
   for (const b of body.querySelectorAll('[data-menu]')) b.onclick = () => {
     const a = b.dataset.menu;

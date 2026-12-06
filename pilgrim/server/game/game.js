@@ -4,6 +4,8 @@ const D = require('./data');
 const { MAPS } = require('./maps');
 
 const DT = 0.05; // 1틱 = 0.05초
+/** 구르기(회피): 거리, 걸리는 시간, 무적 시간, 재사용 대기 */
+const DODGE = { dist: 4.2, dur: 0.28, inv: 0.42, cd: 2.2 };
 const INV_MAX = 40;
 const rnd = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -224,6 +226,19 @@ class World {
     const z = this.zone(p.zone);
     switch (c.t) {
       case 'skill': return this.useSkill(p, c.id, Number(c.x), Number(c.y));
+      case 'dodge': {
+        // 구르기: 짧게 빠르게 이동 + 잠깐 무적
+        if (p.dead || this.stunned(p) || this.rooted(p) || p.dodgeCd > this.time) return null;
+        const a = Number.isFinite(c.a) ? c.a : p.f;
+        p.dodgeCd = this.time + DODGE.cd;
+        p.dodge = { until: this.time + DODGE.dur, vx: Math.cos(a) * DODGE.dist / DODGE.dur, vy: Math.sin(a) * DODGE.dist / DODGE.dur };
+        p.lock = Math.max(p.lock, this.time + DODGE.dur);
+        p.invuln = Math.max(p.invuln || 0, this.time + DODGE.inv);
+        p.evadeUntil = this.time + DODGE.inv;
+        p.f = a; p.an++; p.ak = 'dodge'; p.reviving = null;
+        this.fx(z, { k: 'roll', x: r1(p.x), y: r1(p.y), a: Math.round(a * 100) / 100, id: p.id });
+        return null;
+      }
       case 'potion': {
         if (p.dead) return null;
         const k = c.k === 'sp' ? 'sp' : 'hp';
@@ -428,6 +443,7 @@ class World {
     p.an++; p.ak = s.kind === 'dash' ? 'dash' : s.kind === 'arc' || s.kind === 'nova' ? 'swing' : ['buff', 'heal', 'summon', 'revive', 'mark', 'zone'].includes(s.kind) ? 'raise' : 'cast';
     p.lock = this.time + (s.kind === 'dash' || s.kind === 'blink' ? 0.15 : 0.3);
     p.combatUntil = this.time + 5;
+    this.fx(z, { k: 'cast', id: p.id, x: r1(p.x), y: r1(p.y), c: s.color || D.CLASSES[s.cls]?.color || '#ffe0a0', r: s.kind === 'dash' || s.kind === 'blink' ? 0 : 1 });
     this.cast(z, p, s, lv, ax, ay);
     p.dirty = true;
     return null;
@@ -438,7 +454,7 @@ class World {
     const mult = (s.mult || 0) * (1 + 0.25 * (lv - 1));
     const team = src.isMob && src.team !== 'ally' ? 'mob' : 'ally';
     const atk = s.dmg ? this.stat(src, s.dmg === 'm' ? 'matk' : 'patk') : 0;
-    const hit = { atk, type: s.dmg, mult, status: s.status, critBonus: s.critBonus || 0, knock: s.knock || 0, src: src.id, team, drain: s.drain };
+    const hit = { atk, type: s.dmg, mult, status: s.status, critBonus: s.critBonus || 0, knock: s.knock || 0, src: src.id, team, drain: s.drain, skill: s.id !== 'basic' };
     const ang = Math.atan2(ay - src.y, ax - src.x);
     const clampAim = (range) => { const d = Math.min(range, Math.hypot(ax - src.x, ay - src.y)); return [src.x + Math.cos(ang) * d, src.y + Math.sin(ang) * d]; };
     const hits = s.hits || 1;
@@ -607,7 +623,10 @@ class World {
   // ───────── 피해 · 회복 ─────────
   damage(z, t, hit) {
     if (t.dead || t.hp <= 0) return;
-    if (!t.isMob && t.invuln > this.time) return;
+    if (!t.isMob && t.invuln > this.time) {
+      if (t.evadeUntil > this.time && !(t.missFxAt > this.time - 0.3)) { t.missFxAt = this.time; this.fx(z, { k: 'miss', x: r1(t.x), y: r1(t.y) }); }
+      return;
+    }
     const src = this.player(hit.src) || z.mobs.find((m) => m.id === hit.src);
     let dmg;
     if (hit.flat) dmg = hit.flat;
@@ -626,7 +645,7 @@ class World {
     // 보호막
     if (!t.isMob) for (const b of t.buffs) if (b.shield > 0 && dmg > 0) { const a = Math.min(b.shield, dmg); b.shield -= a; dmg -= a; if (b.shield <= 0) b.until = 0; }
     t.hp -= dmg;
-    this.fx(z, { k: 'dmg', x: r1(t.x), y: r1(t.y), v: dmg, c: crit ? 1 : 0, p: t.isMob && t.team !== 'ally' ? 0 : 1 });
+    this.fx(z, { k: 'dmg', x: r1(t.x), y: r1(t.y), v: dmg, c: crit ? 1 : 0, p: t.isMob && t.team !== 'ally' ? 0 : 1, t: t.id, s: src && !src.isMob ? src.id : undefined, sx: src ? r1(src.x) : undefined, sy: src ? r1(src.y) : undefined, sk: hit.skill ? 1 : undefined });
     if (hit.status) this.applyStatus(t, hit.status, src);
     if (hit.knock && t.isMob && !t.boss && src) { const a = Math.atan2(t.y - src.y, t.x - src.x); this.moveBy(z, t, Math.cos(a) * hit.knock, Math.sin(a) * hit.knock, t.size * 0.4); }
     if (hit.drain && src && !src.isMob) this.healP(src, dmg * hit.drain, z);
@@ -806,6 +825,11 @@ class World {
       else if (this.time >= p.reviving.until) { this.revive(t, 0.3); p.reviving = null; }
     }
     if (this.stunned(p)) return;
+    // 구르기 중
+    if (p.dodge) {
+      if (p.dodge.until > this.time) this.moveBy(z, p, p.dodge.vx * DT, p.dodge.vy * DT);
+      else p.dodge = null;
+    }
     // 이동
     const { mx, my } = p.inp;
     if ((mx || my) && p.lock <= this.time && !this.rooted(p)) {
@@ -1256,7 +1280,7 @@ class World {
     return { id: p.id, n: p.name, x: r1(p.x), y: r1(p.y), f: Math.round(p.f * 100) / 100, hp: Math.round(p.hp), mhp: p.S.mhp, sp: Math.round(p.sp), msp: p.S.msp, lv: c.lv,
       base: c.base, cls: topClass(c).id, look: c.look, w: D.BASE[c.base].weapon, an: p.an, ak: p.ak, dead: p.dead ? 1 : 0, bot: p.bot ? 1 : 0,
       mv: (p.inp.mx || p.inp.my) && p.lock <= this.time && !this.stunned(p) ? 1 : 0, st: this.stFlags(p), rv: p.reviving ? r1(1 - (p.reviving.until - this.time) / 3) : 0,
-      sh: p.buffs.some((b) => b.shield > 0) ? 1 : 0, zone: p.zone };
+      sh: p.buffs.some((b) => b.shield > 0) ? 1 : 0, bf: p.buffs.some((b) => !(b.shield > 0) && b.until - this.time > 0.3) ? 1 : 0, zone: p.zone };
   }
   stFlags(e) {
     const s = e.status;
@@ -1281,7 +1305,7 @@ class World {
     const v = {
       t: r1(t), z: z.id,
       me: { hp: Math.round(p.hp), mhp: p.S.mhp, sp: Math.round(p.sp), msp: p.S.msp, dead: p.dead ? 1 : 0, dl: p.dead ? Math.max(0, r1(3 - (t - p.deadAt))) : 0,
-        cds: Object.fromEntries(Object.entries(p.cds).filter(([, v2]) => v2 > t).map(([k, v2]) => [k, r1(v2 - t)])), pot: Math.max(0, r1(p.potCd - t)),
+        cds: Object.fromEntries(Object.entries(p.cds).filter(([, v2]) => v2 > t).map(([k, v2]) => [k, r1(v2 - t)])), pot: Math.max(0, r1(p.potCd - t)), dg: p.dodgeCd > t ? r1(p.dodgeCd - t) : 0,
         buffs: p.buffs.map((b) => ({ n: b.name, i: b.icon, l: Math.ceil(b.until - t), d: b.dur, sh: b.shield ? Math.round(b.shield) : 0 })), st: this.stFlags(p),
         spd: p.dead || this.stunned(p) || this.rooted(p) || p.lock > t ? 0 : r1(this.moveSpeed(p) * (p.slowMove > t ? 0.45 : 1)), x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 },
       ps: this.players.filter((x) => x.zone === z.id).map((x) => this.pview(x)),
