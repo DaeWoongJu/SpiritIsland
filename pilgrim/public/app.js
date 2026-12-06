@@ -250,6 +250,7 @@ window.addEventListener('keydown', (e) => {
   if (num) { useSlot(Number(num[1]) - 1); e.preventDefault(); return; }
   switch (code) {
     case 'ShiftLeft': case 'ShiftRight': dodge(); break;
+    case 'Tab': cycleTarget(); e.preventDefault(); break;
     case 'KeyQ': cmd({ t: 'potion', k: 'hp' }); break;
     case 'KeyE': cmd({ t: 'potion', k: 'sp' }); break;
     case 'KeyF': interact(); break;
@@ -266,9 +267,10 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => app.keys.delete(e.code));
 window.addEventListener('blur', () => { app.keys.clear(); app.mouse.down = false; });
+$('#party').addEventListener('mousedown', (e) => { const b = e.target.closest('[data-trade]'); if (b) { e.preventDefault(); cmd({ t: 'trade', act: 'open', to: b.dataset.trade }); } });
 const view = $('#view');
 view.addEventListener('mousemove', (e) => { app.mouse.x = e.clientX; app.mouse.y = e.clientY; });
-view.addEventListener('mousedown', (e) => { if (e.button === 0) app.mouse.down = true; if (e.button === 2) dodge(); if (document.activeElement) document.activeElement.blur(); });
+view.addEventListener('mousedown', (e) => { if (e.button === 0) { app.mouse.down = true; pickTargetAt(); } if (e.button === 2) dodge(); if (document.activeElement) document.activeElement.blur(); });
 window.addEventListener('mouseup', (e) => { if (e.button === 0) app.mouse.down = false; });
 view.addEventListener('contextmenu', (e) => e.preventDefault());
 // 휴대폰: 화면을 누르고 있으면 그쪽으로 이동 + 공격
@@ -281,8 +283,11 @@ function useSlot(i) {
   if (!s) return;
   const id = s.hotbar[i];
   if (!id) { toast('빈 칸이에요. [K] 스킬 창에서 스킬을 배워 넣으세요.'); return; }
-  const a = app.aim;
-  cmd({ t: 'skill', id, x: a.x, y: a.y });
+  // 적을 노리는 스킬은 잡아 둔 대상(없으면 가까운 적)에게
+  const sk = app.cat.skills[id];
+  const t = sk && FOE_KINDS.has(sk.kind) ? (lockedTarget() || autoTarget(SKILL_LOCK)) : null;
+  const a = t || app.aim;
+  cmd({ t: 'skill', id, x: Math.round(a.x * 10) / 10, y: Math.round(a.y * 10) / 10 });
 }
 
 function onFrame(dt) {
@@ -318,11 +323,12 @@ function onFrame(dt) {
   autoPotion();
   if (atk && app.local && !app.dodging) { const t = autoTarget() || app.aim; app.local.f = Math.atan2(t.y - app.local.y, t.x - app.local.x); }
   // 서버로 보내기 (바뀌었거나 0.1초마다)
-  const key = `${mx.toFixed(2)},${my.toFixed(2)},${atk ? 1 : 0}`;
+  const key = `${mx.toFixed(2)},${my.toFixed(2)},${atk ? 1 : 0},${app.target || 0}`;
+  W3.setTarget(app.target || null);
   const now = performance.now();
   if (key !== app.lastIn || now - app.lastInAt > 100) {
     app.lastIn = key; app.lastInAt = now;
-    send({ t: 'in', mx, my, ax: Math.round(app.aim.x * 10) / 10, ay: Math.round(app.aim.y * 10) / 10, atk });
+    send({ t: 'in', mx, my, ax: Math.round(app.aim.x * 10) / 10, ay: Math.round(app.aim.y * 10) / 10, atk, tg: app.target || 0 });
   }
 }
 /** 구르기: 움직이는 방향(없으면 바라보는 방향)으로 */
@@ -334,6 +340,24 @@ function dodge() {
   app.dodgeAt = performance.now();
   app.dodging = { until: performance.now() + DODGE.dur * 1000, vx: Math.cos(a) * DODGE.dist / DODGE.dur, vy: Math.sin(a) * DODGE.dist / DODGE.dur, a };
   cmd({ t: 'dodge', a: Math.round(a * 1000) / 1000 });
+}
+/** Tab: 가까운 순서로 다음 대상 */
+function cycleTarget() {
+  const me = app.local || app.v?.me;
+  if (!me || !app.v) return;
+  const list = app.v.ms.filter((m) => !m[10] && Math.hypot(m[2] - me.x, m[3] - me.y) < LOCK_KEEP).sort((a, b) => Math.hypot(a[2] - me.x, a[3] - me.y) - Math.hypot(b[2] - me.x, b[3] - me.y));
+  if (!list.length) return;
+  const i = list.findIndex((m) => m[0] === app.target);
+  app.target = list[(i + 1) % list.length][0];
+}
+/** 마우스로 몬스터를 누르면 그 몬스터를 대상으로 */
+function pickTargetAt() {
+  if (!app.v) return;
+  const gp = W3.groundPoint(app.mouse.x, app.mouse.y);
+  if (!gp) return;
+  let best = null, bd = 1.6;
+  for (const m of app.v.ms) { if (m[10]) continue; const d = Math.hypot(m[2] - gp.x, m[3] - gp.y); if (d < bd) { bd = d; best = m; } }
+  if (best) app.target = best[0];
 }
 function stepLocal(dx, dy) {
   const L = app.local, nx = L.x + dx, ny = L.y + dy;
@@ -355,14 +379,28 @@ function autoPotion() {
     if (cur * 100 < th) { app.autoPotAt = now; cmd({ t: 'potion', k }); return; }
   }
 }
-function nearFoe() { return !!autoTarget() || app.v.ms.some((m) => !m[10] && Math.hypot(m[2] - app.aim.x, m[3] - app.aim.y) < 2); }
-/** 기본 공격 자동 조준: 사거리 안에서 가장 가까운 몬스터 (서버의 autoAimRange와 같은 거리) */
-function autoTarget() {
-  const me = app.local || app.v?.me, B = app.cat.base[app.sheet?.base]?.basic;
-  if (!me || !B || !app.v) return null;
-  let best = null, bd = B.kind === 'arc' ? B.range + 1.2 : B.range;
-  for (const m of app.v.ms) { if (m[10]) continue; const d = Math.hypot(m[2] - me.x, m[3] - me.y); if (d < bd) { bd = d; best = { x: m[2], y: m[3] }; } }
-  return best;
+function nearFoe() { const me = app.local, t = autoTarget(); return (t && me && Math.hypot(t.x - me.x, t.y - me.y) <= basicRange() + 0.6) || app.v.ms.some((m) => !m[10] && Math.hypot(m[2] - app.aim.x, m[3] - app.aim.y) < 2); }
+/** 대상 잡기: 한 번 노린 몬스터는 죽거나 멀어질 때까지 계속 노림 (기본 공격 · 스킬 모두) */
+const FOE_KINDS = new Set(['proj', 'line', 'circle', 'chain', 'arc', 'nova', 'blink', 'dash', 'mark', 'zone', 'trap']);
+const LOCK_KEEP = 16, SKILL_LOCK = 12;
+function basicRange() { const B = app.cat.base[app.sheet?.base]?.basic; return B ? (B.kind === 'arc' ? B.range + 1.2 : B.range) : 3; }
+function mobById(id) { return id ? app.v?.ms.find((m) => m[0] === id && !m[10]) : null; }
+function lockedTarget() {
+  const me = app.local || app.v?.me, m = mobById(app.target);
+  if (!m || !me || Math.hypot(m[2] - me.x, m[3] - me.y) > LOCK_KEEP) { app.target = null; return null; }
+  return { x: m[2], y: m[3], id: m[0] };
+}
+/** 공격할 대상: 잡아 둔 대상이 사거리 안이면 그것, 아니면 사거리 안 가장 가까운 적을 새로 잡음 */
+function autoTarget(range) {
+  const me = app.local || app.v?.me;
+  if (!me || !app.v) return null;
+  const rng = range || basicRange();
+  const lk = lockedTarget();
+  if (lk && Math.hypot(lk.x - me.x, lk.y - me.y) <= rng + 0.6) return lk;
+  let best = null, bd = rng;
+  for (const m of app.v.ms) { if (m[10]) continue; const d = Math.hypot(m[2] - me.x, m[3] - me.y); if (d < bd) { bd = d; best = m; } }
+  if (best) { app.target = best[0]; return { x: best[2], y: best[3], id: best[0] }; }
+  return lk; // 사거리 밖이어도 잡아 둔 대상 쪽을 바라봄
 }
 function blocked(x, y) {
   const map = app.cat.maps[app.zone];
@@ -390,6 +428,7 @@ function talk(n) {
   if (n.role === 'shop') openWin('shop');
   else if (n.role === 'master') openWin('master');
   else if (n.role === 'warp') openWin('warp');
+  else if (n.role === 'style') { app.style = null; openWin('style'); }
   else openWin('story');
 }
 
@@ -422,7 +461,7 @@ function renderHud() {
   $('#me-frame').innerHTML = `<div class="portrait" style="border-color:${s.look.cloth}">${clsOf(top.id).icon}<span class="lvb">${s.lv}</span></div>
     <div class="nm">${esc(s.name)} <small>${clsOf(top.id).name} ${top.lv}/${app.cat.consts.classMax}</small></div>
     ${gbar('hp', me.hp, me.mhp)}${gbar('sp', me.sp, me.msp)}`;
-  $('#party').innerHTML = v.party.filter((p) => p.id !== app.you).map((p) => `<div class="pm ${p.dead ? 'dead' : ''}"><b>${p.bot ? '🤖' : '👤'} ${esc(p.n)}</b> Lv.${p.lv} <span class="hint">${clsOf(p.cls).name}${p.zone !== v.z ? ' · ' + esc(app.cat.zones[p.zone].name) : ''}</span>${gbar('hp', p.hp, p.mhp, false)}${gbar('sp', p.sp, p.msp, false)}</div>`).join('');
+  $('#party').innerHTML = v.party.filter((p) => p.id !== app.you).map((p) => `<div class="pm ${p.dead ? 'dead' : ''}"><b>${p.bot ? '🤖' : '👤'} ${esc(p.n)}</b> Lv.${p.lv}${p.bot ? '' : ` <button class="small trade-btn" data-trade="${p.id}" title="장비 교환">🤝</button>`} <span class="hint">${clsOf(p.cls).name}${p.zone !== v.z ? ' · ' + esc(app.cat.zones[p.zone].name) : ''}</span>${gbar('hp', p.hp, p.mhp, false)}${gbar('sp', p.sp, p.msp, false)}</div>`).join('');
   $('#buffs').innerHTML = me.buffs.map((b) => `<div class="buff" title="${esc(b.n)}${b.sh ? ` (보호막 ${b.sh})` : ''}">${b.i}<small>${b.l}</small></div>`).join('');
   // 보스
   const bb = $('#bossbar');
@@ -492,6 +531,9 @@ function renderHotbar() {
 
 function onSheet() {
   const s = app.sheet;
+  // 교환: 시작되면 창을 열고(가방도 같이), 끝나면 닫음
+  if (s && s.trade && !app.wins.trade) { openWin('trade'); if (!app.wins.inv) openWin('inv'); }
+  if (s && !s.trade && app.wins.trade) { app.tradeClosing = true; closeWin('trade'); app.tradeClosing = false; }
   renderHotbar();
   for (const k of Object.keys(app.wins)) renderWin(k);
   if (s && app.v) renderHud();
@@ -539,11 +581,11 @@ function drawMinimap() {
 }
 
 // ───────────── 창 ─────────────
-const WIN_TITLES = { char: '👤 캐릭터', inv: '🎒 가방', skill: '📘 스킬', quest: '📜 퀘스트', map: '🗺 세계 지도', menu: '⚙ 메뉴', shop: '💰 잡화상 마르타', master: '🎓 교관 이든', warp: '✨ 별의 석상', story: '💬 장로 한나' };
-const WIN_POS = { char: [20, 120], inv: [-1, 120], skill: [420, 90], quest: [420, 120], map: [420, 100], menu: [420, 140], shop: [20, 120], master: [380, 90], warp: [420, 120], story: [420, 150] };
+const WIN_TITLES = { char: '👤 캐릭터', inv: '🎒 가방', skill: '📘 스킬', quest: '📜 퀘스트', map: '🗺 세계 지도', menu: '⚙ 메뉴', shop: '💰 잡화상 마르타', master: '🎓 교관 이든', warp: '✨ 별의 석상', story: '💬 장로 한나', style: '👗 의상실 루루', trade: '🤝 교환' };
+const WIN_POS = { char: [20, 120], inv: [-1, 120], skill: [420, 90], quest: [420, 120], map: [420, 100], menu: [420, 140], shop: [20, 120], master: [380, 90], warp: [420, 120], story: [420, 150], style: [380, 80], trade: [380, 120] };
 document.querySelectorAll('.mini-btns button').forEach((b) => { b.onclick = () => toggleWin(b.dataset.w); });
 function toggleWin(k) { if (app.wins[k]) closeWin(k); else openWin(k); Sound.play('click'); }
-function closeWin(k) { const w = app.wins[k]; if (w) { w.remove(); delete app.wins[k]; } hideTip(); }
+function closeWin(k) { if (k === 'trade' && !app.tradeClosing && app.sheet?.trade) cmd({ t: 'trade', act: 'cancel' }); const w = app.wins[k]; if (w) { w.remove(); delete app.wins[k]; } hideTip(); }
 function closeAllWins() { for (const k of Object.keys(app.wins)) closeWin(k); }
 function openWin(k) {
   if (!app.sheet) return;
@@ -573,7 +615,7 @@ function renderWin(k) {
   const w = app.wins[k];
   if (!w) return;
   const body = w.querySelector('.wb');
-  const fn = { char: winChar, inv: winInv, skill: winSkill, quest: winQuest, map: winMap, menu: winMenu, shop: winShop, master: winMaster, warp: winWarp, story: winStory }[k];
+  const fn = { char: winChar, inv: winInv, skill: winSkill, quest: winQuest, map: winMap, menu: winMenu, shop: winShop, master: winMaster, warp: winWarp, story: winStory, style: winStyle, trade: winTrade }[k];
   const sc = body.scrollTop;
   body.innerHTML = fn();
   body.scrollTop = sc;
@@ -605,7 +647,7 @@ function bindTips(root) {
       const [kind, id] = el.dataset.tip.split(':');
       let html = '';
       if (kind === 'skill') html = skillTip(id);
-      else if (kind === 'item') { const it = app.sheet.inv.find((x) => x.uid === id) || Object.values(app.sheet.equip).find((x) => x && x.uid === id); if (it) html = itemTip(it, !Object.values(app.sheet.equip).includes(it)) + (app.wins.shop ? '<div class="hint">클릭: 착용 · 우클릭: 팔기</div>' : '<div class="hint">클릭: 착용 / 벗기 · 우클릭: 버리기</div>'); }
+      else if (kind === 'item') { const tr = app.sheet.trade; const it = app.sheet.inv.find((x) => x.uid === id) || Object.values(app.sheet.equip).find((x) => x && x.uid === id) || tr?.theirs.find((x) => x.uid === id); if (it) html = itemTip(it, !Object.values(app.sheet.equip).includes(it)) + (tr ? '<div class="hint">클릭: 교환에 올리기 / 내리기</div>' : app.wins.shop ? '<div class="hint">클릭: 착용 · 우클릭: 팔기</div>' : '<div class="hint">클릭: 착용 / 벗기 · 우클릭: 버리기</div>'); }
       else if (kind === 'pot') { const p = app.cat.potions[id]; html = `<div class="tn">${p.icon} ${p.name}</div><div>${p.desc}</div>`; }
       else if (kind === 'stat') html = `<div class="tn">${app.cat.statNames[id]}</div><div>${app.cat.statDesc[id]}</div>`;
       showTip(html, e);
@@ -693,6 +735,37 @@ function winMenu() {
     <button data-menu="invite">👥 방 코드 보기 (${esc(app.room?.code || '')})</button>
     <button data-menu="leave" class="danger">🚪 저장하고 나가기</button></div>`;
 }
+/** 교환 창: 왼쪽은 내가 올린 것, 오른쪽은 친구가 올린 것 */
+function winTrade() {
+  const tr = app.sheet.trade;
+  if (!tr) return '<p class="hint">교환이 끝났어요.</p>';
+  const cells = (list, mine) => (list.length ? list.map((it) => `<div class="cell r${it.rarity}" ${mine ? `data-tr-rm="${it.uid}"` : ''} data-tip="item:${it.uid}">${it.icon}</div>`).join('') : '<span class="hint">비어 있어요</span>');
+  return `<p class="hint">가방(I)에서 아이템을 누르면 교환에 올라가요. 둘 다 <b>확인</b>을 누르면 맞바꿔요. 무엇이든 바뀌면 확인이 풀려요.</p>
+    <div class="tr-cols">
+      <div class="tr-col ${tr.myOk ? 'ok' : ''}"><b>나 ${tr.myOk ? '✅' : ''}</b><div class="grid tr-grid">${cells(tr.mine, true)}</div>
+        <div class="tr-silver">🪙 <input type="number" min="0" max="${app.sheet.silver}" value="${tr.ms}" id="tr-silver"> <button class="small" data-tr-silver>올리기</button></div></div>
+      <div class="tr-col ${tr.theirOk ? 'ok' : ''}"><b>${esc(tr.with)} ${tr.theirOk ? '✅' : ''}</b><div class="grid tr-grid">${cells(tr.theirs, false)}</div>
+        <div class="tr-silver">🪙 ${tr.ts.toLocaleString()} 실버</div></div>
+    </div>
+    <div class="st-foot"><span></span><button class="small" data-tr-cancel>취소</button><button class="primary" data-tr-ok ${tr.myOk ? 'disabled' : ''}>${tr.myOk ? '상대를 기다리는 중…' : '확인'}</button></div>`;
+}
+/** 의상실: 고른 모습을 미리 보고, 바뀐 것만 값을 냄 */
+function winStyle() {
+  const s = app.sheet, ST = app.cat.style, cur = { face: s.look.face | 0, cloth: s.look.cloth, hat: s.look.hat || 'auto', cape: s.look.cape || 'auto' };
+  const sel = (app.style = app.style || { ...cur });
+  const cost = (sel.face !== cur.face ? ST.price.face : 0) + (sel.cloth !== cur.cloth ? ST.price.cloth : 0) + (sel.hat !== cur.hat ? ST.price.hat : 0) + (sel.cape !== cur.cape ? ST.price.cape : 0);
+  const row = (key, opts, price) => `<div class="st-row"><b>${{ face: '겉모습', cloth: '옷 색', hat: '머리', cape: '망토' }[key]}</b> <span class="hint">🪙${price}</span><div class="st-opts">${opts}</div></div>`;
+  const btn = (key, v, label) => `<button class="small ${sel[key] === v ? 'primary' : ''}" data-sty="${key}" data-v="${v}">${label}</button>`;
+  const faces = BODIES[s.base].map((n, i) => btn('face', i, BODY_NAMES[n])).join('');
+  const cloths = [app.cat.base[s.base].color, ...CLOTHS].map((c) => `<span class="sw ${sel.cloth === c ? 'on' : ''}" data-sty="cloth" data-v="${c}" style="background:${c}"></span>`).join('');
+  const hats = Object.entries(ST.hats).map(([k, n]) => btn('hat', k, n)).join('');
+  const capes = Object.entries(ST.capes).map(([k, n]) => btn('cape', k, n)).join('');
+  return `<p class="hint">${esc(app.cat.npcs.find((n) => n.role === 'style').line)}</p>
+    <div class="st-wrap"><div class="st-prev" id="st-prev"></div><div class="st-list">
+    ${row('face', faces, ST.price.face)}${row('cloth', cloths, ST.price.cloth)}${row('hat', hats, ST.price.hat)}${row('cape', capes, ST.price.cape)}</div></div>
+    <div class="st-foot"><span>🪙 ${s.silver.toLocaleString()} 실버</span><button class="small" data-sty-reset>되돌리기</button><button class="primary" data-sty-buy ${cost ? '' : 'disabled'}>${cost ? `🪙${cost} 내고 바꾸기` : '바뀐 곳이 없어요'}</button></div>`;
+}
+function myEq() { return app.v?.ps.find((p) => p.id === app.you)?.eq; }
 function winShop() {
   const s = app.sheet;
   if (!s.shop) return '<p>상인 곁으로 가세요.</p>';
@@ -706,14 +779,17 @@ function winMaster() {
   const top = s.classes[s.classes.length - 1];
   if (s.classes.length >= app.cat.consts.maxRank) return '<p>자네는 이미 모든 랭크를 마쳤군. 더 바랄 게 없네!</p>';
   const opts = s.advOpts.map((id) => { const c = clsOf(id); return `<div class="adv" style="border-color:${c.color}" data-adv="${id}"><div class="nm" style="color:${c.color}">${c.icon} ${c.name}</div><div class="hint">${esc(c.desc)}</div><ul>${c.skills.map((sk) => `<li>${sk.icon} ${esc(sk.name)} — ${esc(sk.desc)}</li>`).join('')}</ul></div>`; }).join('');
-  return `<p>${esc(app.cat.npcs[1].line)}</p>
+  return `<p>${esc(app.cat.npcs.find((n) => n.role === 'master').line)}</p>
     <p>지금: <b>${s.classes.length}랭크 ${clsOf(top.id).name}</b> 클래스 레벨 ${top.lv}/${app.cat.consts.classMax}</p>
-    ${s.canAdvance ? `<h3>${s.classes.length + 1}랭크 클래스를 고르세요</h3><p class="hint">한 번 고르면 되돌릴 수 없어요. 지금까지 배운 스킬은 모두 그대로 쓸 수 있어요.</p><div class="adv-grid">${opts}</div>` : `<p class="hint">클래스 레벨을 ${app.cat.consts.classMax}까지 올리면 다음 랭크로 전직할 수 있어요. 고를 수 있는 길:</p><div class="adv-grid">${opts}</div>`}`;
+    ${s.classes.length === 1
+    ? (s.canAdvance ? `<h3>2랭크: 나아갈 길을 고르세요</h3><p class="hint">고른 길로 3랭크·4랭크까지 쭉 올라가요 (예: 화염술사 → 업화술사 → 화염의 군주). 한 번 고르면 되돌릴 수 없어요.</p>` : `<p class="hint">클래스 레벨을 ${app.cat.consts.classMax}까지 올리면 2랭크로 전직할 수 있어요. 고를 수 있는 길:</p>`)
+    : (s.canAdvance ? `<h3>${s.classes.length + 1}랭크로 올라가세요</h3><p class="hint">지금까지 배운 스킬은 모두 그대로 쓸 수 있어요.</p>` : `<p class="hint">클래스 레벨을 ${app.cat.consts.classMax}까지 올리면 다음 단계로 올라가요:</p>`)}
+    <div class="adv-grid">${opts}</div>`;
 }
 function winStory() {
   const s = app.sheet;
   const q = app.cat.quests[s.quest];
-  return `<p>${esc(app.cat.npcs[3].line)}</p>${q ? `<p>지금 할 일: <b>${esc(q.title)}</b> — ${esc(q.text)}</p><p class="hint">${esc(app.cat.zones[q.zone].name)}에 있어요. 마을 북쪽 차원문이나 별의 석상으로 갈 수 있어요.</p>` : '<p>고마워요, 순례자님. 하늘의 별이 모두 돌아왔어요!</p>'}`;
+  return `<p>${esc(app.cat.npcs.find((n) => n.role === 'story').line)}</p>${q ? `<p>지금 할 일: <b>${esc(q.title)}</b> — ${esc(q.text)}</p><p class="hint">${esc(app.cat.zones[q.zone].name)}에 있어요. 마을 북쪽 차원문이나 별의 석상으로 갈 수 있어요.</p>` : '<p>고마워요, 순례자님. 하늘의 별이 모두 돌아왔어요!</p>'}`;
 }
 
 function bindWin(k, body) {
@@ -721,7 +797,7 @@ function bindWin(k, body) {
   for (const b of body.querySelectorAll('[data-st]')) b.onclick = (e) => cmd({ t: 'stat', s: b.dataset.st, n: e.shiftKey ? 5 : 1 });
   for (const b of body.querySelectorAll('[data-uneq]')) b.onclick = () => cmd({ t: 'unequip', slot: b.dataset.uneq });
   for (const b of body.querySelectorAll('[data-item]')) {
-    b.onclick = () => { cmd({ t: 'equip', uid: b.dataset.item }); hideTip(); };
+    b.onclick = () => { const tr = app.sheet.trade; if (tr) cmd({ t: 'trade', act: tr.mine.some((x) => x.uid === b.dataset.item) ? 'remove' : 'add', uid: b.dataset.item }); else cmd({ t: 'equip', uid: b.dataset.item }); hideTip(); };
     b.oncontextmenu = (e) => { e.preventDefault(); hideTip(); if (app.wins.shop) cmd({ t: 'sell', uid: b.dataset.item }); else if (confirm('이 아이템을 버릴까요?')) cmd({ t: 'drop', uid: b.dataset.item }); };
   }
   for (const b of body.querySelectorAll('[data-tab]')) b.onclick = () => { app.skillTab = b.dataset.tab; renderWin('skill'); };
@@ -733,6 +809,21 @@ function bindWin(k, body) {
   for (const b of body.querySelectorAll('[data-buy]')) b.onclick = () => { cmd({ t: 'buy', base: b.dataset.buy }); Sound.play('coin'); };
   for (const b of body.querySelectorAll('[data-sellall]')) b.onclick = () => { if (confirm('정말 한꺼번에 팔까요?')) { cmd({ t: 'sellAll', rarity: Number(b.dataset.sellall) }); Sound.play('coin'); } };
   for (const b of body.querySelectorAll('[data-adv]')) b.onclick = () => { const c = clsOf(b.dataset.adv); if (app.sheet.canAdvance && confirm(`「${c.name}」(으)로 전직할까요? 되돌릴 수 없어요.`)) { cmd({ t: 'advance', cls: b.dataset.adv }); closeWin('master'); } };
+  if (k === 'trade') {
+    for (const b of body.querySelectorAll('[data-tr-rm]')) b.onclick = () => { cmd({ t: 'trade', act: 'remove', uid: b.dataset.trRm }); hideTip(); };
+    const sv = body.querySelector('[data-tr-silver]'); if (sv) sv.onclick = () => cmd({ t: 'trade', act: 'silver', n: Number($('#tr-silver').value) || 0 });
+    const ok = body.querySelector('[data-tr-ok]'); if (ok) ok.onclick = () => cmd({ t: 'trade', act: 'ok' });
+    const cc = body.querySelector('[data-tr-cancel]'); if (cc) cc.onclick = () => closeWin('trade');
+  }
+  if (k === 'style') {
+    // 미리보기 캔버스는 하나를 계속 씀 (창을 다시 그려도 WebGL을 새로 만들지 않게)
+    if (!app.styleCanvas) { app.styleCanvas = document.createElement('canvas'); app.styleCanvas.className = 'cr-preview'; }
+    const holder = body.querySelector('#st-prev');
+    if (holder) { holder.appendChild(app.styleCanvas); W3.preview(app.styleCanvas, app.sheet.base, app.sheet.classes[app.sheet.classes.length - 1].id, { ...app.sheet.look, ...app.style }, myEq()); }
+    for (const b of body.querySelectorAll('[data-sty]')) b.onclick = () => { const key = b.dataset.sty; app.style[key] = key === 'face' ? Number(b.dataset.v) : b.dataset.v; renderWin('style'); };
+    const rs = body.querySelector('[data-sty-reset]'); if (rs) rs.onclick = () => { app.style = null; renderWin('style'); };
+    const by = body.querySelector('[data-sty-buy]'); if (by) by.onclick = () => { cmd({ t: 'restyle', look: app.style }); };
+  }
   for (const b of body.querySelectorAll('[data-autopot]')) b.onclick = () => { setAutoPot(b.dataset.autopot, Number(b.dataset.n)); renderWin('menu'); };
   for (const b of body.querySelectorAll('[data-gfx]')) b.onclick = () => { W3.setGfx(b.dataset.gfx); renderWin('menu'); };
   for (const b of body.querySelectorAll('[data-menu]')) b.onclick = () => {

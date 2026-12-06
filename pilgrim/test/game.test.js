@@ -215,3 +215,67 @@ test('구르기: 앞으로 빠르게 이동하고, 잠깐 피해를 받지 않�
   w.damage(z, p, { atk: 500, mult: 1, src: 0, team: 'mob' });
   assert.ok(p.hp < hp, '구르기가 끝나면 다시 맞음');
 });
+
+test('의상실: 곁에서만, 바뀐 것만 값을 받고 겉모습이 바뀐다', () => {
+  const { w, p } = setup('sw');
+  p.char.silver = 1000;
+  assert.match(w.command('a', { t: 'restyle', look: { hat: 'mage' } }), /루루/);
+  const n = D.NPCS.find((x) => x.role === 'style');
+  p.x = n.x; p.y = n.y + 1.5;
+  assert.match(w.command('a', { t: 'restyle', look: { hat: 'auto', cape: 'auto', face: 0 } }), /바뀐 곳/);
+  assert.match(w.command('a', { t: 'restyle', look: { hat: '없는모자' } }), /바뀐 곳/);
+  assert.strictEqual(w.command('a', { t: 'restyle', look: { hat: 'mage', cape: 'none', face: 2 } }), null);
+  assert.deepStrictEqual([p.char.look.hat, p.char.look.cape, p.char.look.face], ['mage', 'none', 2]);
+  assert.strictEqual(p.char.silver, 1000 - D.STYLE.price.hat - D.STYLE.price.cape - D.STYLE.price.face);
+  p.char.silver = 10;
+  assert.match(w.command('a', { t: 'restyle', look: { cloth: '#123456' } }), /실버/);
+  assert.deepStrictEqual(w.view('a').ps[0].eq.length, 4);
+});
+
+test('교환: 둘 다 확인하면 아이템·실버를 맞바꾸고, 바뀌면 확인이 풀린다', () => {
+  const w = new World();
+  const a = w.addPlayer('a', newChar({ id: 'ca', name: 'A', base: 'sw' }));
+  const b = w.addPlayer('b', newChar({ id: 'cb', name: 'B', base: 'mg' }));
+  const ia = makeItem(2, 2, 'sword'), ib = makeItem(2, 3, 'staff');
+  a.char.inv.push(ia); b.char.inv.push(ib);
+  a.char.silver = 500; b.char.silver = 100;
+  assert.strictEqual(w.command('a', { t: 'trade', act: 'open', to: 'b' }), null);
+  assert.match(w.command('b', { t: 'trade', act: 'open', to: 'a' }), /이미/);
+  w.command('a', { t: 'trade', act: 'add', uid: ia.uid });
+  w.command('b', { t: 'trade', act: 'add', uid: ib.uid });
+  w.command('a', { t: 'trade', act: 'silver', n: 200 });
+  assert.match(w.command('a', { t: 'trade', act: 'add', uid: 'nope' }), /가방/);
+  w.command('a', { t: 'trade', act: 'ok' });
+  w.command('b', { t: 'trade', act: 'silver', n: 50 }); // 바뀜 → 확인 풀림
+  assert.strictEqual(w.sheet(a).trade.myOk, false);
+  assert.strictEqual(w.sheet(b).trade.theirs[0].uid, ia.uid);
+  w.command('a', { t: 'trade', act: 'ok' });
+  w.command('b', { t: 'trade', act: 'ok' });
+  assert.ok(a.char.inv.includes(ib) && !a.char.inv.includes(ia));
+  assert.ok(b.char.inv.includes(ia) && !b.char.inv.includes(ib));
+  assert.strictEqual(a.char.silver, 500 - 200 + 50);
+  assert.strictEqual(b.char.silver, 100 + 200 - 50);
+  assert.strictEqual(w.sheet(a).trade, null);
+  // 나가면 취소
+  w.command('a', { t: 'trade', act: 'open', to: 'b' });
+  w.removePlayer('b');
+  assert.strictEqual(w.tradeOf('a'), null);
+});
+
+test('전직 계보: 2랭크에서 고른 길로 3·4랭크까지 이어서 올라간다', () => {
+  const { w, p } = setup('mg');
+  const npc = D.NPCS.find((n) => n.role === 'master');
+  p.x = npc.x; p.y = npc.y + 1.5;
+  const up = (cls) => { p.char.classes[p.char.classes.length - 1].lv = D.CLASS_MAX; return w.command('a', { t: 'advance', cls }); };
+  assert.deepStrictEqual(D.advOptions(p.char), ['pyro', 'cryo', 'storm', 'necro']);
+  assert.strictEqual(up('pyro'), null);
+  assert.deepStrictEqual(D.advOptions(p.char), ['pyro3']);
+  assert.strictEqual(up('cryo'), null); // 다른 원소는 무시
+  assert.strictEqual(p.char.classes.length, 2);
+  assert.strictEqual(up('pyro3'), null);
+  assert.strictEqual(up('pyro4'), null);
+  assert.deepStrictEqual(p.char.classes.map((c) => D.CLASSES[c.id].name), ['마법사', '화염술사', '업화술사', '화염의 군주']);
+  assert.deepStrictEqual(D.advOptions(p.char), []);
+  assert.ok(D.SKILLS.py_ball4.mult > D.SKILLS.py_ball3.mult && D.SKILLS.py_ball3.mult > D.SKILLS.py_ball.mult);
+  for (const line of Object.values(D.LINES)) assert.strictEqual(line.length, 3);
+});

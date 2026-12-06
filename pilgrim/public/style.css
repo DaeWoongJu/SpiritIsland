@@ -215,3 +215,24 @@ h3 { color: var(--gold2); font-size: 1.2em; }
 .guide table { border-collapse: collapse; width: 100%; font-size: 13px; }
 .guide td { padding: 3px 6px; border-bottom: 1px dotted #ffffff20; }
 .guide kbd { background: #f0c860; color: #000; border-radius: 4px; padding: 0 6px; font-weight: 900; }
+
+/* 의상실 */
+.st-wrap { display: flex; gap: 12px; align-items: flex-start; }
+.st-prev { flex: 0 0 180px; height: 230px; border-radius: 12px; background: radial-gradient(circle at 50% 40%, #fff6e8, #e8d6b8); overflow: hidden; }
+.st-prev canvas { width: 100%; height: 100%; display: block; }
+.st-list { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.st-row b { font-size: 14px; }
+.st-opts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.st-opts .sw { width: 22px; height: 22px; border-radius: 50%; display: inline-block; cursor: pointer; border: 2px solid rgba(255,255,255,0.25); }
+.st-opts .sw.on { border-color: #ffe080; box-shadow: 0 0 0 2px #ffe08088; }
+.st-foot { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.st-foot span { flex: 1; }
+
+/* 교환 */
+.tr-cols { display: flex; gap: 10px; }
+.tr-col { flex: 1; padding: 8px; border-radius: 10px; background: rgba(0,0,0,0.2); border: 2px solid transparent; }
+.tr-col.ok { border-color: #68d868; }
+.tr-grid { display: grid; grid-template-columns: repeat(4, 44px); gap: 4px; min-height: 48px; margin: 6px 0; }
+.tr-silver input { width: 90px; }
+.trade-btn { padding: 0 5px; font-size: 12px; margin-left: 4px; pointer-events: auto; }
+#party { pointer-events: auto; }

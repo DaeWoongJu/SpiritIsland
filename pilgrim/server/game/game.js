@@ -93,6 +93,8 @@ function calcStats(c) {
 }
 
 // ───────────── 월드 ─────────────
+/** 겉으로 보이는 장비: [무기 등급(1~7), 무기 희귀도, 갑옷 등급, 갑옷 희귀도] */
+const eqView = (c) => { const w = c.equip.weapon, a = c.equip.armor; return [w ? w.tier : 0, w ? w.rarity : 0, a ? a.tier : 0, a ? a.rarity : 0]; };
 /** 기본 공격 자동 조준 거리: 근접은 사거리보다 조금 넓게, 원거리는 사거리만큼 */
 const autoAimRange = (B) => (B.kind === 'arc' ? B.range + 1.2 : B.range);
 
@@ -100,6 +102,7 @@ class World {
   constructor() {
     this.time = 0;
     this.players = [];
+    this.trades = []; // 친구끼리 장비 교환
     this.zs = new Map(); // 지역 상태 (사람이 있을 때만 움직임)
     this.nextId = 1;
     this.msgs = [];
@@ -129,6 +132,82 @@ class World {
   fx(z, e) { z.fx.push(e); }
   note(p, text, kind = 'info') { if (p) (p.notes || (p.notes = [])).push({ text, kind }); }
 
+  // ───────── 교환 ─────────
+  // 둘이 각자 아이템(최대 8개)과 실버를 올리고, 둘 다 「확인」을 누르면 맞바꿈. 무엇이든 바뀌면 확인이 풀림
+  tradeOf(id) { return this.trades.find((t) => t.a === id || t.b === id) || null; }
+  tradeCancel(tr, msg) {
+    this.trades = this.trades.filter((t) => t !== tr);
+    for (const id of [tr.a, tr.b]) { const q = this.player(id); if (q) { q.dirty = true; if (msg) this.note(q, msg, 'bad'); } }
+  }
+  tradeCmd(p, c) {
+    let tr = this.tradeOf(p.id);
+    if (c.act === 'open') {
+      if (tr) return '이미 교환 중이에요.';
+      const o = this.player(c.to);
+      if (!o || o.bot || o.id === p.id) return '교환할 수 없는 상대예요.';
+      if (this.tradeOf(o.id)) return '상대가 다른 교환을 하고 있어요.';
+      tr = { a: p.id, b: o.id, items: { [p.id]: [], [o.id]: [] }, silver: { [p.id]: 0, [o.id]: 0 }, ok: {} };
+      this.trades.push(tr);
+      this.note(o, `🤝 ${p.name}님이 교환을 신청했어요.`);
+      p.dirty = o.dirty = true;
+      return null;
+    }
+    if (!tr) return null;
+    const o = this.player(tr.a === p.id ? tr.b : tr.a);
+    const mine = tr.items[p.id];
+    switch (c.act) {
+      case 'add': {
+        if (mine.includes(c.uid)) return null;
+        if (!p.char.inv.some((x) => x.uid === c.uid)) return '가방에 있는 아이템만 올릴 수 있어요.';
+        if (mine.length >= 8) return '한 번에 8개까지 올릴 수 있어요.';
+        mine.push(c.uid);
+        break;
+      }
+      case 'remove': tr.items[p.id] = mine.filter((u) => u !== c.uid); break;
+      case 'silver': tr.silver[p.id] = clamp(Math.floor(Number(c.n) || 0), 0, p.char.silver); break;
+      case 'ok': {
+        tr.ok[p.id] = true;
+        if (tr.ok[tr.a] && tr.ok[tr.b]) return this.tradeFinish(tr);
+        p.dirty = true; if (o) o.dirty = true;
+        return null;
+      }
+      case 'cancel': this.tradeCancel(tr, null); if (o) this.note(o, `${p.name}님이 교환을 취소했어요.`, 'bad'); return null;
+      default: return null;
+    }
+    tr.ok = {}; // 바뀌면 다시 확인
+    p.dirty = true; if (o) o.dirty = true;
+    return null;
+  }
+  tradeFinish(tr) {
+    const A = this.player(tr.a), B = this.player(tr.b);
+    if (!A || !B) { this.tradeCancel(tr, '교환 상대가 없어요.'); return null; }
+    const pick = (q) => tr.items[q.id].map((u) => q.char.inv.find((x) => x.uid === u)).filter(Boolean);
+    const ga = pick(A), gb = pick(B);
+    // 올려 둔 아이템을 그 사이 팔거나 꼈다면, 빼고 다시 확인받음
+    if (ga.length !== tr.items[A.id].length || gb.length !== tr.items[B.id].length) {
+      tr.items[A.id] = ga.map((x) => x.uid); tr.items[B.id] = gb.map((x) => x.uid); tr.ok = {}; A.dirty = B.dirty = true;
+      for (const q of [A, B]) this.note(q, '올린 아이템이 바뀌었어요. 다시 확인해 주세요.', 'bad');
+      return null;
+    }
+    const bad = (q, give, get) => q.char.inv.length - give.length + get.length > INV_MAX ? `${q.name}님의 가방이 가득 차요.` : q.char.silver < tr.silver[q.id] ? `${q.name}님의 실버가 부족해요.` : null;
+    const err = bad(A, ga, gb) || bad(B, gb, ga);
+    if (err) { tr.ok = {}; A.dirty = B.dirty = true; this.note(A, err, 'bad'); this.note(B, err, 'bad'); return null; }
+    A.char.inv = A.char.inv.filter((x) => !ga.includes(x)).concat(gb);
+    B.char.inv = B.char.inv.filter((x) => !gb.includes(x)).concat(ga);
+    const sa = tr.silver[A.id], sb = tr.silver[B.id];
+    A.char.silver += sb - sa; B.char.silver += sa - sb;
+    this.trades = this.trades.filter((t) => t !== tr);
+    for (const q of [A, B]) { q.dirty = true; this.note(q, '🤝 교환을 마쳤어요!', 'loot2'); }
+    return null;
+  }
+  tradeView(p) {
+    const tr = this.tradeOf(p.id);
+    if (!tr) return null;
+    const o = this.player(tr.a === p.id ? tr.b : tr.a);
+    const items = (q) => (q ? tr.items[q.id].map((u) => q.char.inv.find((x) => x.uid === u)).filter(Boolean) : []);
+    return { with: o ? o.name : '?', mine: items(p), theirs: items(o), ms: tr.silver[p.id], ts: o ? tr.silver[o.id] : 0, myOk: !!tr.ok[p.id], theirOk: !!(o && tr.ok[o.id]) };
+  }
+
   // ───────── 플레이어 ─────────
   addPlayer(id, char, opts = {}) {
     const old = this.player(id);
@@ -147,6 +226,8 @@ class World {
   removePlayer(id) {
     const p = this.player(id);
     if (!p) return;
+    const tr = this.tradeOf(id);
+    if (tr) this.tradeCancel(tr, `${p.name}님이 나가서 교환이 취소됐어요.`);
     this.players = this.players.filter((x) => x !== p);
     for (const z of this.zs.values()) z.mobs = z.mobs.filter((m) => m.owner !== id);
   }
@@ -217,6 +298,7 @@ class World {
     p.inp.mx = len > 1 ? mx / len : mx; p.inp.my = len > 1 ? my / len : my;
     if (Number.isFinite(inp.ax) && Number.isFinite(inp.ay)) { p.inp.ax = inp.ax; p.inp.ay = inp.ay; }
     p.inp.atk = !!inp.atk;
+    p.inp.tg = Number(inp.tg) || 0;
   }
 
   command(pid, c) {
@@ -226,6 +308,7 @@ class World {
     const z = this.zone(p.zone);
     switch (c.t) {
       case 'skill': return this.useSkill(p, c.id, Number(c.x), Number(c.y));
+      case 'trade': return this.tradeCmd(p, c);
       case 'dodge': {
         // 구르기: 짧게 빠르게 이동 + 잠깐 무적
         if (p.dead || this.stunned(p) || this.rooted(p) || p.dodgeCd > this.time) return null;
@@ -322,6 +405,24 @@ class World {
         this.note(p, `🪙 ${got} 실버를 받았어요.`);
         return null;
       }
+      case 'restyle': {
+        // 의상실: 바뀐 것마다 값을 받음
+        if (!this.nearNpc(p, 'style')) return '의상실 루루 곁에서만 꾸밀 수 있어요.';
+        const want = c.look || {}, look = ch.look, P = D.STYLE.price;
+        const next = { ...look };
+        let cost = 0;
+        if (want.face !== undefined) { const f = Math.abs(Number(want.face) | 0) % D.STYLE.faces; if (f !== (look.face | 0)) { next.face = f; cost += P.face; } }
+        if (typeof want.cloth === 'string' && /^#[0-9a-fA-F]{6}$/.test(want.cloth) && want.cloth !== look.cloth) { next.cloth = want.cloth; cost += P.cloth; }
+        if (want.hat !== undefined && D.STYLE.hats[want.hat] && want.hat !== (look.hat || 'auto')) { next.hat = want.hat; cost += P.hat; }
+        if (want.cape !== undefined && D.STYLE.capes[want.cape] && want.cape !== (look.cape || 'auto')) { next.cape = want.cape; cost += P.cape; }
+        if (!cost) return '바뀐 곳이 없어요.';
+        if (ch.silver < cost) return `실버가 부족해요. (${cost} 필요)`;
+        ch.silver -= cost;
+        ch.look = next;
+        this.fx(z, { k: 'buff', id: p.id, c: '#ffb0d8' });
+        p.dirty = true;
+        return null;
+      }
       case 'buy': {
         if (!this.nearNpc(p, 'shop')) return '상인 곁에서만 살 수 있어요.';
         if (c.pot === 'hp' || c.pot === 'sp') {
@@ -345,7 +446,7 @@ class World {
         const top = topClass(ch);
         if (rankOf(ch) >= D.MAX_RANK) return '이미 최고 랭크예요.';
         if (top.lv < D.CLASS_MAX) return `클래스 레벨 ${D.CLASS_MAX}을 채워야 해요.`;
-        const opts = D.ADVANCE[ch.base].filter((id) => !ch.classes.some((x) => x.id === id));
+        const opts = D.advOptions(ch);
         if (!opts.includes(c.cls)) return null;
         ch.classes.push({ id: c.cls, lv: 1, exp: 0 });
         ch.skillPts[c.cls] = (ch.skillPts[c.cls] || 0) + 1;
@@ -844,7 +945,9 @@ class World {
       p.atkCd = this.time + 0.62 / aspd;
       p.slowMove = this.time + 0.3;
       // 가까운 적 자동 조준 (없으면 마우스 방향)
-      const tg = this.nearestFoe(z, 'ally', p.x, p.y, autoAimRange(B));
+      // 잡아 둔 대상이 사거리 안이면 그걸, 아니면 가장 가까운 적
+      const lk = p.inp.tg && z.mobs.find((m) => m.id === p.inp.tg && m.team !== 'ally' && m.hp > 0);
+      const tg = lk && dist(lk, p) <= autoAimRange(B) + (lk.size || 0.5) ? lk : this.nearestFoe(z, 'ally', p.x, p.y, autoAimRange(B));
       const ax = tg ? tg.x : p.inp.ax, ay = tg ? tg.y : p.inp.ay;
       p.f = Math.atan2(ay - p.y, ax - p.x);
       p.an++; p.ak = B.kind === 'arc' ? 'swing' : D.BASE[c.base].weapon === 'bow' ? 'shoot' : 'cast';
@@ -1209,12 +1312,14 @@ class World {
     }
     const top = topClass(c);
     if (top.lv >= D.CLASS_MAX && rankOf(c) < D.MAX_RANK) {
-      const opts = D.ADVANCE[c.base].filter((id) => !c.classes.some((x) => x.id === id));
+      const opts = D.advOptions(c);
       const pick = opts[Math.floor(Math.random() * opts.length)];
-      c.classes.push({ id: pick, lv: 1, exp: 0 });
-      c.skillPts[pick] = 1;
-      this.msgs.push({ text: `🤖 ${b.name}이(가) 「${D.CLASSES[pick].name}」(으)로 전직했어요!`, kind: 'good' });
-      b.dirty = true;
+      if (pick) {
+        c.classes.push({ id: pick, lv: 1, exp: 0 });
+        c.skillPts[pick] = 1;
+        this.msgs.push({ text: `🤖 ${b.name}이(가) 「${D.CLASSES[pick].name}」(으)로 전직했어요!`, kind: 'good' });
+        b.dirty = true;
+      }
     }
     // 장비: 가방에 더 좋은 것이 있으면 착용
     for (const it of c.inv.slice()) {
@@ -1280,6 +1385,7 @@ class World {
     return { id: p.id, n: p.name, x: r1(p.x), y: r1(p.y), f: Math.round(p.f * 100) / 100, hp: Math.round(p.hp), mhp: p.S.mhp, sp: Math.round(p.sp), msp: p.S.msp, lv: c.lv,
       base: c.base, cls: topClass(c).id, look: c.look, w: D.BASE[c.base].weapon, an: p.an, ak: p.ak, dead: p.dead ? 1 : 0, bot: p.bot ? 1 : 0,
       mv: (p.inp.mx || p.inp.my) && p.lock <= this.time && !this.stunned(p) ? 1 : 0, st: this.stFlags(p), rv: p.reviving ? r1(1 - (p.reviving.until - this.time) / 3) : 0,
+      eq: eqView(c),
       sh: p.buffs.some((b) => b.shield > 0) ? 1 : 0, bf: p.buffs.some((b) => !(b.shield > 0) && b.until - this.time > 0.3) ? 1 : 0, zone: p.zone };
   }
   stFlags(e) {
@@ -1335,8 +1441,8 @@ class World {
       id: c.id, name: c.name, base: c.base, look: c.look, lv: c.lv, exp: c.exp, need: D.expNeed(c.lv), statPts: c.statPts, alloc: c.alloc,
       classes: c.classes.map((x) => ({ ...x, need: x.lv < D.CLASS_MAX ? D.classNeed(c.classes.indexOf(x) + 1, x.lv) : 0 })),
       skills: c.skills, skillPts: c.skillPts, inv: c.inv, equip: c.equip, silver: c.silver, pots: c.pots, quest: c.quest, qprog: c.qprog, maxZone: c.maxZone,
-      hotbar: c.hotbar, S: p.S, canAdvance: top.lv >= D.CLASS_MAX && c.classes.length < D.MAX_RANK,
-      advOpts: D.ADVANCE[c.base].filter((id) => !c.classes.some((x) => x.id === id)), cleared: !!c.cleared, kills: c.kills, playTime: Math.round(c.playTime || 0),
+      trade: this.tradeView(p), hotbar: c.hotbar, S: p.S, canAdvance: top.lv >= D.CLASS_MAX && c.classes.length < D.MAX_RANK,
+      advOpts: D.advOptions(c), cleared: !!c.cleared, kills: c.kills, playTime: Math.round(c.playTime || 0),
       shop: p.zone === 0 ? this.shopStockCached(p) : null,
     };
   }

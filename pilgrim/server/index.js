@@ -53,7 +53,7 @@ const Chars = {
 const round1 = (v) => Math.round(v * 10) / 10;
 const CATALOG = {
   base: D.BASE, classes: D.CLASSES, advance: D.ADVANCE, pets: D.PETS, zones: D.ZONES, themes: D.THEMES, npcs: D.NPCS, quests: D.QUESTS,
-  potions: D.POTIONS, rarity: D.RARITY, statNames: D.STAT_NAMES, statDesc: D.STAT_DESC, bonusNames: D.BONUS_NAMES, colors: COLORS,
+  potions: D.POTIONS, rarity: D.RARITY, style: D.STYLE, statNames: D.STAT_NAMES, statDesc: D.STAT_DESC, bonusNames: D.BONUS_NAMES, colors: COLORS,
   mobs: Object.fromEntries(Object.entries(D.MOBS).map(([k, m]) => [k, { id: k, name: m.name, shape: m.shape, color: m.color, c2: m.c2, size: m.size, boss: !!m.boss, fly: !!m.fly, ai: m.ai }])),
   consts: { maxLv: D.MAX_LV, classMax: D.CLASS_MAX, maxRank: D.MAX_RANK, skillMax: D.SKILL_MAX, invMax: 40 },
   maps: MAPS.map((m) => ({ ...m, props: m.props.map((p) => ({ ...p, x: round1(p.x), y: round1(p.y), r: round1(p.r), s: round1(p.s), rot: round1(p.rot) })) })),

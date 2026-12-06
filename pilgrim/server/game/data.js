@@ -154,11 +154,70 @@ const CLASSES = {
     S('or_angel', '수호 천사', '😇', { kind: 'buff', party: true, sp: 26, cd: 40, buff: { shield: 1.4 }, buffDur: 12, color: '#fff8d0', desc: '나와 동료에게 큰 보호막을 씌웁니다.' }),
   ] },
 };
+// ── 3·4랭크: 2랭크에서 고른 길을 그대로 이어 올라가는 상위 클래스 ──
+// [3랭크 이름, 설명, 스킬 이름 3개], [4랭크 …] — 스킬은 2랭크 스킬을 더 강하게 다듬은 것
+const UPGRADES = {
+  guardian: [['성기사', '빛의 가호로 동료를 지키는 기사.', ['심판의 방패', '성스러운 맹세', '불굴의 성벽']], ['수호 성자', '무너지지 않는 전설의 수호자.', ['천벌의 방패', '영원의 서약', '금강 성채']]],
+  berserker: [['파괴자', '피에 굶주린 전사.', ['피의 회오리', '피의 광기', '대지 붕괴']], ['전쟁의 화신', '전장을 휩쓰는 폭풍.', ['멸살 선풍', '광신의 각성', '천지 개벽']]],
+  lancer: [['용기사', '용의 힘을 담은 창의 기사.', ['용아 관통', '용창 투척', '용의 돌격']], ['천룡기사', '하늘을 가르는 창.', ['천룡섬', '천룡창', '천룡 돌파']]],
+  dancer: [['검성', '칼끝이 춤추는 검의 명인.', ['천검 폭풍', '그림자 난무', '혈화 베기']], ['검신', '보이지 않는 칼날.', ['만검 폭풍', '무영살', '혈우 난무']]],
+  pyro: [['업화술사', '꺼지지 않는 업화를 다루는 마법사.', ['업화구', '화염 폭주', '대유성']], ['화염의 군주', '불꽃 그 자체가 된 대마법사.', ['지옥불 구', '연옥의 불기둥', '종말의 운석']]],
+  cryo: [['혹한술사', '모든 것을 얼리는 혹한의 마법사.', ['빙하 창', '절대 영도', '대빙설']], ['빙결의 군주', '영원한 겨울을 부르는 대마법사.', ['영원 빙창', '빙하기', '만년 설풍']]],
+  storm: [['뇌격술사', '번개를 부리는 마법사.', ['뇌룡 연쇄', '천둥 낙뢰', '뇌운의 장']], ['뇌제', '하늘의 벼락을 다스리는 대마법사.', ['천뢰 연쇄', '신의 낙뢰', '폭풍의 눈']]],
+  necro: [['사령술사', '망자를 이끄는 마법사.', ['해골 기사 소환', '저주 뼈창', '영혼 흡수']], ['죽음의 군주', '죽음을 다스리는 대마법사.', ['망자의 군단', '멸망의 뼈창', '생명 강탈']]],
+  sniper: [['명사수', '한 발도 빗나가지 않는 궁수.', ['정밀 저격', '철갑 관통', '치명 표식']], ['신궁', '전설로 불리는 활의 신.', ['일격필살', '천공 관통', '사신의 표식']]],
+  trapper: [['함정 장인', '덫으로 전장을 지배하는 사냥꾼.', ['독가시 덫', '화약 덫', '강철 그물']], ['사냥의 지배자', '어떤 짐승도 빠져나가지 못한다.', ['지옥 가시밭', '대폭발 덫', '사냥꾼의 올가미']]],
+  falconer: [['매의 주인', '매 무리와 함께 싸우는 사냥꾼.', ['매 무리 부르기', '맹금 급습', '야성 본능']], ['하늘의 왕', '하늘의 모든 새가 따르는 사냥꾼.', ['폭풍 매 떼', '천공 급습', '하늘의 눈']]],
+  rainer: [['폭우 사수', '화살을 폭우처럼 쏟아붓는 궁수.', ['폭우 화살', '확산 사격', '질풍 속사']], ['천궁', '하늘을 화살로 뒤덮는 궁수.', ['천벌의 화살비', '만궁 난사', '신속']]],
+  priest: [['대사제', '큰 빛으로 동료를 살리는 사제.', ['성광 치유', '대부활', '대성역']], ['빛의 성자', '기적을 일으키는 성자.', ['기적', '영광의 부활', '천상의 성역']]],
+  monk: [['권사', '주먹 하나로 바위를 깨는 수도승.', ['백렬권', '기공파', '철갑신공']], ['권성', '하늘을 무너뜨리는 주먹.', ['천붕권', '파천장', '불괴신']]],
+  exorcist: [['대퇴마사', '어둠을 몰아내는 퇴마사.', ['대퇴마진', '정화의 업화', '봉인의 부적']], ['파사의 현자', '모든 악을 물리치는 현자.', ['천라퇴마진', '신성한 정화', '만겁 봉인']]],
+  oracle: [['대예언자', '운명을 읽는 예언자.', ['대신탁', '운명의 사슬', '대천사의 날개']], ['운명의 주관자', '운명을 다시 쓰는 예언자.', ['천명', '운명 절단', '대천사 강림']]],
+};
+const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100;
+/** 스킬을 한 단계(step 1) / 두 단계(step 2) 강하게 */
+function upSkill(o, id, name, step) {
+  const k = step === 1 ? 1.6 : 2.3;
+  const s = JSON.parse(JSON.stringify(o));
+  Object.assign(s, { id, name });
+  if (s.mult) s.mult = r2(s.mult * k);
+  if (s.radius) s.radius = r1(s.radius * (1 + 0.12 * step));
+  if (s.explode) s.explode = r1(s.explode * (1 + 0.12 * step));
+  if (s.range) s.range = r1(s.range + step);
+  if (s.heal) s.heal = r2(s.heal * k);
+  if (s.count) s.count += step;
+  if (s.buff) for (const [bk, v] of Object.entries(s.buff)) if (v > 0) s.buff[bk] = bk === 'shield' ? r2(v * k) : r2(v * (1 + 0.25 * step));
+  if (s.status && s.status.mark) s.status.mark = r2(s.status.mark * (1 + 0.3 * step));
+  s.sp = Math.round(s.sp * (1 + 0.35 * step));
+  s.desc = `${o.desc} (「${o.name}」의 ${step === 1 ? '상급' : '궁극'} 기술 · ${s.mult ? `위력 ${Math.round(k * 100)}%` : '효과 강화'})`;
+  return s;
+}
+/** 클래스 계보: 2랭크 → 3랭크 → 4랭크 */
+const LINES = {};
+for (const [line, ups] of Object.entries(UPGRADES)) {
+  const L = CLASSES[line];
+  LINES[line] = [line];
+  ups.forEach(([name, desc, names], i) => {
+    const step = i + 1, id = `${line}${step + 2}`;
+    CLASSES[id] = { base: L.base, rank: step + 2, line, name, icon: L.icon, color: L.color, desc,
+      skills: L.skills.map((sk, j) => upSkill(sk, `${sk.id}${step + 2}`, names[j], step)) };
+    LINES[line].push(id);
+  });
+  L.line = line;
+}
 for (const [id, c] of Object.entries(CLASSES)) { c.id = id; if (!c.rank) c.rank = 2; for (const s of c.skills) s.cls = id; }
 const SKILLS = {};
 for (const c of Object.values(CLASSES)) for (const s of c.skills) SKILLS[s.id] = s;
 /** 기본 클래스에서 나아갈 수 있는 상위 클래스 */
 const ADVANCE = { sw: ['guardian', 'berserker', 'lancer', 'dancer'], mg: ['pyro', 'cryo', 'storm', 'necro'], ar: ['sniper', 'trapper', 'falconer', 'rainer'], cl: ['priest', 'monk', 'exorcist', 'oracle'] };
+/** 다음에 전직할 수 있는 클래스: 1랭크면 4갈래 중 하나, 그다음은 고른 길의 다음 단계 하나 */
+function advOptions(c) {
+  if (c.classes.length >= MAX_RANK) return [];
+  if (c.classes.length === 1) return ADVANCE[c.base].slice();
+  const line = CLASSES[c.classes[1].id]?.line;
+  const next = line && LINES[line][c.classes.length - 1];
+  return next && !c.classes.some((x) => x.id === next) ? [next] : [];
+}
 
 // 소환수 (플레이어 편)
 const PETS = {
@@ -251,8 +310,18 @@ const NPCS = [
   { id: 'shop', name: '잡화상 마르타', role: 'shop', x: 13, y: 17, look: { hair: '#a85830', cloth: '#d87858', hat: 'scarf' }, line: '어서 와요, 순례자님! 물약이랑 장비 있어요.' },
   { id: 'master', name: '교관 이든', role: 'master', x: 31, y: 17, look: { hair: '#383838', cloth: '#5868a8', hat: 'none' }, line: '클래스 레벨이 다 찼다면 다음 길을 골라 보게.' },
   { id: 'statue', name: '별의 석상', role: 'warp', x: 22, y: 12, statue: true, line: '석상이 은은하게 빛납니다. 가 본 곳으로 순간이동할 수 있습니다.' },
+  { id: 'style', name: '의상실 루루', role: 'style', x: 16.5, y: 26.5, look: { hair: '#e88aa8', cloth: '#e07aa0', hat: 'none' }, line: '어머, 멋쟁이 순례자님! 오늘은 어떤 모습으로 바꿔 볼까요?' },
   { id: 'elder', name: '장로 한나', role: 'story', x: 22, y: 26, look: { hair: '#e8e8e8', cloth: '#8a6a48', hat: 'hood' }, line: '하늘의 별들이 하나씩 꺼져 가고 있어요. 북쪽 길 끝에서 그 이유를 찾아 주세요.' },
 ];
+
+// ───────────── 꾸미기 (의상실) ─────────────
+// 겉모습(face)은 클래스별 몸 5가지, 모자·망토는 모든 몸에 씌울 수 있어요. auto = 그 몸의 원래 것
+const STYLE = {
+  faces: 5,
+  hats: { auto: '기본', none: '없음', knight: '기사 투구', barb: '털모자', mage: '마법사 모자', skel: '해골 투구', hood: '어둠 두건', witch: '뾰족 모자' },
+  capes: { auto: '기본', none: '없음', knight: '기사 망토', barb: '털 망토', mage: '마법사 망토', rogue: '여행자 망토', dark: '해진 망토' },
+  price: { face: 300, cloth: 150, hat: 200, cape: 200 },
+};
 
 // ───────────── 퀘스트 ─────────────
 const QUEST_TEXT = {
@@ -300,6 +369,6 @@ const POTIONS = {
 
 module.exports = {
   MAX_LV, CLASS_MAX, MAX_RANK, SKILL_MAX, STATS, STAT_NAMES, STAT_DESC, expNeed, classNeed,
-  BASE, CLASSES, SKILLS, ADVANCE, PETS, MOBS, mobStats, ZONES, THEMES, NPCS, QUESTS,
-  RARITY, ITEM_BASES, TIER_NAMES, BONUS_KEYS, BONUS_NAMES, POTIONS,
+  BASE, CLASSES, SKILLS, ADVANCE, LINES, advOptions, PETS, MOBS, mobStats, ZONES, THEMES, NPCS, QUESTS,
+  RARITY, ITEM_BASES, TIER_NAMES, BONUS_KEYS, BONUS_NAMES, POTIONS, STYLE,
 };

@@ -9,7 +9,7 @@ import { RenderPixelatedPass } from 'three/addons/postprocessing/RenderPixelated
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { A, loadAll, makeHero, heroSpec, makeMob, propModel, propPieces, toon, GRAD } from './assets.js';
+import { A, loadAll, makeHero, heroSpec, makeMob, propModel, propPieces, toon, GRAD, RARITY_COLORS } from './assets.js';
 
 const S = {
   cat: null, renderer: null, scene: null, camera: null, canvas: null, overlay: null, octx: null, dpr: 1,
@@ -681,7 +681,7 @@ function setZone(zid) {
         continue;
       }
       if (A.ready) {
-        const spec = { shop: { body: 'Rogue', l: null, r: null, st: 'fist' }, master: { body: 'Knight', r: '1H_Sword', l: 'Round_Shield', st: '1h' }, story: { body: 'Mage', r: '2H_Staff', st: 'staff' } }[n.role] || { body: 'Rogue' };
+        const spec = { shop: { body: 'Rogue', l: null, r: null, st: 'fist' }, master: { body: 'Knight', r: '1H_Sword', l: 'Round_Shield', st: '1h' }, story: { body: 'Mage', r: '2H_Staff', st: 'staff' }, style: { body: 'Rogue', st: 'fist', hat: 'witch', cape: 'mage' } }[n.role] || { body: 'Rogue' };
         const H = makeHero({ ...spec, cloth: n.look.cloth, scale: 0.8 });
         const root = new THREE.Group(); root.add(H.inner); root.position.set(n.x, 0, n.y); root.rotation.y = -Math.PI / 2;
         root.add(shadowDisc(0.45));
@@ -765,11 +765,11 @@ function update(v, meId) {
   for (const p of v.ps) {
     seen.add(p.id);
     let e = S.players.get(p.id);
-    const key = p.cls + p.look.hair + p.look.cloth;
+    const key = [p.cls, p.look.hair, p.look.cloth, p.look.face, p.look.hat, p.look.cape, ...(p.eq || [])].join('|');
     if (!e || e.key !== key) {
       if (e) S.dyn.remove(e.root);
       if (A.ready) {
-        const H = makeHero(heroSpec(p.base, p.cls, p.look));
+        const H = makeHero(heroSpec(p.base, p.cls, p.look, p.eq));
         const root = new THREE.Group(), tilt = new THREE.Group();
         root.add(tilt); tilt.add(H.inner);
         const shadowM = shadowDisc(0.45); root.add(shadowM);
@@ -1179,6 +1179,10 @@ function frame() {
     }
     if (d.bf && !d.dead && Math.random() < dt * 7) { const a = Math.random() * 6.28; particle(e.x + Math.cos(a) * 0.6, 0.1, e.y + Math.sin(a) * 0.6, '#ffe8a0', { vy: 1.8, grav: -0.3, life: 1.0, size: 0.28 }); }
     if (e.rollT !== undefined && e.rollT < 0.3) { e.rollT += dt; if (Math.random() < 0.7) particle(e.x, 0.25, e.y, '#efe4d0', { vy: 0.4, grav: 0, life: 0.4, size: 0.6 }); }
+    if (e.model && e.wr && e.wRar >= 3 && !d.dead && Math.random() < dt * (e.wRar === 4 ? 14 : 6)) {
+      e.wr.getWorldPosition(tmpV);
+      particle(tmpV.x + (Math.random() - 0.5) * 0.5, tmpV.y + Math.random() * 0.6, tmpV.z + (Math.random() - 0.5) * 0.5, RARITY_COLORS[e.wRar], { vy: 0.8, grav: -0.2, life: 0.6, size: 0.25 });
+    }
     if (e.model) {
       e.ctl.update(adt, !!d.mv && !d.dead, !!d.dead, 1.15);
       if (e.glow) { e.glow.visible = !d.dead; e.glow.material.opacity = 0.28 + Math.sin(now * 3) * 0.08; }
@@ -1239,6 +1243,7 @@ function frame() {
       n.H.ctl.update(dt, false, false);
     }
   }
+  updateTargetMarker(now);
   // 효과 수명
   S.parts = S.parts.filter((p) => { p.t += dt; if (p.t >= p.life) { S.dyn.remove(p.obj); p.obj.material.dispose(); return false; } p.vy -= p.grav * dt; p.obj.position.x += p.vx * dt; p.obj.position.y += p.vy * dt; p.obj.position.z += p.vz * dt; p.vx *= 0.94; p.vz *= 0.94; const f = 1 - p.t / p.life; p.obj.material.opacity = f; p.obj.scale.setScalar(p.size * (0.5 + f * 0.5)); return true; });
   S.rings = S.rings.filter((r) => { r.t += dt; if (r.t >= r.life) { S.dyn.remove(r.obj); r.obj.geometry.dispose(); r.obj.material.dispose(); return false; } const f = r.t / r.life; r.obj.scale.setScalar(r.r * (r.from + (1 - r.from) * (1 - Math.pow(1 - f, 3)))); r.obj.material.opacity = r.opacity * (1 - f); return true; });
@@ -1366,7 +1371,7 @@ function drawOverlay(dt) {
     const [sx, sy, sz] = project(n.n.x, n.y + 0.5, n.n.y); if (sz > 1) continue;
     g.font = '15px Jua, sans-serif'; g.lineWidth = 4; g.strokeStyle = '#2a1810';
     g.strokeText(n.n.name, sx, sy); g.fillStyle = '#ffe8b0'; g.fillText(n.n.name, sx, sy);
-    const icon = { shop: '💰', master: '🎓', warp: '✨', story: '💬' }[n.n.role];
+    const icon = { shop: '💰', master: '🎓', warp: '✨', story: '💬', style: '👗' }[n.n.role];
     g.font = '20px sans-serif'; g.fillText(icon, sx, sy - 20 + Math.sin(performance.now() / 300) * 3);
   }
   // 몬스터 이름 · 레벨 · HP (항상 표시)
@@ -1453,13 +1458,30 @@ function moveDir(ix, iy) {
   return [right[0] * ix + fwd[0] * iy, right[1] * ix + fwd[1] * iy];
 }
 function setLocal(l) { S.local = l; }
+/** 잡아 둔 대상 표시: 발밑에 빨간 고리 + 머리 위 화살표 */
+function setTarget(id) { S.targetId = id; }
+const targetTex = canvasTex(128, 128, (g, w) => {
+  const c = w / 2; g.strokeStyle = '#fff'; g.lineWidth = 7; g.beginPath(); g.arc(c, c, 52, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = '#fff'; for (let i = 0; i < 4; i++) { g.save(); g.translate(c, c); g.rotate(i * Math.PI / 2); g.beginPath(); g.moveTo(0, -40); g.lineTo(-10, -62); g.lineTo(10, -62); g.closePath(); g.fill(); g.restore(); }
+});
+function updateTargetMarker(now) {
+  const e = S.targetId != null ? S.mobs.get(S.targetId) : null;
+  if (!S.tMark) { S.tMark = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: targetTex, color: '#ff4a3a', transparent: true, depthWrite: false })); S.tMark.rotation.x = -Math.PI / 2; S.tMark.renderOrder = 3; }
+  if (!e || e.dying !== undefined) { if (S.tMark.parent) S.tMark.parent.remove(S.tMark); return; }
+  if (S.tMark.parent !== S.dyn) S.dyn.add(S.tMark);
+  const r = 1.4 * (e.def.size || 1) + 0.4;
+  S.tMark.scale.setScalar(r * (1 + Math.sin(now * 6) * 0.05));
+  S.tMark.position.set(e.root.position.x, 0.06, e.root.position.z);
+  S.tMark.rotation.z = now * 1.5;
+}
 function screenOf(x, y, h = 0) { return project(x, h, y); }
 
 // ───────── 캐릭터 만들기 화면의 미리보기 ─────────
 const PV = { r: null, scene: null, cam: null, hero: null, key: '', clock: new THREE.Clock(), running: false };
-function preview(canvas, base, cls, look) {
+function preview(canvas, base, cls, look, eq) {
   if (!A.ready || !canvas) return false;
   if (!PV.r || PV.canvas !== canvas) {
+    if (PV.r) { PV.r.dispose(); PV.r.forceContextLoss?.(); PV.key = ''; PV.running = false; }
     PV.canvas = canvas;
     PV.r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     PV.r.outputColorSpace = THREE.SRGBColorSpace; PV.r.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1470,11 +1492,11 @@ function preview(canvas, base, cls, look) {
     disc.rotation.x = -Math.PI / 2; PV.scene.add(disc);
     PV.cam = new THREE.PerspectiveCamera(28, 1, 0.1, 50); PV.cam.position.set(0, 1.7, 6.2); PV.cam.lookAt(0, 0.8, 0);
   }
-  const key = base + cls + JSON.stringify(look);
+  const key = base + cls + JSON.stringify(look) + (eq || []).join();
   if (PV.key !== key) {
     PV.key = key;
     if (PV.hero) PV.scene.remove(PV.hero.root);
-    const H = makeHero(heroSpec(base, cls, look));
+    const H = makeHero(heroSpec(base, cls, look, eq));
     const root = new THREE.Group(); root.add(H.inner); root.rotation.y = -Math.PI / 2 + 0.5;
     PV.scene.add(root); PV.hero = { ...H, root, t: 0 };
     H.ctl.trigger('cheer');
@@ -1484,7 +1506,9 @@ function preview(canvas, base, cls, look) {
   PV.cam.aspect = w / h; PV.cam.updateProjectionMatrix();
   if (!PV.running) {
     PV.running = true; PV.clock.getDelta();
+    const gen = PV.gen = (PV.gen || 0) + 1;
     const loop = () => {
+      if (gen !== PV.gen) return;
       if (!PV.canvas.isConnected || PV.canvas.offsetParent === null) { PV.running = false; return; }
       requestAnimationFrame(loop);
       const dt = Math.min(0.05, PV.clock.getDelta());
@@ -1496,4 +1520,4 @@ function preview(canvas, base, cls, look) {
   return true;
 }
 
-window.World3D = { init, update, setZone, preview, groundPoint, moveDir, setLocal, screenOf, effect, setGfx, GFX_MODES, get gfx() { return S.gfx; }, get ready() { return S.ready; }, get zoneId() { return S.zoneId; }, _S: S };
+window.World3D = { init, update, setZone, preview, groundPoint, moveDir, setLocal, setTarget, screenOf, effect, setGfx, GFX_MODES, get gfx() { return S.gfx; }, get ready() { return S.ready; }, get zoneId() { return S.zoneId; }, _S: S };

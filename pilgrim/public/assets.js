@@ -181,17 +181,51 @@ const SWING = {
   staff: ['1H_Melee_Attack_Chop'], wand: ['1H_Melee_Attack_Slice_Diagonal'], fist: ['Unarmed_Melee_Attack_Punch_A', 'Unarmed_Melee_Attack_Kick'],
   xbow1: ['1H_Melee_Attack_Stab'], xbow2: ['2H_Melee_Attack_Stab'],
 };
-export function heroSpec(base, cls, look) {
+/** 무기 등급이 오르면 모양도 바뀜 (등급 1~2, 3~4, 5~6, 7) */
+const TIER_GEAR = {
+  '1h': { r: ['1H_Sword', '1H_Axe', 'Skeleton_Blade', 'sword_2handed_color'], l: ['Round_Shield', 'Rectangle_Shield', 'Badge_Shield', 'Spike_Shield'] },
+  '2h': { r: ['2H_Sword', '2H_Axe', 'Skeleton_Axe', 'sword_2handed_color'] },
+  dual: { r: ['Knife', 'dagger', 'Skeleton_Blade', '1H_Sword'], l: ['Knife_Offhand', 'Knife_Offhand', '1H_Axe_Offhand', '1H_Sword_Offhand'] },
+  staff: { r: ['2H_Staff', '2H_Staff', 'Skeleton_Staff', 'Skeleton_Staff'] },
+  wand: { r: ['1H_Wand', 'wand', '1H_Wand', 'wand'] },
+  xbow1: { r: ['1H_Crossbow', '1H_Crossbow', 'Skeleton_Crossbow', 'Skeleton_Crossbow'] },
+  xbow2: { r: ['2H_Crossbow', '2H_Crossbow', 'Skeleton_Crossbow', 'Skeleton_Crossbow'] },
+};
+export const RARITY_COLORS = ['#e8e8e8', '#68d868', '#58a8ff', '#c878ff', '#ffb030'];
+/** 꾸미기: 다른 몸의 모자 · 망토를 빌려 씀 (같은 뼈대라 그대로 붙음) */
+const ACC = {
+  hat: { knight: ['Knight', 'Knight_Helmet'], barb: ['Barbarian', 'Barbarian_Hat'], mage: ['Mage', 'Mage_Hat'], skel: ['Skeleton_Warrior', 'Skeleton_Warrior_Helmet'], hood: ['Skeleton_Rogue', 'Skeleton_Rogue_Hood'], witch: ['Skeleton_Mage', 'Skeleton_Mage_Hat'] },
+  cape: { knight: ['Knight', 'Knight_Cape'], barb: ['Barbarian', 'Barbarian_Cape'], mage: ['Mage', 'Mage_Cape'], rogue: ['Rogue', 'Rogue_Cape'], dark: ['Skeleton_Rogue', 'Skeleton_Rogue_Cape'] },
+};
+export function heroSpec(base, cls, look, eq) {
   const list = BODIES[base] || BODIES.sw;
   const body = list[Math.abs(look.face | 0) % list.length];
   const gear = GEAR[cls] || GEAR[base] || GEAR.sw;
-  return { body, r: gear.r, l: gear.l, st: gear.st, cloth: look.cloth, hideHat: false };
+  let { r, l } = gear;
+  const [wt = 0, wr = 0, , ar = 0] = eq || [];
+  const T = TIER_GEAR[gear.st];
+  if (T && wt > 0) {
+    const gi = wt <= 2 ? 0 : wt <= 4 ? 1 : wt <= 6 ? 2 : 3;
+    if (r && !/^Skeleton_/.test(r)) r = T.r[gi];
+    if (T.l && l && (/Shield/.test(l) || /Offhand/.test(l)) && /Shield/.test(l) === /Shield/.test(T.l[gi])) l = T.l[gi];
+  }
+  return { body, r, l, st: gear.st, cloth: look.cloth, hat: look.hat, cape: look.cape, wRar: wr, aRar: ar };
 }
 
 /** 사람 모양 모델 하나 만들기 */
-export function makeHero({ body, r, l, st, cloth, tint, hideHat, scale = 0.78, emissive, fx }) {
+export function makeHero({ body, r, l, st, cloth, tint, hideHat, scale = 0.78, emissive, fx, hat, cape, wRar = 0, aRar = 0 }) {
   const src = A.chars[body];
   const model = SkeletonUtils.clone(src.scene);
+  // 모자 · 망토 바꿔 끼우기 (재질은 아래에서 같이 다듬음)
+  for (const [kind, choice, bone, re] of [['hat', hat, 'head', /Hat|Helmet|Hood/], ['cape', cape, 'chest', /Cape/]]) {
+    if (!choice || choice === 'auto') continue;
+    const b = model.getObjectByName(bone);
+    if (!b) continue;
+    for (const c of [...b.children]) if (c.isMesh && !c.isSkinnedMesh && re.test(c.name)) b.remove(c);
+    const a = ACC[kind][choice];
+    const tpl = a && A.chars[a[0]]?.scene.getObjectByName(a[1]);
+    if (tpl) b.add(tpl.clone());
+  }
   const mats = [];
   model.traverse((o) => {
     if (!o.isMesh) return;
@@ -207,7 +241,9 @@ export function makeHero({ body, r, l, st, cloth, tint, hideHat, scale = 0.78, e
   // 원래 들고 있던 물건 · 모자 정리
   for (const slot of ['handslotl', 'handslotr']) { const hs = model.getObjectByName(slot); if (hs) for (const c of [...hs.children]) hs.remove(c); }
   // 마법사 모자는 챙이 넓어서 위에서 보면 몸을 가려요 → 조금 작게
-  model.traverse((o) => { if (/_Hat$/.test(o.name)) { if (hideHat) o.visible = false; else o.scale.multiplyScalar(0.72); } });
+  model.traverse((o) => { if (/_Hat$/.test(o.name)) { if (hideHat) o.visible = false; else if (/Mage_Hat$/.test(o.name)) o.scale.multiplyScalar(0.72); } });
+  // 갑옷 희귀도 → 망토 색이 물듦 (영웅 이상은 은은히 빛남)
+  if (aRar > 0) model.traverse((o) => { if (o.isMesh && /Cape/.test(o.name)) { o.material.color.lerp(new THREE.Color(RARITY_COLORS[aRar]), 0.5); if (aRar >= 3) { o.material.emissive.set(RARITY_COLORS[aRar]); o.material.emissiveIntensity = 0.25; } } });
   const attach = (slot, name) => {
     const tpl = name && A.gear[name]; const hs = model.getObjectByName(slot);
     if (!tpl || !hs) return null;
@@ -216,8 +252,10 @@ export function makeHero({ body, r, l, st, cloth, tint, hideHat, scale = 0.78, e
     return w;
   };
   const wr = attach('handslotr', r), wl = attach('handslotl', l);
+  // 무기 희귀도 → 무기가 그 색으로 빛남
+  if (wRar >= 2) for (const w of [wr, wl]) if (w) w.traverse((o) => { if (o.isMesh) { o.material.emissive.set(RARITY_COLORS[wRar]); o.material.emissiveIntensity = [0, 0, 0.3, 0.5, 0.75][wRar]; } });
   const inner = new THREE.Group(); inner.add(model); inner.rotation.y = Math.PI / 2; inner.scale.setScalar(scale);
-  return { inner, model, mats, st: st || '1h', wr, wl, ctl: new HeroAnim(model, st || '1h') };
+  return { inner, model, mats, st: st || '1h', wr, wl, wRar, ctl: new HeroAnim(model, st || '1h') };
 }
 
 /** 사람 모양 동작: 다리(L) 와 상체(U) 를 따로 섞음 */
