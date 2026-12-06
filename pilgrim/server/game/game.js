@@ -43,6 +43,8 @@ function segCircle(ax, ay, bx, by, cx, cy, r) {
   const t = L ? Math.max(0, Math.min(1, ((cx - ax) * dx + (cy - ay) * dy) / L)) : 0;
   return Math.hypot(ax + t * dx - cx, ay + t * dy - cy) < r && t > 0.05 && t < 0.98;
 }
+/** 강화 비용 */
+function enhanceCost(it) { const en = it.en || 0; return { silver: Math.round((it.price || 100) * (1 + en) * 1.5), shards: 1 + en * 2 }; }
 let itemSeq = Date.now() % 100000;
 /** 장비 만들기. tier = 지역 번호(1~7) */
 function makeItem(tier, rarity, baseKey, scale = 1) {
@@ -236,8 +238,9 @@ class World {
     char.hotbar = char.hotbar.map((h) => (h && D.SKILLS[h] ? h : null));
     for (const cl of char.classes) if (D.CLASSES[cl.id]) learnClass(char, cl.id);
     // 1장을 끝낸 캐릭터: 2장(달빛 항구 · 안개 늪)을 열어 줌
-    const q9 = D.QUESTS.findIndex((q) => q.id === 'q9a');
-    if (char.quest >= q9 && char.maxZone < 9) char.maxZone = 9;
+    // 새 장이 생기면 이전 장을 끝낸 캐릭터에게 다음 지역을 열어 줌
+    const cq = D.QUESTS[char.quest];
+    if (cq && char.maxZone < cq.zone) char.maxZone = cq.zone;
     p.S = calcStats(char);
     p.hp = p.S.mhp; p.sp = p.S.msp;
     this.players.push(p);
@@ -347,13 +350,15 @@ class World {
       }
       case 'potion': {
         if (p.dead) return null;
-        const k = c.k === 'sp' ? 'sp' : 'hp';
+        const kind = c.k === 'sp' ? 'sp' : 'hp';
         if (p.potCd > this.time) return '물약 재사용 대기 중이에요.';
-        if (!(ch.pots[k] > 0)) return `${D.POTIONS[k].name}이 없어요. 마을 상점에서 살 수 있어요.`;
-        ch.pots[k]--;
+        // 가진 것 중 가장 좋은 물약부터
+        const P = Object.values(D.POTIONS).filter((x) => x.kind === kind && ch.pots[x.id] > 0).sort((a, b) => b.g - a.g)[0];
+        if (!P) return `${kind === 'hp' ? 'HP' : 'SP'} 물약이 없어요. 마을 상점에서 살 수 있어요.`;
+        ch.pots[P.id]--;
         p.potCd = this.time + 2;
-        if (k === 'hp') this.healP(p, p.S.mhp * D.POTIONS.hp.heal + p.char.lv * 6, z);
-        else { p.sp = Math.min(p.S.msp, p.sp + p.S.msp * D.POTIONS.sp.heal + p.char.lv * 2); this.fx(z, { k: 'sp', id: p.id }); }
+        if (kind === 'hp') this.healP(p, p.S.mhp * P.heal + p.char.lv * P.add, z);
+        else { p.sp = Math.min(p.S.msp, p.sp + p.S.msp * P.heal + p.char.lv * P.add); this.fx(z, { k: 'sp', id: p.id }); }
         p.dirty = true;
         return null;
       }
@@ -433,7 +438,7 @@ class World {
         const want = c.look || {}, look = ch.look, ST = D.STYLE, P = ST.price;
         const owned = this.owned(ch);
         const next = { ...look };
-        let cost = 0; const buy = [];
+        let cost = 0, evCost = 0; const buy = [];
         if (want.face !== undefined) { const f = Math.abs(Number(want.face) | 0) % ST.faces; if (f !== (look.face | 0)) { next.face = f; cost += P.face; } }
         for (const k of ['cloth', 'acc', 'hc', 'ec']) if (typeof want[k] === 'string' && (want[k] === '' || /^#[0-9a-fA-F]{6}$/.test(want[k])) && want[k] !== (look[k] || '')) { next[k] = want[k]; if (want[k]) cost += P[k]; }
         for (const slot of ST.slots) {
@@ -441,7 +446,9 @@ class World {
           if (v === undefined || v === (look[slot] || this.defSlot(slot))) continue;
           const item = ST.items[slot][v];
           if (!item) return '없는 꾸미기예요.';
-          if (!owned.has(`${slot}:${v}`) && item.p !== 0) {
+          if (!owned.has(`${slot}:${v}`) && item.ev) {
+            evCost += item.ev; buy.push(`${slot}:${v}`);
+          } else if (!owned.has(`${slot}:${v}`) && item.p !== 0) {
             if (slot === 'title') return `아직 얻지 못한 칭호예요. (${item.how})`;
             if (item.r) return `「${item.n}」은(는) 보스나 필드 보스에게서만 얻을 수 있어요.`;
             cost += item.p; buy.push(`${slot}:${v}`);
@@ -449,9 +456,10 @@ class World {
           next[slot] = v;
         }
         if (JSON.stringify(next) === JSON.stringify(look)) return '바뀐 곳이 없어요.';
-        if (cost && !this.nearNpc(p, 'style')) return '새 꾸미기는 의상실 루루에게서 살 수 있어요. 가진 것만 바꿔 입을 수 있어요.';
+        if (evCost && (ch.evc || 0) < evCost) return `이벤트 코인이 부족해요. (🎟${evCost} 필요 · 가진 것 ${ch.evc || 0}) 이벤트에 성공하면 받을 수 있어요.`;
+        if ((cost || evCost) && !this.nearNpc(p, 'style')) return '새 꾸미기는 의상실 루루에게서 살 수 있어요. 가진 것만 바꿔 입을 수 있어요.';
         if (ch.silver < cost) return `실버가 부족해요. (${cost.toLocaleString()} 필요)`;
-        ch.silver -= cost;
+        ch.silver -= cost; ch.evc = (ch.evc || 0) - evCost;
         ch.owned = [...new Set([...(ch.owned || []), ...buy])];
         ch.look = next;
         this.checkTitles(p);
@@ -468,22 +476,54 @@ class World {
       }
       case 'buy': {
         if (!this.nearNpc(p, 'shop')) return '상인 곁에서만 살 수 있어요.';
-        if (c.pot === 'hp' || c.pot === 'sp') {
+        if (c.pot) {
+          const P = D.POTIONS[c.pot];
+          if (!P || P.town !== p.zone) return '이 마을에서는 팔지 않는 물약이에요.';
           const n = clamp(c.n | 0 || 1, 1, 99);
-          const cost = D.POTIONS[c.pot].price * n;
+          const cost = P.price * n;
           if (ch.silver < cost) return '실버가 부족해요.';
-          ch.silver -= cost; ch.pots[c.pot] += n;
+          ch.silver -= cost; ch.pots[c.pot] = (ch.pots[c.pot] || 0) + n;
         } else {
-          const stock = this.shopStock(p).find((x) => x.base === c.base);
-          if (!stock) return null;
-          if (ch.silver < stock.cost) return '실버가 부족해요.';
+          const list = this.shopStockCached(p);
+          const i = list.findIndex((x) => x.uid === c.uid);
+          if (i < 0) return '이미 팔린 물건이에요.';
+          const it = list[i];
+          if (ch.silver < it.cost) return '실버가 부족해요.';
           if (ch.inv.length >= INV_MAX) return '가방이 가득 찼어요.';
-          ch.silver -= stock.cost;
-          ch.inv.push(makeItem(stock.tier, 1, stock.base));
+          ch.silver -= it.cost;
+          const { cost: _c, ...item } = it;
+          ch.inv.push(item); list.splice(i, 1);
+          this.note(p, `🛒 ${it.name} 구입!`, 'loot' + it.rarity);
         }
         p.dirty = true;
         return null;
       }
+      case 'enhance': { // 별조각 + 실버로 장비 강화
+        if (!this.nearNpc(p, 'shop')) return '상인 곁에서 강화할 수 있어요.';
+        const it = Object.values(ch.equip).find((x) => x && x.uid === c.uid) || ch.inv.find((x) => x.uid === c.uid);
+        if (!it) return null;
+        const en = it.en || 0, E = D.ENHANCE;
+        if (en >= E.max) return '이미 최대로 강화했어요.';
+        const need = enhanceCost(it);
+        if (ch.silver < need.silver) return `실버가 부족해요. (🪙${need.silver.toLocaleString()})`;
+        if ((ch.shards || 0) < need.shards) return `별조각이 부족해요. (💠${need.shards} 필요 · 맵의 별조각 광맥에서 캘 수 있어요)`;
+        ch.silver -= need.silver; ch.shards -= need.shards;
+        if (Math.random() < E.chance[en]) {
+          if (!it.s0) it.s0 = { ...it.s };
+          it.en = en + 1;
+          for (const k of ['patk', 'matk', 'def', 'mdef', 'hp']) if (it.s0[k]) it.s[k] = Math.round(it.s0[k] * (1 + E.step * it.en)) + (it.s[k] - Math.round(it.s0[k] * (1 + E.step * en)));
+          it.name = it.name.replace(/^\+\d+ /, '');
+          it.name = `+${it.en} ${it.name}`;
+          this.note(p, `✨ 강화 성공! ${it.name}`, 'loot3');
+          this.fx(z, { k: 'lvup', id: p.id, c: '#80e0ff' });
+        } else {
+          this.note(p, `💨 강화 실패… (재료만 사라졌어요. 장비는 그대로예요)`, 'bad');
+        }
+        p.S = calcStats(ch);
+        p.dirty = true;
+        return null;
+      }
+      case 'act': return this.activity(p, z, String(c.id || ''));
       case 'advance': {
         if (!this.nearNpc(p, 'master')) return '교관 이든 곁에서만 전직할 수 있어요.';
         const top = topClass(ch);
@@ -553,12 +593,17 @@ class World {
     const n = D.NPCS.find((x) => x.role === role && x.z === p.zone);
     return !!n && Math.hypot(n.x - p.x, n.y - p.y) < 3.6;
   }
+  /** 상점 물건: 지금까지 간 곳 기준 희귀·영웅 장비 (5분마다 새로 들어와요) */
   shopStock(p) {
-    const tier = clamp(p.char.maxZone, 1, D.ZONES.length - 1);
-    return Object.keys(D.ITEM_BASES).map((base) => {
-      const it = makeItem(tier, 1, base);
-      return { base, tier, name: it.name, icon: it.icon, slot: it.slot, lv: it.lv, cost: it.price * 4 };
-    });
+    let tier = clamp(p.char.maxZone, 1, D.ZONES.length - 1);
+    if (D.ZONES[tier].town) tier = Math.max(1, tier - 1);
+    const out = [];
+    for (const base of Object.keys(D.ITEM_BASES)) {
+      const a = makeItem(tier, 2, base, 1.02); a.cost = a.price * 3;
+      out.push(a);
+      if (Math.random() < 0.5) { const b = makeItem(tier, 3, base, 1.04); b.cost = b.price * 4; out.push(b); }
+    }
+    return out;
   }
   travel(p, zid, how) {
     const m = MAPS[zid];
@@ -962,6 +1007,8 @@ class World {
       else if (b) this.msgs.push({ text: `🥁 북 하나 남았어요!`, kind: 'info' });
     }
     if (m.minionOf) return; // 보스가 부른 졸개는 보상 없음
+    if (m.evMob && z.ev) z.ev.prog++;
+    if (m.treasure) { const q = this.players.find((x) => x.zone === z.id && !x.bot) ; if (q) this.giveChest(q, z, m.x, m.y); }
     const here = this.players.filter((p) => p.zone === z.id);
     // 경험치·실버: 같은 지역의 모두에게
     for (const p of here) {
@@ -983,7 +1030,7 @@ class World {
     const tier = z.id;
     if (m.boss) {
       for (let i = 0; i < 2 + here.filter((p) => !p.bot).length; i++) this.dropItem(z, m.x + rnd(-2, 2), m.y + rnd(-2, 2), makeItem(tier, rollRarity(2)));
-      this.dropPot(z, m.x, m.y, 'hp', 3); this.dropPot(z, m.x + 1, m.y, 'sp', 3);
+      this.dropPot(z, m.x, m.y, D.potKey('hp', z.def.chapter), 3); this.dropPot(z, m.x + 1, m.y, D.potKey('sp', z.def.chapter), 3);
       this.bossReset(z, m);
       const humans = here.filter((p) => !p.bot);
       for (const p of humans) {
@@ -997,11 +1044,12 @@ class World {
       const humans = here.filter((p) => !p.bot).length;
       for (const p of here.filter((q) => !q.bot)) { const st = (p.char.stats = p.char.stats || {}); st.fb = (st.fb || 0) + 1; this.cosmeticDrop(p, 0.25); this.checkTitles(p); }
       for (let i = 0; i < 2 + humans; i++) this.dropItem(z, m.x + rnd(-2, 2), m.y + rnd(-2, 2), makeItem(Math.min(D.ZONES.length - 1, tier + (Math.random() < 0.3 && !D.ZONES[tier + 1]?.town ? 1 : 0)), rollRarity(2)));
-      this.dropPot(z, m.x, m.y, 'hp', 2); this.dropPot(z, m.x + 1, m.y, 'sp', 2);
+      this.dropPot(z, m.x, m.y, D.potKey('hp', z.def.chapter), 2); this.dropPot(z, m.x + 1, m.y, D.potKey('sp', z.def.chapter), 2);
       this.msgs.push({ text: `🏆 필드 보스 「거대한 ${D.MOBS[m.k].name}」을(를) 쓰러뜨렸어요!`, kind: 'good' });
     } else {
-      if (Math.random() < 0.07) this.dropItem(z, m.x, m.y, makeItem(tier, rollRarity()));
-      if (Math.random() < 0.06) this.dropPot(z, m.x, m.y, Math.random() < 0.6 ? 'hp' : 'sp', 1);
+      const luck = here.some((q) => this.buffSum(q, 'luck') > 0);
+      if (Math.random() < (luck ? 0.14 : 0.07) || m.elite) this.dropItem(z, m.x, m.y, makeItem(tier, rollRarity(luck || m.elite ? 1 : 0)));
+      if (Math.random() < 0.06) this.dropPot(z, m.x, m.y, D.potKey(Math.random() < 0.6 ? 'hp' : 'sp', z.def.chapter), 1);
     }
   }
   dropItem(z, x, y, item) { z.drops.push({ id: this.uid(), x, y, item, at: this.time, until: this.time + 120 }); }
@@ -1009,6 +1057,7 @@ class World {
   gainExp(p, amount, z) {
     const c = p.char;
     if (amount <= 0) return;
+    amount = Math.round(amount * (1 + this.buffSum(p, 'exp')));
     if (c.lv < D.MAX_LV) {
       c.exp += amount;
       while (c.lv < D.MAX_LV && c.exp >= D.expNeed(c.lv)) {
@@ -1044,8 +1093,12 @@ class World {
     this.note(p, `📜 퀘스트 완료: ${q.title} (+${q.exp} 경험치, +${q.silver} 실버)`, 'good');
     if (q.item) { const it = makeItem(q.zone, 2 + (Math.random() < 0.3 ? 1 : 0), p.bot ? D.BASE[c.base].weapon : undefined); if (c.inv.length < INV_MAX) { c.inv.push(it); this.note(p, `🎁 보상: ${it.name}`, 'good'); } }
     if (q.unlock && q.unlock < D.ZONES.length && c.maxZone < q.unlock) { c.maxZone = q.unlock; this.note(p, `🗺 새 지역이 열렸어요: ${D.ZONES[q.unlock].name}`, 'good'); }
-    if (q.chapterEnd) { c.cleared = true; this.msgs.push({ text: `🌟 ${p.name}님이 별의 정원을 되찾았어요! 모든 별이 다시 빛납니다. (1장 끝) — ⛵ 2장 「꿈의 바다」가 열렸어요! 별의 정원 북쪽 차원문 너머 달빛 항구로 가세요.`, kind: 'good' }); }
-    if (q.unlock >= D.ZONES.length) { c.cleared2 = true; this.msgs.push({ text: `🌙 ${p.name}님이 꿈을 삼킨 자를 쓰러뜨렸어요! 모두가 단꿈에서 깨어납니다. (2장 엔딩)`, kind: 'good' }); }
+    if (q.chapterEnd) {
+      c.chapters = Math.max(c.chapters || 0, q.chapterEnd); if (q.chapterEnd === 1) c.cleared = true;
+      const town = D.ZONES[q.zone + 1];
+      this.msgs.push({ text: `🌟 ${p.name}님이 ${D.CHAPTERS[q.chapterEnd]}을(를) 끝냈어요! — 다음 장 「${D.CHAPTERS[q.chapterEnd + 1]}」이 열렸어요. ${D.ZONES[q.zone].name} 북쪽 차원문 너머 ${town.name}(으)로 가세요.`, kind: 'good' });
+    }
+    if (q.unlock >= D.ZONES.length) { c.chapters = 4; c.cleared2 = true; this.msgs.push({ text: `👑 ${p.name}님이 창세신 아스트라를 쓰러뜨렸어요! 세상이 지켜졌습니다. (최종 엔딩)`, kind: 'good' }); }
     c.quest++; c.qprog = 0;
     this.fx(z, { k: 'quest', id: p.id });
     this.gainExp(p, q.exp, z);
@@ -1060,7 +1113,9 @@ class World {
     for (const [id, z] of this.zs) {
       if (!active.has(id)) continue;
       this.tickZone(z);
+      this.eventZoneTick(z);
     }
+    this.eventTick();
   }
 
   tickPlayer(p) {
@@ -1126,8 +1181,11 @@ class World {
           if (c.inv.length >= INV_MAX) { if (!d.full) { this.note(p, '가방이 가득 찼어요!', 'bad'); d.full = true; } continue; }
           c.inv.push(d.item);
           this.note(p, `📦 ${d.item.name} 획득`, 'loot' + d.item.rarity);
+        } else if (d.ev) {
+          if (z.ev) z.ev.prog++;
+          this.fx(z, { k: 'buff', id: p.id, c: '#ffe060' });
         } else {
-          c.pots[d.pot] += d.n;
+          c.pots[d.pot] = (c.pots[d.pot] || 0) + d.n;
           this.note(p, `${D.POTIONS[d.pot].icon} ${D.POTIONS[d.pot].name} +${d.n}`, 'loot0');
         }
         d.taken = true;
@@ -1296,6 +1354,17 @@ class World {
   tickMob(z, m) {
     const M = D.MOBS[m.k];
     if (M.ai === 'none') return;
+    if (M.ai === 'flee') { // 가장 가까운 사람에게서 도망 (가끔 멈칫)
+      if (this.stunned(m)) return;
+      const near = this.foes(z, 'mob').sort((a, b) => dist(a, m) - dist(b, m))[0];
+      if (near && dist(near, m) < 9 && Math.sin(this.time * 1.7 + m.id) > -0.6) {
+        let a = Math.atan2(m.y - near.y, m.x - near.x) + Math.sin(this.time * 2 + m.id) * 0.6;
+        const s = m.spd * DT * (m.status.slowUntil > this.time ? 1 - m.status.slowK : 1);
+        if (!this.moveBy(z, m, Math.cos(a) * s, Math.sin(a) * s, 0.4)) { a += Math.PI / 2; this.moveBy(z, m, Math.cos(a) * s, Math.sin(a) * s, 0.4); }
+        m.f = a; m.moving = this.time;
+      }
+      return;
+    }
     if (this.stunned(m)) { if (m.wind && !m.boss) m.wind = null; return; }
     m.atkCd -= DT;
     // 공격 준비 중
@@ -1798,6 +1867,7 @@ class World {
     const ok = {
       hunter: (st.fb || 0) >= 3, duo: (st.duo || 0) >= 5, lv30: ch.lv >= 30, lv60: ch.lv >= 60, rich: ch.silver >= 50000,
       fashion: [...own].filter((x) => !x.startsWith('title:')).length >= 25, slayer: (ch.kills || 0) >= 1000,
+      ev_star: (st.ev || 0) >= 5, ev_hero: (st.ev || 0) >= 20, ch2: (ch.chapters || 0) >= 2, ch3: (ch.chapters || 0) >= 3, ch4: (ch.chapters || 0) >= 4,
     };
     for (const k of Object.keys(T)) if (T[k].p < 0 && !own.has(`title:${k}`) && (ok[k] || (st.boss && st.boss[k]))) got.push(k);
     if (!got.length) return;
@@ -1959,12 +2029,14 @@ class World {
       pj: z.projs.map((pr) => [pr.id, r1(pr.x), r1(pr.y), Math.round(pr.a * 100) / 100, pr.c, pr.kind, pr.team === 'mob' ? 1 : 0, pr.explode ? 1 : 0]),
       gz: z.gz.map((g) => [g.id, r1(g.x), r1(g.y), g.r, g.c, g.k, g.team === 'mob' ? 1 : 0, g.heal ? 1 : 0]),
       wn: z.warns.map((w) => [w.id, w.k, r1(w.x), r1(w.y), w.r || 0, r1(w.a || 0), w.len || 0, w.w || 0, Math.round(((t - w.t0) / (w.t1 - w.t0)) * 100) / 100, w.team === 'mob' ? 1 : 0, w.c]),
-      dr: z.drops.map((d) => [d.id, r1(d.x), r1(d.y), d.item ? d.item.rarity : -1, d.item ? d.item.icon : D.POTIONS[d.pot].icon]),
+      dr: z.drops.map((d) => [d.id, r1(d.x), r1(d.y), d.item ? d.item.rarity : d.ev ? 4 : -1, d.item ? d.item.icon : d.ev ? '🌟' : D.POTIONS[d.pot].icon]),
       fx: z.fx,
     };
     const boss = z.boss && z.boss.hp > 0 && z.boss.engaged ? z.boss : null;
     v.me.cb = p.combo && p.combo.until > t ? { id: p.combo.id, st: p.combo.stage + 1, n: D.SKILLS[p.combo.id].combo.length + 1, left: r1(p.combo.until - t) } : null;
     v.me.hc = p.hcUntil > t ? p.hc : 0;
+    if (z.act) v.ac = Object.keys(z.act).filter((k) => z.act[k] > t);
+    if (z.ev) { const E = D.EVENTS[z.ev.k]; v.ev = { n: E.name, d: E.desc, l: Math.ceil(z.ev.until - t), p: z.ev.prog, need: z.ev.need }; }
     if (boss) v.boss = { n: D.MOBS[boss.k].name, hp: Math.round(boss.hp), mhp: boss.mhp, lv: boss.lv, g: boss.guard === 'drums' ? 'd' : boss.guard === 'front' && boss.guardUntil > t ? 'f' : 0 };
     else if (z.boss === null && z.bossAt > t && !z.map.town) v.bossIn = Math.ceil(z.bossAt - t);
     // 필드 보스: 살아 있으면 위치, 아니면 다시 나오기까지 남은 시간
@@ -1983,16 +2055,126 @@ class World {
     return {
       id: c.id, name: c.name, base: c.base, look: c.look, owned: c.owned || [], lv: c.lv, exp: c.exp, need: D.expNeed(c.lv), statPts: c.statPts, alloc: c.alloc,
       classes: c.classes.map((x) => ({ ...x, need: x.lv < D.CLASS_MAX ? D.classNeed(c.classes.indexOf(x) + 1, x.lv) : 0 })),
-      skills: c.skills, skillPts: c.skillPts, inv: c.inv, equip: c.equip, silver: c.silver, pots: c.pots, quest: c.quest, qprog: c.qprog, maxZone: c.maxZone,
+      skills: c.skills, skillPts: c.skillPts, inv: c.inv, equip: c.equip, silver: c.silver, shards: c.shards || 0, evc: c.evc || 0, pots: c.pots, quest: c.quest, qprog: c.qprog, maxZone: c.maxZone,
       trade: this.tradeView(p), hotbar: c.hotbar, S: p.S, canAdvance: top.lv >= D.CLASS_MAX && c.classes.length < D.MAX_RANK,
-      advOpts: D.advOptions(c), cleared: !!c.cleared, cleared2: !!c.cleared2, kills: c.kills, playTime: Math.round(c.playTime || 0),
+      advOpts: D.advOptions(c), cleared: !!c.cleared, cleared2: !!c.cleared2, chapters: c.chapters || (c.cleared ? 1 : 0), kills: c.kills, playTime: Math.round(c.playTime || 0),
       shop: this.zone(p.zone).map.town ? this.shopStockCached(p) : null,
     };
   }
   shopStockCached(p) {
     const key = p.char.maxZone;
-    if (!this._shop || this._shop.key !== key) this._shop = { key, list: this.shopStock(p) };
-    return this._shop.list;
+    if (!p.shop || p.shop.key !== key || p.shop.at < this.time) p.shop = { key, at: this.time + 300, list: this.shopStock(p) };
+    return p.shop.list;
+  }
+  /** 맵 즐길거리: 보물상자 · 축복의 제단 · 별조각 광맥 */
+  activity(p, z, id) {
+    const m = z.map;
+    if (m.town || p.dead) return null;
+    const spot = (m.chests || []).find((q) => q.id === id) || (m.shrines || []).find((q) => q.id === id) || (m.nodes || []).find((q) => q.id === id);
+    if (!spot || Math.hypot(spot.x - p.x, spot.y - p.y) > 2.8) return null;
+    z.act = z.act || {};
+    if (z.act[id] > this.time) return `아직이에요. ${Math.ceil(z.act[id] - this.time)}초 뒤에 다시 쓸 수 있어요.`;
+    const ch = p.char, g = z.def.chapter || 1, lv = z.def.lv[0];
+    if (id[0] === 'c') {
+      z.act[id] = this.time + 240;
+      this.fx(z, { k: 'boom', x: r1(spot.x), y: r1(spot.y), r: 1.4, c: '#ffd040' });
+      if (Math.random() < 0.12) { // 미믹!
+        const mk = z.def.mobs[Math.floor(Math.random() * z.def.mobs.length)];
+        const mm = this.spawnMob(z, mk, lv + 3, spot.x, spot.y, { elite: true });
+        mm.mhp = mm.hp = mm.hp * 4; mm.exp *= 5; mm.silver *= 5; mm.target = p.id;
+        this.note(p, '😱 상자가 미믹이었어요! 쓰러뜨리면 보물을 줘요.', 'bad');
+        mm.treasure = true;
+        return null;
+      }
+      this.giveChest(p, z, spot.x, spot.y);
+    } else if (id[0] === 's') {
+      z.act[id] = this.time + 150;
+      const S = D.SHRINES[spot.k];
+      p.buffs = p.buffs.filter((b) => b.id !== 'shrine');
+      p.buffs.push({ id: 'shrine', name: S.name, icon: S.icon, v: S.v, until: this.time + 120, dur: 120 });
+      this.fx(z, { k: 'buff', id: p.id, c: '#a0ffb0' });
+      this.note(p, `${S.icon} ${S.name}의 축복: ${S.desc}`, 'good');
+      p.S = calcStats(ch);
+    } else {
+      z.act[id] = this.time + 90;
+      const n = 1 + Math.floor(Math.random() * (2 + g));
+      ch.shards = (ch.shards || 0) + n;
+      this.fx(z, { k: 'nova', x: r1(spot.x), y: r1(spot.y), r: 1.2, c: '#80e0ff' });
+      this.note(p, `💠 별조각 +${n} (가진 것 ${ch.shards}) — 상인에게서 장비 강화에 써요`, 'loot2');
+    }
+    p.dirty = true;
+    return null;
+  }
+  giveChest(p, z, x, y) {
+    const ch = p.char, g = z.def.chapter || 1, lv = z.def.lv[0];
+    const sv = Math.round((20 + lv * 8) * rnd(1, 2));
+    ch.silver += sv;
+    this.note(p, `🎁 보물상자! 🪙${sv.toLocaleString()}`, 'loot1');
+    this.dropPot(z, x + 0.6, y, D.potKey('hp', g), 2); this.dropPot(z, x - 0.6, y, D.potKey('sp', g), 1);
+    if (Math.random() < 0.45) this.dropItem(z, x, y + 0.6, makeItem(z.id, rollRarity(1 + (this.buffSum(p, 'luck') > 0 ? 1 : 0))));
+    if (Math.random() < 0.06) { ch.evc = (ch.evc || 0) + 1; this.note(p, '🎟 이벤트 코인 +1', 'good'); }
+    ch.shards = (ch.shards || 0) + 1;
+  }
+  // ───────── 시간 이벤트 ─────────
+  eventTick() {
+    if (this.evAt === undefined) this.evAt = this.time + 240;
+    if (this.time < this.evAt) return;
+    const humans = this.players.filter((q) => !q.bot && !q.dead && !this.zone(q.zone).map.town);
+    if (!humans.length) { this.evAt = this.time + 20; return; }
+    const lead = humans[Math.floor(Math.random() * humans.length)], z = this.zone(lead.zone);
+    if (z.ev || (z.map.arena && Math.hypot(lead.x - z.map.arena.x, lead.y - z.map.arena.y) < z.map.arena.r + 2)) { this.evAt = this.time + 15; return; }
+    this.evAt = this.time + 420;
+    const keys = Object.keys(D.EVENTS), k = keys[Math.floor(Math.random() * keys.length)], E = D.EVENTS[k];
+    z.ev = { k, until: this.time + E.dur, prog: 0, need: E.need, x: lead.x, y: lead.y, ids: [] };
+    this.msgs.push({ text: `🎪 이벤트 시작! ${E.name} — ${E.desc} (${z.def.name})`, kind: 'good' });
+    const lv = Math.max(1, Math.min(...humans.filter((q) => q.zone === z.id).map((q) => q.char.lv)) - 1);
+    if (k === 'stars') {
+      for (let i = 0; i < 18; i++) {
+        let x, y, t = 0;
+        do { const a = Math.random() * 6.28, d = rnd(3, 15); x = lead.x + Math.cos(a) * d; y = lead.y + Math.sin(a) * d; } while (this.blockedAt(z, x, y, 0.5) && t++ < 20);
+        const d = { id: this.uid(), x, y, ev: 1, at: this.time, until: this.time + E.dur };
+        z.drops.push(d);
+        this.fx(z, { k: 'boom', x: r1(x), y: r1(y), r: 1, c: '#ffe060' });
+      }
+    } else if (k === 'raid') {
+      for (let w = 0; w < 3; w++) this.later(z, w * 20, () => {
+        if (!z.ev || z.ev.k !== 'raid') return;
+        for (let i = 0; i < 7; i++) {
+          const a = Math.random() * 6.28, x = z.ev.x + Math.cos(a) * 9, y = z.ev.y + Math.sin(a) * 9;
+          if (this.blockedAt(z, x, y, 0.5)) continue;
+          const mm = this.spawnMob(z, z.def.mobs[i % z.def.mobs.length], lv, x, y, { evMob: true });
+          mm.target = lead.id; mm.sx = z.ev.x; mm.sy = z.ev.y;
+          this.fx(z, { k: 'nova', x: r1(x), y: r1(y), r: 1.2, c: '#ff6040' });
+        }
+      });
+    } else {
+      const a = Math.random() * 6.28;
+      const gb = this.spawnMob(z, 'goldbun', lv, lead.x + Math.cos(a) * 6, lead.y + Math.sin(a) * 6, { evMob: true, golden: true });
+      z.ev.ids.push(gb.id);
+    }
+  }
+  eventZoneTick(z) {
+    const ev = z.ev; if (!ev) return;
+    if (ev.prog >= ev.need) {
+      z.ev = null;
+      const ps = this.players.filter((q) => q.zone === z.id && !q.bot);
+      const n = 4 + ps.length * 2;
+      for (const q of ps) {
+        const st = (q.char.stats = q.char.stats || {}); st.ev = (st.ev || 0) + 1;
+        q.char.evc = (q.char.evc || 0) + n; q.char.silver += q.char.lv * 40;
+        this.note(q, `🎉 이벤트 성공! 🎟 이벤트 코인 +${n} (가진 것 ${q.char.evc}) · 의상실에서 이벤트 꾸미기와 바꿀 수 있어요`, 'good');
+        this.checkTitles(q); q.dirty = true;
+      }
+      this.msgs.push({ text: `🎉 이벤트 「${D.EVENTS[ev.k].name}」 성공!`, kind: 'good' });
+      z.drops = z.drops.filter((d) => !d.ev);
+      return;
+    }
+    if (this.time > ev.until) {
+      z.ev = null;
+      z.drops = z.drops.filter((d) => !d.ev);
+      z.mobs = z.mobs.filter((m) => !m.golden);
+      this.msgs.push({ text: `⌛ 이벤트 「${D.EVENTS[ev.k].name}」 시간 초과… 다음 기회에!`, kind: 'bad' });
+    }
   }
   /** 저장용 캐릭터 */
   saveChar(p) {

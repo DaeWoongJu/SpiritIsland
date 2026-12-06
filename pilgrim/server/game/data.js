@@ -3,7 +3,7 @@
 // 모두 이 게임을 위해 새로 만든 설정입니다.
 
 // ───────────── 기본 수치 ─────────────
-const MAX_LV = 110;
+const MAX_LV = 210;
 const CLASS_MAX = 10; // 한 랭크의 클래스 레벨 최대
 const MAX_RANK = 4;
 const SKILL_MAX = 5;
@@ -421,6 +421,39 @@ const MOBS = {
   nightm: { name: '악몽 촉수', shape: 'beast', color: '#5a3880', c2: '#ff80d0', size: 1.2, ai: 'charge', spd: 3.8, hp: 1.5 },
   dwyrm: { name: '꿈결 새끼용', shape: 'dragon', color: '#c8a0ff', c2: '#ffe0ff', size: 1.0, ai: 'caster', spd: 3.4, hp: 1.0, fly: true },
 
+  // ═══ 3장: 잃어버린 바다 왕국 ═══
+  seacrab: { name: '집게 대장', shape: 'crab', color: '#e05040', c2: '#ffd0a0', size: 1.0, ai: 'melee', spd: 3.2, def: 1.7 },
+  gull: { name: '갈매기 검객', shape: 'bird', color: '#f0f4f8', c2: '#f0a040', size: 0.85, ai: 'melee', spd: 5.0, hp: 0.8, fly: true },
+  jelly: { name: '해파리 정령', shape: 'ghost', color: '#ffb0e0', c2: '#a060ff', size: 0.85, ai: 'ranged', spd: 2.6, hp: 0.8, fly: true, proj: '#ffb0f0' },
+  drowned: { name: '물에 잠긴 기사', shape: 'skeleton', color: '#90c8c0', c2: '#305850', size: 1.05, ai: 'melee', spd: 3.0, hp: 1.3, def: 1.3 },
+  coralg: { name: '산호 골렘', shape: 'golem', color: '#ff8070', c2: '#ffe0d0', size: 1.35, ai: 'charge', spd: 2.4, hp: 2.0, def: 1.6 },
+  siren: { name: '세이렌의 메아리', shape: 'ghost', color: '#80e0d0', c2: '#2080a0', size: 0.9, ai: 'caster', spd: 2.8, hp: 0.9, fly: true },
+  angler: { name: '초롱 아귀', shape: 'beast', color: '#283860', c2: '#ffe070', size: 1.2, ai: 'charge', spd: 3.6, hp: 1.6 },
+  deepeye: { name: '심해 외눈이', shape: 'golem', color: '#3858a8', c2: '#80f0ff', size: 1.25, ai: 'melee', spd: 2.6, hp: 1.8, def: 1.4 },
+  pearl: { name: '진주 해골', shape: 'ghost', color: '#f8f4f0', c2: '#a0c8ff', size: 0.85, ai: 'ranged', spd: 3.0, hp: 0.8, fly: true, proj: '#f0f8ff' },
+  bonedeer: { name: '뼈 사슴', shape: 'beast', color: '#e8e4d8', c2: '#6a6058', size: 1.0, ai: 'melee', spd: 4.6, hp: 1.0 },
+  ghoul: { name: '유령 선원', shape: 'skeleton', color: '#b0c8b8', c2: '#3a4a40', size: 0.95, ai: 'melee', spd: 3.4, hp: 1.1 },
+  bonedrake: { name: '뼈 비룡', shape: 'dragon', color: '#e0dcd0', c2: '#70f0c0', size: 1.05, ai: 'caster', spd: 3.4, hp: 1.1, fly: true },
+  tritonk: { name: '해왕 근위병', shape: 'knight', color: '#40a8b0', c2: '#f0d060', size: 1.15, ai: 'melee', spd: 3.4, hp: 1.5, def: 1.5 },
+  kraken: { name: '새끼 크라켄', shape: 'beast', color: '#7040a0', c2: '#ff80a0', size: 1.2, ai: 'charge', spd: 3.8, hp: 1.5 },
+  abyssimp: { name: '심연 임프', shape: 'goblin', color: '#3060c0', c2: '#101830', size: 0.85, ai: 'caster', spd: 3.4, hp: 0.9, fly: true },
+  // ═══ 4장: 하늘 끝 성채 ═══
+  windsp: { name: '바람 정령', shape: 'ghost', color: '#c8ffe0', c2: '#60d0a0', size: 0.85, ai: 'ranged', spd: 3.4, hp: 0.8, fly: true, proj: '#c0ffe0' },
+  harpy: { name: '하피 전사', shape: 'bird', color: '#a070d0', c2: '#ffe0a0', size: 1.0, ai: 'melee', spd: 5.2, hp: 0.9, fly: true },
+  stoneg: { name: '돌 수호자', shape: 'golem', color: '#9898a0', c2: '#80e0ff', size: 1.4, ai: 'charge', spd: 2.4, hp: 2.2, def: 1.8 },
+  gearbot: { name: '태엽 병정', shape: 'knight', color: '#c89048', c2: '#603818', size: 1.1, ai: 'melee', spd: 3.2, hp: 1.4, def: 1.6 },
+  clockimp: { name: '시계 도깨비', shape: 'goblin', color: '#d0a050', c2: '#403020', size: 0.85, ai: 'caster', spd: 3.4, hp: 0.9 },
+  tickbat: { name: '똑딱 박쥐', shape: 'bat', color: '#e0b040', c2: '#503010', size: 0.8, ai: 'melee', spd: 5.4, hp: 0.7, fly: true },
+  aurdeer: { name: '오로라 사슴', shape: 'beast', color: '#a0f0d0', c2: '#8060ff', size: 1.0, ai: 'melee', spd: 4.8 },
+  snowg: { name: '서리 거인', shape: 'ogre', color: '#c0f0ff', c2: '#4080c0', size: 1.5, ai: 'charge', spd: 2.6, hp: 2.3 },
+  aurwisp: { name: '오로라 정령', shape: 'ghost', color: '#80ffc0', c2: '#c080ff', size: 0.85, ai: 'ranged', spd: 3.0, hp: 0.8, fly: true, proj: '#a0ffd0' },
+  nebshroom: { name: '별무리 버섯', shape: 'mushroom', color: '#8060e0', c2: '#ffe0ff', size: 0.95, ai: 'caster', spd: 2.6, hp: 1.0 },
+  nebtree: { name: '성운 나무', shape: 'turtle', color: '#5040a0', c2: '#a0c0ff', size: 1.3, ai: 'charge', spd: 2.2, hp: 2.0, def: 1.6 },
+  comet: { name: '혜성 해골', shape: 'ghost', color: '#a0d0ff', c2: '#ffffff', size: 0.85, ai: 'ranged', spd: 3.4, hp: 0.8, fly: true, proj: '#c0e0ff' },
+  seraph: { name: '창세의 기사', shape: 'knight', color: '#f8f0d0', c2: '#ffd040', size: 1.2, ai: 'melee', spd: 3.6, hp: 1.6, def: 1.6 },
+  geneye: { name: '창세의 눈', shape: 'golem', color: '#ffffff', c2: '#ffd040', size: 1.2, ai: 'caster', spd: 2.6, hp: 1.4 },
+  chaos: { name: '혼돈의 촉수', shape: 'beast', color: '#202028', c2: '#ff4080', size: 1.3, ai: 'charge', spd: 4.0, hp: 1.7 },
+
   // ── 보스 ──
   b_shroom: { name: '거대 버섯왕', shape: 'mushroom', color: '#c83838', c2: '#fff0d8', size: 2.6, boss: true, ai: 'melee', spd: 2.0, patterns: ['slam', 'summon', 'rain'], minion: 'shroom', sig: ['spore', 'orbs'], tip: '포자 폭탄은 모여서 나눠 맞고, 왕에게 굴러가는 포자 구슬은 둘이 나눠서 부수세요!' },
   b_goblin: { name: '고블린 족장 우르그', shape: 'goblin', color: '#5a9840', c2: '#c84838', size: 2.2, boss: true, ai: 'melee', spd: 2.6, patterns: ['charge', 'barrage', 'slam', 'summon', 'cross'], minion: 'goblin', sig: ['drums', 'meteor'], tip: '북이 서면 양쪽으로 나눠 부수고, 큰 바위(운석)는 노란 원에 함께 모여 막으세요! 십자 돌격은 대각선으로 피해요.' },
@@ -435,8 +468,21 @@ const MOBS = {
   b_storm: { name: '폭풍룡 텐페스', shape: 'dragon', color: '#5888e8', c2: '#ffe060', size: 2.8, boss: true, ai: 'caster', spd: 3.2, patterns: ['rain', 'line', 'charge', 'barrage', 'nova', 'spiral'], fly: true, sig: ['haven', 'seals', 'tether'], tip: '안전지대는 한 사람씩, 봉인은 동시에, 사슬은 가까이! 하늘을 나는 용이라 돌진이 빨라요.' },
   b_titan: { name: '용암 거신 볼카르', shape: 'golem', color: '#b83818', c2: '#ffc040', size: 3.0, boss: true, ai: 'melee', spd: 2.0, patterns: ['slam', 'charge', 'rain', 'nova', 'line', 'cross'], def: 1.6, sig: ['guard', 'meteor', 'orbs'], tip: '거신은 앞이 단단해요. 운석은 함께 막고, 용암 구슬은 닿기 전에 부수세요!' },
   b_dream: { name: '꿈을 삼킨 자 루나크', shape: 'queen', color: '#f0c0ff', c2: '#6020a0', size: 2.6, boss: true, ai: 'caster', spd: 2.8, patterns: ['rain', 'barrage', 'nova', 'summon', 'line', 'charge', 'spiral'], minion: 'dreamk', sig: ['seals', 'prison', 'brand', 'beam', 'orbs'], tip: '봉인·감옥·낙인·광선·구슬이 모두 나와요! 둘이서 차근차근 처리하세요.' },
+  // 3장 보스
+  b_crabking: { name: '대왕 집게 클라브', shape: 'crab', color: '#f0a030', c2: '#ff5040', size: 3.0, boss: true, ai: 'melee', spd: 2.2, patterns: ['slam', 'charge', 'barrage', 'cross'], def: 1.6, minion: 'seacrab', sig: ['guard', 'orbs', 'meteor'], tip: '단단한 등딱지는 뒤에서! 진주 구슬은 닿기 전에 부수고, 거대 파도(운석)는 함께 막으세요.' },
+  b_siren: { name: '세이렌 여왕 로렐라', shape: 'queen', color: '#80e0d0', c2: '#2080a0', size: 2.4, boss: true, ai: 'caster', spd: 2.8, patterns: ['rain', 'barrage', 'line', 'spiral', 'summon'], minion: 'siren', sig: ['brand', 'tether', 'prison'], tip: '노래(낙인)는 흩어지고, 사슬은 붙어 있고, 물방울 감옥은 동료가 깨 주세요!' },
+  b_abyss: { name: '심해의 군주 아비스', shape: 'beast', color: '#203050', c2: '#ffe060', size: 2.8, boss: true, ai: 'caster', spd: 2.4, patterns: ['rain', 'nova', 'line', 'spiral', 'charge'], minion: 'angler', sig: ['beam', 'spore', 'orbs'], tip: '초롱불 광선은 기둥 뒤로! 포자는 모이고 구슬은 부수세요.' },
+  b_whale: { name: '망령 고래왕 모비', shape: 'dragon', color: '#e8e4d8', c2: '#70f0c0', size: 3.0, boss: true, ai: 'caster', spd: 2.6, patterns: ['slam', 'rain', 'barrage', 'cross', 'nova'], fly: true, sig: ['meteor', 'haven', 'brand'], tip: '뼈 해일은 안전지대로 각자, 뼈 운석은 함께, 낙인은 흩어지세요!' },
+  b_nereus: { name: '해왕 네레우스', shape: 'knight', color: '#30a0b0', c2: '#f0d060', size: 2.8, boss: true, ai: 'melee', spd: 3.0, patterns: ['slam', 'charge', 'line', 'cross', 'spiral', 'summon'], minion: 'tritonk', sig: ['seals', 'beam', 'tether', 'meteor', 'prison'], tip: '바다의 모든 힘! 봉인·광선·사슬·운석·감옥을 둘이 차근차근 처리하세요.' },
+  // 4장 보스
+  b_harpyq: { name: '폭풍 하피 여왕', shape: 'bird', color: '#a070d0', c2: '#ffe060', size: 2.6, boss: true, ai: 'caster', spd: 3.6, patterns: ['charge', 'rain', 'spiral', 'line'], fly: true, minion: 'harpy', sig: ['haven', 'orbs', 'brand'], tip: '돌풍엔 각자 안전지대로, 바람 구슬은 부수고, 깃털 낙인은 흩어지세요!' },
+  b_clock: { name: '시간의 기계왕 크로노', shape: 'golem', color: '#c89048', c2: '#80f0ff', size: 2.8, boss: true, ai: 'melee', spd: 2.2, patterns: ['slam', 'cross', 'barrage', 'line', 'summon'], def: 1.6, minion: 'gearbot', sig: ['guard', 'seals', 'drums', 'beam'], tip: '태엽 갑옷은 뒤에서, 시간 봉인은 동시에, 태엽 북은 나눠서, 광선은 기둥 뒤로!' },
+  b_frostd: { name: '오로라 서리룡 보레아스', shape: 'dragon', color: '#a0f0ff', c2: '#c080ff', size: 3.0, boss: true, ai: 'caster', spd: 3.0, patterns: ['rain', 'line', 'nova', 'spiral', 'charge'], fly: true, minion: 'aurwisp', sig: ['prison', 'meteor', 'haven', 'tether'], tip: '얼음 감옥은 구하고, 오로라 운석은 함께, 눈보라는 각자 안전지대로, 사슬은 붙어서!' },
+  b_witch: { name: '성운의 마녀 네뷸라', shape: 'queen', color: '#8060e0', c2: '#ffb0ff', size: 2.4, boss: true, ai: 'caster', spd: 2.8, patterns: ['rain', 'barrage', 'spiral', 'cross', 'summon'], minion: 'nebshroom', sig: ['spore', 'orbs', 'beam', 'brand'], tip: '별가루 포자는 모이고, 성운 구슬은 부수고, 광선은 기둥 뒤로, 낙인은 흩어지세요!' },
+  b_astra: { name: '창세신 아스트라', shape: 'queen', color: '#fff4d0', c2: '#ffc030', size: 3.0, boss: true, ai: 'caster', spd: 3.0, patterns: ['slam', 'rain', 'barrage', 'nova', 'line', 'cross', 'spiral', 'charge', 'summon'], minion: 'seraph', sig: ['seals', 'prison', 'brand', 'beam', 'orbs', 'meteor', 'tether', 'haven', 'spore'], tip: '이 세상의 모든 공략이 나와요! 최후의 싸움입니다.' },
   // 보스 공략 장치 (공격하지 않고 움직이지 않음)
   wdrum: { name: '전쟁 북', shape: 'golem', color: '#8a5a30', c2: '#e04030', size: 1.1, ai: 'none', spd: 0, hp: 1, prop: true },
+  goldbun: { name: '황금 토끼', shape: 'bunny', color: '#ffd040', c2: '#fff0a0', size: 0.9, ai: 'flee', spd: 6.2, hp: 14, def: 1.2 },
   rpillar: { name: '바위 기둥', shape: 'golem', color: '#a8a098', c2: '#e8e0d0', size: 1.3, ai: 'none', spd: 0, hp: 1, prop: true },
   sorb: { name: '힘의 구슬', shape: 'ghost', color: '#ff80ff', c2: '#ffffff', size: 0.8, ai: 'none', spd: 0, hp: 1, prop: true, fly: true },
   iceprison: { name: '얼음 감옥', shape: 'golem', color: '#bfe8ff', c2: '#ffffff', size: 1.0, ai: 'none', spd: 0, hp: 1, prop: true },
@@ -475,7 +521,27 @@ const ZONES = [
   { id: 11, name: '천둥 구름섬', chapter: 2, theme: 'sky', size: [76, 90], lv: [77, 86], mobs: ['skybird', 'cloudsp', 'thunderg'], boss: 'b_storm', bossLv: 88 },
   { id: 12, name: '용암 심장부', chapter: 2, theme: 'volcano', size: [78, 90], lv: [86, 95], mobs: ['magmab', 'firedemon', 'cinder'], boss: 'b_titan', bossLv: 97 },
   { id: 13, name: '꿈의 끝', chapter: 2, theme: 'dream', size: [78, 92], lv: [95, 104], mobs: ['dreamk', 'nightm', 'dwyrm'], boss: 'b_dream', bossLv: 106 },
+  // ═══ 3장: 잃어버린 바다 왕국 ═══
+  { id: 14, name: '산호 등대 마을', town: true, chapter: 3, theme: 'beachtown', size: [44, 40], lv: [104, 106], bgm: 'town',
+    desc: '바다 밑 왕국으로 가는 등대가 서 있는 마을. 새 상인과 물약이 있습니다.' },
+  { id: 15, name: '산호초 해변', chapter: 3, theme: 'beach', size: [96, 116], lv: [106, 115], mobs: ['seacrab', 'gull', 'jelly'], boss: 'b_crabking', bossLv: 117 },
+  { id: 16, name: '가라앉은 신전', chapter: 3, theme: 'sunken', size: [96, 116], lv: [115, 124], mobs: ['drowned', 'coralg', 'siren'], boss: 'b_siren', bossLv: 126 },
+  { id: 17, name: '심해 협곡', chapter: 3, theme: 'deep', size: [98, 118], lv: [124, 133], mobs: ['angler', 'deepeye', 'pearl'], boss: 'b_abyss', bossLv: 135 },
+  { id: 18, name: '고래 뼈 들판', chapter: 3, theme: 'bone', size: [98, 118], lv: [133, 142], mobs: ['bonedeer', 'ghoul', 'bonedrake'], boss: 'b_whale', bossLv: 144 },
+  { id: 19, name: '해왕의 궁전', chapter: 3, theme: 'abyss', size: [100, 120], lv: [142, 151], mobs: ['tritonk', 'kraken', 'abyssimp'], boss: 'b_nereus', bossLv: 153 },
+  // ═══ 4장: 하늘 끝 성채 ═══
+  { id: 20, name: '구름 정거장', town: true, chapter: 4, theme: 'skytown', size: [44, 40], lv: [151, 153], bgm: 'town',
+    desc: '하늘 끝 성채로 가는 비행선이 서는 구름 위 마을. 최고급 물약과 장비가 있습니다.' },
+  { id: 21, name: '바람의 계단', chapter: 4, theme: 'wind', size: [104, 122], lv: [153, 162], mobs: ['windsp', 'harpy', 'stoneg'], boss: 'b_harpyq', bossLv: 164 },
+  { id: 22, name: '시계탑 미궁', chapter: 4, theme: 'clock', size: [104, 122], lv: [162, 171], mobs: ['gearbot', 'clockimp', 'tickbat'], boss: 'b_clock', bossLv: 173 },
+  { id: 23, name: '오로라 설원', chapter: 4, theme: 'aurora', size: [106, 124], lv: [171, 180], mobs: ['aurdeer', 'snowg', 'aurwisp'], boss: 'b_frostd', bossLv: 182 },
+  { id: 24, name: '별무리 숲', chapter: 4, theme: 'nebula', size: [106, 124], lv: [180, 190], mobs: ['nebshroom', 'nebtree', 'comet'], boss: 'b_witch', bossLv: 192 },
+  { id: 25, name: '창세의 제단', chapter: 4, theme: 'genesis', size: [110, 128], lv: [190, 200], mobs: ['seraph', 'geneye', 'chaos'], boss: 'b_astra', bossLv: 203 },
 ];
+// 장 이름 (지도·퀘스트 창에 씀)
+const CHAPTERS = { 1: '⭐ 1장 · 꺼져 가는 별', 2: '🌙 2장 · 꿈의 바다', 3: '🐚 3장 · 잃어버린 바다 왕국', 4: '☁ 4장 · 하늘 끝 성채' };
+// 사냥터를 더 넓게 (1장 1.25배, 2장 1.2배)
+for (const z of ZONES) { if (!z.chapter) z.chapter = 1; if (!z.town && z.chapter <= 2) { const k = z.chapter === 1 ? 1.25 : 1.2; z.size = [Math.round(z.size[0] * k), Math.round(z.size[1] * k)]; } }
 
 const THEMES = {
   town: { ground: '#9cc070', ground2: '#b8d488', path: '#d8c09a', fog: '#f4e8d0', sky: '#f8eedc', light: '#fff4e0', prop: ['tree', 'tree', 'bush', 'flower'] },
@@ -491,6 +557,18 @@ const THEMES = {
   sky: { ground: '#d8e8f8', ground2: '#f0f6ff', path: '#b8c8e8', fog: '#e8f0ff', sky: '#a8d0ff', light: '#ffffff', prop: ['tree', 'flower', 'pillar', 'crystal', 'bush'] },
   volcano: { ground: '#3a2a28', ground2: '#4a3430', path: '#6a4838', fog: '#5a2818', sky: '#401810', light: '#ffb080', prop: ['rock', 'rock', 'lava', 'stalag', 'deadtree', 'crystal'] },
   dream: { ground: '#d8b8e8', ground2: '#e8c8f0', path: '#f0d8f8', fog: '#c8a8e0', sky: '#b898d8', light: '#ffe8ff', prop: ['startree', 'crystal', 'flower', 'pillar', 'startree'] },
+  beachtown: { ground: '#f0e0b0', ground2: '#f8ecc8', path: '#c8b090', fog: '#d0f0ff', sky: '#a8e0ff', light: '#fff8e8', prop: ['tree', 'bush', 'flower', 'rock'] },
+  beach: { ground: '#f0dca8', ground2: '#f8e8c0', path: '#d8c098', fog: '#c8ecff', sky: '#98d8ff', light: '#fffaf0', prop: ['tree', 'rock', 'rock', 'bush', 'crystal', 'lava'] },
+  sunken: { ground: '#5a9090', ground2: '#68a0a0', path: '#88b0a8', fog: '#4a8890', sky: '#3a7080', light: '#c0f0ff', prop: ['pillar', 'ruin', 'crystal', 'rock', 'lava'] },
+  deep: { ground: '#203050', ground2: '#283860', path: '#405070', fog: '#102040', sky: '#081830', light: '#80c0ff', prop: ['crystal', 'rock', 'stalag', 'crystal', 'lava'] },
+  bone: { ground: '#c8c0a8', ground2: '#d8d0b8', path: '#a8a088', fog: '#a0a898', sky: '#90a0a0', light: '#e0fff0', prop: ['deadtree', 'grave', 'rock', 'stalag', 'grave'] },
+  abyss: { ground: '#2a3a58', ground2: '#344668', path: '#506888', fog: '#203050', sky: '#182840', light: '#a0e0ff', prop: ['pillar', 'crystal', 'ruin', 'crystal', 'lava'] },
+  skytown: { ground: '#e8f0fa', ground2: '#ffffff', path: '#c8d0e0', fog: '#e0f0ff', sky: '#b0d8ff', light: '#ffffff', prop: ['tree', 'bush', 'flower', 'crystal'] },
+  wind: { ground: '#b8e0b0', ground2: '#d0f0c8', path: '#d8d0c0', fog: '#e0fff0', sky: '#b0e8ff', light: '#ffffff', prop: ['rock', 'pillar', 'tree', 'flower', 'bush'] },
+  clock: { ground: '#8a7058', ground2: '#9a8068', path: '#c0a078', fog: '#a08868', sky: '#806850', light: '#ffe8c0', prop: ['pillar', 'ruin', 'rock', 'stalag', 'lava'] },
+  aurora: { ground: '#e0f4f8', ground2: '#f4fcff', path: '#b8d8e8', fog: '#a0d0e0', sky: '#304878', light: '#c0ffe8', prop: ['snowpine', 'icerock', 'crystal', 'snowpine'] },
+  nebula: { ground: '#3a3068', ground2: '#483c80', path: '#7868b0', fog: '#281e50', sky: '#1a1438', light: '#d0b0ff', prop: ['startree', 'crystal', 'flower', 'startree'] },
+  genesis: { ground: '#f8f0d8', ground2: '#fff8e8', path: '#e8d098', fog: '#fff0c8', sky: '#ffe8b8', light: '#fff8e0', prop: ['pillar', 'crystal', 'startree', 'flower', 'pillar'] },
   star: { ground: '#4a4078', ground2: '#5a5098', path: '#8878b8', fog: '#302858', sky: '#281e48', light: '#d8c8ff', prop: ['startree', 'crystal', 'pillar', 'flower'] },
 };
 
@@ -508,6 +586,12 @@ const NPCS = [
   { id: 'style2', z: 8, name: '재단사 미루', role: 'style', x: 16.5, y: 26.5, look: { hair: '#80c8f0', cloth: '#6ab0e0', hat: 'none' }, line: '항구 최신 유행이에요! 무엇이든 골라 보세요.' },
   { id: 'captain', z: 8, name: '선장 레아', role: 'story', x: 27.5, y: 26, look: { hair: '#e8b040', cloth: '#3a4a78', hat: 'pirate' }, line: '별은 돌아왔지만, 이번엔 사람들이 깨어나지 않아요. 꿈의 바다 끝에 무언가 있어요.' },
 ];
+// 3장·4장 마을 사람들 (자리는 같고 사람과 말이 달라요)
+for (const [z, ppl] of [[14, [['산호 상인 마리나', '#40a0b0', '바다 밑에서 건진 귀한 물건이에요!'], ['등대지기 검사 하로', '#305878', '깊은 바다로 가려면 더 강해져야 해.'], ['등대의 석상', '', ''], ['조개 재단사 펄', '#ff90b0', '반짝이는 조개 장식, 어때요?'], ['등대지기 노아', '#2a5a80', '바다 왕국이 다시 떠오르고 있어요. 해왕이 깨어났대요.']]],
+  [20, [['구름 상인 시엘', '#c0d8ff', '하늘 끝에서만 파는 최고급 물건이에요!'], ['창술사 에이라', '#6a50a0', '여기까지 오다니, 진정한 영웅이군.'], ['하늘의 석상', '', ''], ['바람 재단사 루미', '#a0f0d0', '하늘 유행은 가볍고 반짝여야죠!'], ['비행선장 카이', '#c08040', '하늘 끝 성채에서 세상을 새로 만들려는 존재가 있어요.']]]]) {
+  const roles = ['shop', 'master', 'warp', 'style', 'story'], pos = [[13, 17], [31, 17], [22, 12], [16.5, 26.5], [27.5, 26]];
+  ppl.forEach(([name, col, line], i) => NPCS.push({ id: roles[i] + z, z, name, role: roles[i], x: pos[i][0], y: pos[i][1], ...(roles[i] === 'warp' ? { statue: true, line: '석상이 빛납니다. 가 본 곳으로 순간이동할 수 있습니다.' } : { look: { hair: '#e8d0a0', cloth: col, hat: 'none' }, line }) }));
+}
 for (const n of NPCS) n.z = n.z || 0;
 
 // ───────────── 꾸미기 (의상실) ─────────────
@@ -537,11 +621,12 @@ const STYLE = {
       straw: it('밀짚모자', 300), beret: it('베레모', 300), party: it('고깔모자', 250), santa: it('겨울 방울모자', 400), pirate: it('선장 모자', 500),
       frog: it('개구리 모자', 600), shroom: it('버섯 모자', 600), chef: it('요리사 모자', 400), tophat: it('신사 모자', 700), bunnyhood: it('토끼 후드', 800),
       catcap: it('고양이 모자', 800), cloud: it('구름 모자', 1200, { r: 1 }), starhat: it('별빛 마법모', 1500, { r: 1 }),
+      evcrown: it('별똥별 왕관', 0, { ev: 20 }), evbunny: it('황금 토끼 모자', 0, { ev: 35 }),
     },
     head: {
       none: it('없음', 0), cat: it('고양이 귀', 400), bunny: it('토끼 귀', 400), fox: it('여우 귀', 450), bear: it('곰 귀', 400), ribbon: it('큰 리본', 350),
       flower: it('꽃 화관', 500), sprout: it('새싹', 250), antenna: it('더듬이', 300), horns: it('꼬마 뿔', 500), headphone: it('헤드폰', 600), pin: it('별 머리핀', 300),
-      halo: it('천사 고리', 2000, { r: 1 }), crown: it('작은 왕관', 2500, { r: 1 }), flamecrown: it('불꽃 왕관', 3000, { r: 1 }),
+      evribbon: it('무지개 리본', 0, { ev: 15 }), halo: it('천사 고리', 2000, { r: 1 }), crown: it('작은 왕관', 2500, { r: 1 }), flamecrown: it('불꽃 왕관', 3000, { r: 1 }),
     },
     facc: {
       none: it('없음', 0), glasses: it('동그란 안경', 250), shades: it('선글라스', 400), blush: it('발그레 볼', 150), patch: it('안대', 300), mustache: it('콧수염', 200),
@@ -550,19 +635,21 @@ const STYLE = {
     back: {
       none: it('없음', 0), bag: it('모험 가방', 300), angel: it('천사 날개', 1500), bat: it('박쥐 날개', 1200), fairy: it('요정 날개', 1200), butterfly: it('나비 날개', 1000),
       balloon: it('하트 풍선', 600), shell: it('거북 등껍질', 500), dragon: it('용의 날개', 3000, { r: 1 }), starwing: it('별빛 날개', 4000, { r: 1 }), crystal: it('수정 날개', 3500, { r: 1 }),
+      evrainbow: it('무지개 날개', 0, { ev: 45 }),
     },
     tail: {
-      none: it('없음', 0), cat: it('고양이 꼬리', 350), fox: it('여우 꼬리', 500), bunny: it('토끼 꼬리', 250), devil: it('악마 꼬리', 600), dragon: it('용 꼬리', 1800, { r: 1 }), nine: it('구미호 꼬리', 4000, { r: 1 }),
+      none: it('없음', 0), cat: it('고양이 꼬리', 350), fox: it('여우 꼬리', 500), bunny: it('토끼 꼬리', 250), devil: it('악마 꼬리', 600), dragon: it('용 꼬리', 1800, { r: 1 }), nine: it('구미호 꼬리', 4000, { r: 1 }), evcomet: it('혜성 꼬리', 0, { ev: 30 }),
     },
     cape: { auto: it('기본', 0), none: it('없음', 0), knight: it('기사 망토', 200), barb: it('털 망토', 200), mage: it('마법사 망토', 200), rogue: it('여행자 망토', 200), dark: it('해진 망토', 300) },
     aura: {
       none: it('없음', 0), sparkle: it('반짝이', 800), heart: it('하트', 1000), petal: it('꽃잎', 1000), snow: it('눈송이', 1000), leaf: it('나뭇잎', 800), note: it('음표', 1000),
       bubble: it('비눗방울', 900), flame: it('불꽃', 2500, { r: 1 }), star: it('별가루', 3000, { r: 1 }), void: it('어둠 소용돌이', 3500, { r: 1 }),
+      evrainbow: it('무지개 오라', 0, { ev: 40 }),
     },
     pet: {
       none: it('없음', 0), shroom: it('버섯이', 800), bunny: it('판다', 1000), sprout: it('선인장', 800), wolf: it('아기 사슴', 1000), turtle: it('나무 정령', 900), hawk: it('짹짹이', 900),
       bat: it('꼬마 박쥐', 1000), crab: it('꽃게', 900), goblin: it('꼬마 도깨비', 1200), wraith: it('꼬마 유령', 1500), lizard: it('아기 용', 4000, { r: 1 }), yeti: it('아기 설인', 3000, { r: 1 }),
-      starsp: it('별 해골', 3500, { r: 1 }), voidb: it('꼬마 문어', 3500, { r: 1 }), imp: it('꼬마 악마', 3000, { r: 1 }),
+      starsp: it('별 해골', 3500, { r: 1 }), voidb: it('꼬마 문어', 3500, { r: 1 }), imp: it('꼬마 악마', 3000, { r: 1 }), goldbun: it('황금 토끼', 0, { ev: 60 }),
     },
     title: {
       none: it('없음', 0), pilgrim: it('새내기 순례자', 0), b_shroom: it('버섯 사냥꾼', -1, { how: '거대 버섯왕 처치' }), b_goblin: it('족장의 천적', -1, { how: '고블린 족장 처치' }),
@@ -570,6 +657,8 @@ const STYLE = {
       b_queen: it('서리를 녹인 자', -1, { how: '서리 여왕 처치' }), b_lord: it('별을 되찾은 영웅', -1, { how: '그림자 군주 처치' }), hunter: it('필드 보스 사냥꾼', -1, { how: '필드 보스 3마리 처치' }),
       duo: it('환상의 짝꿍', -1, { how: '친구와 함께 보스 5번 처치' }), lv30: it('숙련된 모험가', -1, { how: '레벨 30 달성' }), lv60: it('전설의 순례자', -1, { how: '레벨 60 달성' }),
       rich: it('반짝이는 부자', -1, { how: '실버 50,000 모으기' }), fashion: it('패션 리더', -1, { how: '꾸미기 25개 모으기' }), slayer: it('천 마리 사냥꾼', -1, { how: '몬스터 1,000마리 처치' }),
+      ev_star: it('축제의 별', -1, { how: '이벤트 5번 성공' }), ev_hero: it('축제의 영웅', -1, { how: '이벤트 20번 성공' }),
+      ch2: it('꿈을 지킨 자', -1, { how: '2장 끝내기' }), ch3: it('바다의 왕', -1, { how: '3장 끝내기' }), ch4: it('창세의 영웅', -1, { how: '4장 끝내기' }),
     },
   },
   accColors: ['#ffffff', '#ffd0e0', '#ff7aa8', '#e84848', '#ffa040', '#ffe060', '#90e070', '#40c0a0', '#60b8ff', '#5870e8', '#a070f0', '#5a4038', '#303040'],
@@ -591,6 +680,16 @@ const QUEST_TEXT = {
   11: ['하늘 위의 섬', '천둥 구름섬으로 가는 길을 열어야 해요. 번개 새떼를 물리치세요.', '폭풍룡 텐페스', '구름섬을 휘감은 폭풍의 주인을 잠재우세요.'],
   12: ['끓어오르는 땅', '용암 심장부의 불꽃 악마들이 깨어났어요.', '용암 거신 볼카르', '꿈의 바다를 데우는 거신을 멈춰 주세요.'],
   13: ['꿈의 끝으로', '마지막 길목을 지키는 악몽 기사들을 물리치세요.', '꿈을 삼킨 자 루나크', '모든 사람의 꿈을 삼킨 존재와의 마지막 싸움입니다!'],
+  15: ['파도 위의 소동', '산호초 해변의 집게 대장들이 마을을 위협해요.', '대왕 집게 클라브', '해변을 지배하는 거대한 집게를 물리치세요.'],
+  16: ['물속에서 들리는 노래', '가라앉은 신전의 메아리가 사람들을 홀리고 있어요.', '세이렌 여왕 로렐라', '노래로 바다를 잠재운 여왕을 깨우세요.'],
+  17: ['깊은 곳의 불빛', '심해 협곡의 초롱불이 길을 잃게 만들어요.', '심해의 군주 아비스', '빛을 삼키는 심해의 군주를 쓰러뜨리세요.'],
+  18: ['잠들지 못한 뼈', '고래 뼈 들판의 망령들이 깨어났어요.', '망령 고래왕 모비', '거대한 고래의 영혼을 편히 쉬게 해 주세요.'],
+  19: ['해왕의 근위대', '궁전을 지키는 근위병들을 뚫고 나아가세요.', '해왕 네레우스', '바다 왕국을 다시 띄우려는 해왕과의 결전입니다!'],
+  21: ['바람이 부는 계단', '하늘로 이어지는 계단에 하피들이 둥지를 틀었어요.', '폭풍 하피 여왕', '계단 꼭대기의 여왕을 물리치세요.'],
+  22: ['멈추지 않는 톱니바퀴', '시계탑 미궁의 태엽 병정들이 폭주하고 있어요.', '시간의 기계왕 크로노', '시간을 멈추려는 기계왕을 막으세요.'],
+  23: ['얼어붙은 오로라', '오로라 설원의 짐승들이 하늘빛에 미쳐 날뛰어요.', '오로라 서리룡 보레아스', '하늘을 얼리는 용을 쓰러뜨리세요.'],
+  24: ['별이 자라는 숲', '별무리 숲의 성운 나무들이 길을 막아요.', '성운의 마녀 네뷸라', '별을 훔쳐 숲을 키우는 마녀를 막으세요.'],
+  25: ['세상의 끝', '창세의 제단을 지키는 기사들을 물리치세요.', '창세신 아스트라', '세상을 처음부터 다시 만들려는 신과의 마지막 싸움입니다!'],
   7: ['그림자의 정원', '별의 정원이 그림자로 뒤덮였습니다.', '그림자 군주 노크타', '모든 별을 삼키려는 군주를 막아 주세요. 마지막 싸움입니다!'],
 };
 const QUESTS = [];
@@ -599,9 +698,9 @@ for (const Z of ZONES) {
   if (Z.town) continue;
   // 2장은 사냥 퀘스트가 두 번 (더 진득하게), 마지막 보스를 잡으면 다음 지역(마을은 건너뜀)이 열려요
   const next = ZONES[z + 1] && ZONES[z + 1].town ? z + 2 : z + 1;
-  QUESTS.push({ id: `q${z}a`, zone: z, type: 'kill', n: 14 + Math.min(z, 7) * 3 + (Z.chapter ? 10 : 0), title: t[0], text: t[1], exp: Math.round(expNeed(Z.lv[0] + 2) * 0.6), silver: 150 * z });
-  if (Z.chapter) QUESTS.push({ id: `q${z}c`, zone: z, type: 'kill', n: 45, title: t[0] + ' (2)', text: '아직 끝이 아니에요. 더 깊은 곳의 몬스터까지 정리해 주세요.', exp: Math.round(expNeed(Z.lv[0] + 5) * 0.7), silver: 200 * z });
-  QUESTS.push({ id: `q${z}b`, zone: z, type: 'boss', n: 1, title: t[2], text: t[3], exp: Math.round(expNeed(Z.bossLv) * 1.2), silver: 600 * z, unlock: next, item: true, chapterEnd: z === 7 ? 1 : undefined });
+  QUESTS.push({ id: `q${z}a`, zone: z, type: 'kill', n: 14 + Math.min(z, 7) * 3 + (Z.chapter > 1 ? 10 + Z.chapter * 5 : 0), title: t[0], text: t[1], exp: Math.round(expNeed(Z.lv[0] + 2) * 0.6), silver: 150 * z });
+  if (Z.chapter > 1) QUESTS.push({ id: `q${z}c`, zone: z, type: 'kill', n: 45, title: t[0] + ' (2)', text: '아직 끝이 아니에요. 더 깊은 곳의 몬스터까지 정리해 주세요.', exp: Math.round(expNeed(Z.lv[0] + 5) * 0.7), silver: 200 * z });
+  QUESTS.push({ id: `q${z}b`, zone: z, type: 'boss', n: 1, title: t[2], text: t[3], exp: Math.round(expNeed(Z.bossLv) * 1.2), silver: 600 * z, unlock: next, item: true, chapterEnd: ZONES[z + 1] && ZONES[z + 1].town ? Z.chapter : undefined });
 }
 
 // ───────────── 아이템 ─────────────
@@ -622,17 +721,43 @@ const ITEM_BASES = {
   ring: { slot: 'acc', name: '반지', icon: '💍' },
   amulet: { slot: 'acc', name: '목걸이', icon: '📿' },
 };
-const TIER_NAMES = ['견습', '여행자의', '숙련된', '기사의', '수정', '잿불', '서리', '별빛', '달빛', '안개', '태양', '천공', '용암', '꿈결'];
+const TIER_NAMES = ['견습', '여행자의', '숙련된', '기사의', '수정', '잿불', '서리', '별빛', '달빛', '안개', '태양', '천공', '용암', '꿈결',
+  '산호', '파도', '심해', '고래뼈', '해왕의', '구름', '폭풍', '태엽', '오로라', '성운', '창세의'];
 const BONUS_KEYS = ['str', 'con', 'int', 'spr', 'dex', 'hp', 'crit'];
 const BONUS_NAMES = { str: '힘', con: '체력', int: '지능', spr: '정신', dex: '민첩', hp: '최대 HP', crit: '치명타', patk: '물리 공격', matk: '마법 공격', def: '방어', mdef: '마법 방어' };
 
+// 물약: 마을(장)마다 파는 물약이 달라요. Q/E를 누르면 가진 것 중 가장 좋은 것부터 써요
 const POTIONS = {
-  hp: { name: 'HP 물약', icon: '❤️', price: 25, heal: 0.35, desc: '최대 HP의 35%(+α)를 회복합니다.' },
-  sp: { name: 'SP 물약', icon: '💙', price: 30, heal: 0.4, desc: '최대 SP의 40%(+α)를 회복합니다.' },
+  hp: { kind: 'hp', g: 1, town: 0, name: 'HP 물약', icon: '❤️', price: 25, heal: 0.35, add: 6 },
+  sp: { kind: 'sp', g: 1, town: 0, name: 'SP 물약', icon: '💙', price: 30, heal: 0.4, add: 2 },
+  hp2: { kind: 'hp', g: 2, town: 8, name: '달빛 HP 물약', icon: '🍓', price: 160, heal: 0.48, add: 10 },
+  sp2: { kind: 'sp', g: 2, town: 8, name: '달빛 SP 물약', icon: '🫐', price: 180, heal: 0.52, add: 4 },
+  hp3: { kind: 'hp', g: 3, town: 14, name: '산호 HP 물약', icon: '🍑', price: 480, heal: 0.6, add: 15 },
+  sp3: { kind: 'sp', g: 3, town: 14, name: '진주 SP 물약', icon: '🧋', price: 520, heal: 0.64, add: 6 },
+  hp4: { kind: 'hp', g: 4, town: 20, name: '구름 HP 물약', icon: '🍰', price: 1100, heal: 0.72, add: 20 },
+  sp4: { kind: 'sp', g: 4, town: 20, name: '별사탕 SP 물약', icon: '🍬', price: 1200, heal: 0.76, add: 8 },
+};
+for (const [k, p] of Object.entries(POTIONS)) { p.id = k; p.desc = `최대 ${p.kind === 'hp' ? 'HP' : 'SP'}의 ${Math.round(p.heal * 100)}%(+레벨×${p.add})를 회복합니다. 재사용 2초.`; }
+/** 장(1~4) 의 물약 이름 */
+const potKey = (kind, g) => (g > 1 ? kind + g : kind);
+// 별조각으로 장비 강화 (+1 ~ +10): 성공 확률
+const ENHANCE = { max: 10, step: 0.08, chance: [1, 1, 0.95, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3] };
+// 맵 즐길거리: 축복의 제단
+const SHRINES = {
+  atk: { name: '힘의 제단', icon: '⚔', desc: '공격력 +20% (2분)', v: { patk: 0.2, matk: 0.2 } },
+  spd: { name: '바람의 제단', icon: '🍃', desc: '이동 속도 +25%, 공격 속도 +15% (2분)', v: { spd: 0.25, aspd: 0.15 } },
+  exp: { name: '지혜의 제단', icon: '📖', desc: '경험치 +40% (2분)', v: { exp: 0.4 } },
+  luck: { name: '행운의 제단', icon: '🍀', desc: '장비가 더 자주·더 좋게 떨어져요 (2분)', v: { luck: 1 } },
+};
+// 시간마다 열리는 이벤트 (성공하면 이벤트 코인 → 의상실에서 이벤트 꾸미기)
+const EVENTS = {
+  stars: { name: '🌠 별똥별 줍기', desc: '주변에 떨어진 별똥별을 60초 안에 모아요!', dur: 60, need: 12 },
+  raid: { name: '⚔ 몬스터 습격', desc: '몰려오는 몬스터를 90초 안에 물리쳐요!', dur: 90, need: 18 },
+  golden: { name: '🐰 황금 토끼 사냥', desc: '도망치는 황금 토끼를 60초 안에 잡아요!', dur: 60, need: 1 },
 };
 
 module.exports = {
-  MAX_LV, CLASS_MAX, MAX_RANK, SKILL_MAX, STATS, STAT_NAMES, STAT_DESC, expNeed, classNeed,
+  CHAPTERS, MAX_LV, CLASS_MAX, MAX_RANK, SKILL_MAX, STATS, STAT_NAMES, STAT_DESC, expNeed, classNeed,
   BASE, CLASSES, SKILLS, ADVANCE, LINES, advOptions, PETS, MOBS, mobStats, ZONES, THEMES, NPCS, QUESTS,
-  RARITY, ITEM_BASES, TIER_NAMES, BONUS_KEYS, BONUS_NAMES, POTIONS, STYLE,
+  RARITY, ITEM_BASES, TIER_NAMES, BONUS_KEYS, BONUS_NAMES, POTIONS, potKey, ENHANCE, SHRINES, EVENTS, STYLE,
 };

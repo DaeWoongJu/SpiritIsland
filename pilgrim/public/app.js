@@ -369,14 +369,17 @@ function stepLocal(dx, dy) {
 const AUTO_KEY = 'pilgrim.autopot';
 app.autoPot = (() => { try { return { hp: 40, sp: 25, ...JSON.parse(localStorage.getItem(AUTO_KEY) || '{}') }; } catch { return { hp: 40, sp: 25 }; } })();
 function setAutoPot(k, v) { app.autoPot[k] = v; try { localStorage.setItem(AUTO_KEY, JSON.stringify(app.autoPot)); } catch { /* 괜찮음 */ } }
+/** 물약 개수 (등급 합계)와 가장 좋은 물약 */
+function potCount(kind) { const s = app.sheet; return Object.values(app.cat.potions).filter((p) => p.kind === kind).reduce((a, p) => a + (s.pots[p.id] || 0), 0); }
+function bestPot(kind) { const s = app.sheet; return Object.values(app.cat.potions).filter((p) => p.kind === kind && s.pots[p.id] > 0).sort((a, b) => b.g - a.g)[0] || app.cat.potions[kind]; }
 function autoPotion() {
   const me = app.v?.me, s = app.sheet;
-  if (!me || !s || me.dead || me.pot > 0 || app.zone === 0) return;
+  if (!me || !s || me.dead || me.pot > 0 || app.cat.maps[app.zone]?.town) return;
   const now = performance.now();
   if (now - (app.autoPotAt || 0) < 700) return;
   for (const k of ['hp', 'sp']) {
     const th = app.autoPot[k];
-    if (!th || !(s.pots[k] > 0)) continue;
+    if (!th || !(potCount(k) > 0)) continue;
     const cur = k === 'hp' ? me.hp / me.mhp : me.sp / me.msp;
     if (cur * 100 < th) { app.autoPotAt = now; cmd({ t: 'potion', k }); return; }
   }
@@ -421,6 +424,12 @@ function interactable() {
   for (const p of app.v.ps) if (p.id !== app.you && p.dead) cands.push({ d: Math.hypot(p.x - me.x, p.y - me.y), max: 2.4, label: `${p.n} 일으켜 세우기 (3초)`, act: () => cmd({ t: 'revive', target: p.id }) });
   for (const pt of map.portals) cands.push({ d: Math.hypot(pt.x - me.x, pt.y - me.y), max: 3, label: pt.id === 'boss' ? `⚔ ${pt.label} 입장` : pt.id === 'leave' ? '보스 던전에서 나가기' : `${pt.label}(으)로 이동`, act: () => cmd({ t: 'portal', id: pt.id }) });
   if (map.warp) cands.push({ d: Math.hypot(map.warp.x - me.x, map.warp.y - me.y), max: 3, label: '별의 석상 — 순간이동', act: () => openWin('warp') });
+  const ac = new Set(app.v.ac || []);
+  if (!map.town) {
+    for (const q of map.chests || []) if (!ac.has(q.id)) cands.push({ d: Math.hypot(q.x - me.x, q.y - me.y), max: 2.6, label: '🎁 보물상자 열기', act: () => cmd({ t: 'act', id: q.id }) });
+    for (const q of map.shrines || []) cands.push({ d: Math.hypot(q.x - me.x, q.y - me.y), max: 2.6, label: ac.has(q.id) ? `${app.cat.shrines[q.k].name} (다시 차오르는 중)` : `${app.cat.shrines[q.k].icon} ${app.cat.shrines[q.k].name} — ${app.cat.shrines[q.k].desc}`, act: () => cmd({ t: 'act', id: q.id }) });
+    for (const q of map.nodes || []) if (!ac.has(q.id)) cands.push({ d: Math.hypot(q.x - me.x, q.y - me.y), max: 2.6, label: '💠 별조각 캐기', act: () => cmd({ t: 'act', id: q.id }) });
+  }
   if (map.town) for (const n of npcsHere()) cands.push({ d: Math.hypot(n.x - me.x, n.y - me.y), max: 3.4, label: `${n.name}와(과) 이야기하기`, act: () => talk(n) });
   const best = cands.filter((c) => c.d < c.max).sort((a, b) => a.d - b.d)[0];
   return best || null;
@@ -476,7 +485,7 @@ function renderHud() {
     let cd = 0, nosp = false;
     if (i < 8) { const id = s.hotbar[i]; if (id) { cd = me.cds[id] || 0; const sk = app.cat.skills[id]; const lv = s.skills[id] || 1; nosp = me.sp < Math.round(sk.sp * (1 + 0.12 * (lv - 1))); } }
     else if (i === 10) cd = me.dg || 0;
-    else { cd = me.pot; el.querySelector('.cnt').textContent = s.pots[i === 8 ? 'hp' : 'sp']; }
+    else { cd = me.pot; el.querySelector('.cnt').textContent = potCount(i === 8 ? 'hp' : 'sp'); }
     const c = el.querySelector('.cd');
     const cbOn = i < 8 && me.cb && me.cb.id === s.hotbar[i];
     if (cbOn) { c.classList.remove('hidden'); c.classList.add('cbn'); c.textContent = `▶${me.cb.st}단`; }
@@ -495,7 +504,8 @@ function renderHud() {
   const q = app.cat.quests[s.quest];
   $('#tracker').innerHTML = q
     ? `<b>📜 ${esc(q.title)}</b><div class="hint">${esc(app.cat.zones[q.zone].name)}</div><div>${q.type === 'kill' ? '몬스터 처치' : '보스 처치'} <span class="prog">${s.qprog} / ${q.n}</span></div>${v.bossIn && q.type === 'boss' && q.zone === v.z ? `<div class="hint">보스가 ${v.bossIn}초 뒤 다시 나타나요</div>` : ''}`
-    : `<b>🌟 모든 별을 되찾았어요!</b><div class="hint">계속 사냥하며 장비와 클래스를 키워 보세요.</div>`;
+    : `<b>👑 모든 장을 끝냈어요!</b><div class="hint">이벤트·강화·보물 꾸미기를 모아 보세요.</div>`;
+  if (v.ev) $('#tracker').innerHTML += `<div class="ev-box"><b>🎪 ${esc(v.ev.n)}</b> <span class="hint">${v.ev.l}초</span><div class="hint">${esc(v.ev.d)}</div>${gbar('', v.ev.p, v.ev.need, false)}<div class="prog">${v.ev.p} / ${v.ev.need}</div></div>`;
   if (v.fb) $('#tracker').innerHTML += `<div style="margin-top:6px;color:#ffd040">👑 필드 보스 「${esc(v.fb.n)}」 출현! <span class="hint">(지도에 ⭐)</span>${gbar('', v.fb.hp, v.fb.mhp, false)}</div>`;
   else if (v.fbIn) $('#tracker').innerHTML += `<div class="hint" style="margin-top:6px">👑 필드 보스까지 ${Math.floor(v.fbIn / 60)}:${String(v.fbIn % 60).padStart(2, '0')}</div>`;
   if (s.statPts > 0 || Object.values(s.skillPts).some((x) => x > 0) || s.canAdvance) {
@@ -524,8 +534,8 @@ function renderHotbar() {
     const sk = id && app.cat.skills[id];
     html += `<div class="slot ${sk ? '' : 'empty'} ${app.pickSlot ? 'pick' : ''}" data-i="${i}" ${sk ? `data-tip="skill:${id}"` : ''}><span class="key">${i + 1}</span>${sk ? sk.icon : ''}${sk ? `<span class="slv">${s.skills[id]}</span>` : ''}<div class="cd hidden"></div></div>`;
   }
-  html += `<div class="slot sep" data-i="8" data-tip="pot:hp"><span class="key">Q</span>❤️<span class="cnt">${s.pots.hp}</span><div class="cd hidden"></div></div>`;
-  html += `<div class="slot" data-i="9" data-tip="pot:sp"><span class="key">E</span>💙<span class="cnt">${s.pots.sp}</span><div class="cd hidden"></div></div>`;
+  html += `<div class="slot sep" data-i="8" data-tip="pot:hp"><span class="key">Q</span>${bestPot('hp').icon}<span class="cnt">${potCount('hp')}</span><div class="cd hidden"></div></div>`;
+  html += `<div class="slot" data-i="9" data-tip="pot:sp"><span class="key">E</span>${bestPot('sp').icon}<span class="cnt">${potCount('sp')}</span><div class="cd hidden"></div></div>`;
   html += `<div class="slot sep" data-i="10" title="구르기 (Shift / 마우스 오른쪽): 움직이는 방향으로 빠르게 굴러 잠깐 무적"><span class="key">⇧</span>💨<div class="cd hidden"></div></div>`;
   $('#hotbar').innerHTML = html;
   for (const el of document.querySelectorAll('#hotbar .slot')) {
@@ -575,6 +585,13 @@ function drawMinimap() {
   g.font = '12px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   for (const pt of map.portals) { const [x, y] = P(pt.x, pt.y); g.fillText('🌀', x, y); }
   if (map.warp) { const [x, y] = P(map.warp.x, map.warp.y); g.fillText('✨', x, y); }
+  if (!map.town) {
+    const ac = new Set(app.v.ac || []); g.font = '10px sans-serif';
+    for (const q of map.chests || []) if (!ac.has(q.id)) { const [x, y] = P(q.x, q.y); g.fillText('🎁', x, y); }
+    for (const q of map.shrines || []) { const [x, y] = P(q.x, q.y); g.globalAlpha = ac.has(q.id) ? 0.35 : 1; g.fillText(app.cat.shrines[q.k].icon, x, y); g.globalAlpha = 1; }
+    for (const q of map.nodes || []) if (!ac.has(q.id)) { const [x, y] = P(q.x, q.y); g.fillStyle = '#80e8ff'; g.beginPath(); g.moveTo(x, y - 3); g.lineTo(x + 2.5, y); g.lineTo(x, y + 3); g.lineTo(x - 2.5, y); g.fill(); }
+    g.font = '12px sans-serif';
+  }
   if (map.town) for (const n of npcsHere()) { const [x, y] = P(n.x, n.y); g.fillText(({ shop: '💰', master: '🎓', warp: '✨', story: '💬', style: '👗' }[n.role] || '•'), x, y); }
   for (const d of app.v.dr) { const [x, y] = P(d[1], d[2]); g.fillStyle = d[3] >= 0 ? app.cat.rarity[d[3]].color : '#f88'; g.fillRect(x - 1.5, y - 1.5, 3, 3); }
   for (const m of app.v.ms) {
@@ -658,8 +675,8 @@ function bindTips(root) {
       const [kind, id] = el.dataset.tip.split(':');
       let html = '';
       if (kind === 'skill') html = skillTip(id);
-      else if (kind === 'item') { const tr = app.sheet.trade; const it = app.sheet.inv.find((x) => x.uid === id) || Object.values(app.sheet.equip).find((x) => x && x.uid === id) || tr?.theirs.find((x) => x.uid === id); if (it) html = itemTip(it, !Object.values(app.sheet.equip).includes(it)) + (tr ? '<div class="hint">클릭: 교환에 올리기 / 내리기</div>' : app.wins.shop ? '<div class="hint">클릭: 착용 · 우클릭: 팔기</div>' : '<div class="hint">클릭: 착용 / 벗기 · 우클릭: 버리기</div>'); }
-      else if (kind === 'pot') { const p = app.cat.potions[id]; html = `<div class="tn">${p.icon} ${p.name}</div><div>${p.desc}</div>`; }
+      else if (kind === 'item') { const tr = app.sheet.trade; const it = app.sheet.inv.find((x) => x.uid === id) || Object.values(app.sheet.equip).find((x) => x && x.uid === id) || tr?.theirs.find((x) => x.uid === id) || (app.sheet.shop || []).find((x) => x.uid === id); if (it) html = itemTip(it, !Object.values(app.sheet.equip).includes(it)) + (tr ? '<div class="hint">클릭: 교환에 올리기 / 내리기</div>' : app.wins.shop ? '<div class="hint">클릭: 착용 · 우클릭: 팔기</div>' : '<div class="hint">클릭: 착용 / 벗기 · 우클릭: 버리기</div>'); }
+      else if (kind === 'pot') { const list = Object.values(app.cat.potions).filter((p) => p.kind === id && app.sheet.pots[p.id] > 0).sort((a, b) => b.g - a.g); html = list.length ? list.map((p) => `<div class="tn">${p.icon} ${p.name} × ${app.sheet.pots[p.id]}</div><div class="hint">${p.desc}</div>`).join('') + '<div class="hint">좋은 물약부터 먼저 써요</div>' : '<div>물약이 없어요. 마을 상인에게서 사세요.</div>'; }
       else if (kind === 'stat') html = `<div class="tn">${app.cat.statNames[id]}</div><div>${app.cat.statDesc[id]}</div>`;
       showTip(html, e);
     };
@@ -698,7 +715,7 @@ function winInv() {
     const it = sorted[i];
     cells.push(it ? `<div class="cell r${it.rarity}" data-item="${it.uid}" data-tip="item:${it.uid}">${it.icon}${it.lv > s.lv ? `<span class="lvreq">${it.lv}</span>` : ''}</div>` : '<div class="cell"></div>');
   }
-  return `<div class="money"><span>🪙 ${s.silver.toLocaleString()} 실버</span><span data-tip="pot:hp">❤️ ${s.pots.hp}</span><span data-tip="pot:sp">💙 ${s.pots.sp}</span><span class="hint">${s.inv.length}/${app.cat.consts.invMax}</span></div>
+  return `<div class="money"><span>🪙 ${s.silver.toLocaleString()} 실버</span><span data-tip="pot:hp">${bestPot('hp').icon} ${potCount('hp')}</span><span data-tip="pot:sp">${bestPot('sp').icon} ${potCount('sp')}</span><span title="별조각: 장비 강화 재료">💠 ${s.shards}</span><span title="이벤트 코인">🎟 ${s.evc}</span><span class="hint">${s.inv.length}/${app.cat.consts.invMax}</span></div>
     <div class="inv" style="margin-top:8px">${cells.join('')}</div>
     <p class="hint">아이템을 누르면 착용해요. ${app.wins.shop ? '상점이 열려 있으면 우클릭으로 팔 수 있어요.' : '우클릭하면 버려요.'}</p>`;
 }
@@ -726,12 +743,12 @@ function winQuest() {
     const done = i < s.quest, cur = i === s.quest;
     return `<div class="qitem ${done ? 'done' : ''}"><b>${done ? '✅' : cur ? '▶' : '🔒'} ${esc(q.title)}</b> <span class="hint">— ${esc(app.cat.zones[q.zone].name)}</span>
       ${cur || done ? `<div class="hint">${esc(q.text)}</div>` : ''}${cur ? `<div>${q.type === 'kill' ? '몬스터' : '보스'} 처치 <b>${s.qprog} / ${q.n}</b> · 보상: 경험치 ${q.exp}, 🪙${q.silver}${q.item ? ', 장비' : ''}${q.unlock && q.unlock < app.cat.zones.length ? `, 「${esc(app.cat.zones[q.unlock].name)}」 열림` : ''}</div>` : ''}</div>`;
-  }).join('') + (s.cleared ? '<div class="qitem"><b>🌟 1장 끝!</b> 모든 별이 다시 빛납니다. ⛵ 2장 「꿈의 바다」가 이어져요.</div>' : '') + (s.cleared2 ? '<div class="qitem"><b>🌙 2장 엔딩을 보았어요!</b> 모두가 단꿈에서 깨어났어요.</div>' : '');
+  }).join('') + [1, 2, 3].filter((n) => s.chapters >= n).map((n) => `<div class="qitem"><b>🌟 ${esc(app.cat.chapters[n])} 끝!</b></div>`).join('') + (s.cleared2 ? '<div class="qitem"><b>👑 최종 엔딩을 보았어요!</b> 세상이 지켜졌어요.</div>' : '');
 }
 function winMap(warp = false) {
   const s = app.sheet;
   return `<div class="worldmap">${app.cat.zones.map((z) => {
-    const head = z.id === 0 ? '<div class="wm-ch">⭐ 1장 · 꺼져 가는 별</div>' : z.id === 8 ? '<div class="wm-ch">🌙 2장 · 꿈의 바다 <span class="hint">(Lv.58~)</span></div>' : '';
+    const head = z.id === 0 || z.town ? `<div class="wm-ch">${esc(app.cat.chapters[z.chapter])} <span class="hint">(Lv.${z.id ? z.lv[0] : 1}~)</span></div>` : '';
     const open = z.id === 0 || z.id <= s.maxZone || unlocked(z.id);
     return `${head}<div class="wz ${z.id === app.zone ? 'here' : ''} ${open ? '' : 'locked'}"><span style="font-size:22px">${z.town ? '🏘' : open ? '🌲' : '🔒'}</span><div><b>${esc(z.name)}</b>${z.id === app.zone ? ' <span class="hint">(지금 여기)</span>' : ''}<div class="hint">${z.town ? esc(z.desc) : `${app.cat.mobs[z.boss].name}`}</div></div><span class="lv">${z.town ? '' : `Lv.${z.lv[0]}~${z.lv[1]}`}</span>${warp && open && z.id !== app.zone ? `<button class="small primary" data-warp="${z.id}">이동</button>` : ''}</div>`;
   }).join('')}</div>${warp ? '' : '<p class="hint">별의 석상에서 가 본 곳으로 순간이동할 수 있어요.</p>'}`;
@@ -780,11 +797,16 @@ function styleCost(sel, cur, own) {
   for (const k of ST.slots) if (sel[k] !== cur[k]) { const it = ST.items[k][sel[k]]; if (it && it.p > 0 && !own.has(`${k}:${sel[k]}`)) cost += it.p; }
   return cost;
 }
+function styleEv(sel, cur, own) {
+  const ST = app.cat.style; let ev = 0;
+  for (const k of ST.slots) if (sel[k] !== cur[k]) { const it = ST.items[k][sel[k]]; if (it && it.ev && !own.has(`${k}:${sel[k]}`)) ev += it.ev; }
+  return ev;
+}
 function winStyle() {
   const s = app.sheet, ST = app.cat.style, cur = styleCur();
   const sel = (app.style = app.style || { ...cur });
   const own = new Set(s.owned || []);
-  const cost = styleCost(sel, cur, own), near = nearStyleNpc();
+  const cost = styleCost(sel, cur, own), evc = styleEv(sel, cur, own), near = nearStyleNpc();
   const tab = (app.styleTab = app.styleTab || 'look');
   const tabs = [['look', '🙂 겉모습'], ...ST.slots.map((k) => [k, `${ST.icons[k]} ${ST.names[k]}`])].map(([k, n]) => `<button class="small ${tab === k ? 'primary' : ''}" data-sty-tab="${k}">${n}</button>`).join('');
   let body;
@@ -802,11 +824,11 @@ function winStyle() {
       <p class="hint">위 탭의 💇 머리 모양 · 👀 눈 · 〰 눈썹 · 👄 입에서 얼굴을 꾸밀 수 있어요.</p>`;
   } else {
     const items = Object.entries(ST.items[tab]);
-    const have = items.filter(([k, it]) => it.p === 0 || own.has(`${tab}:${k}`)).length;
+    const have = items.filter(([k, it]) => (it.p === 0 && !it.ev) || own.has(`${tab}:${k}`)).length;
     const cards = items.map(([k, it]) => {
-      const mine = it.p === 0 || own.has(`${tab}:${k}`), locked = !mine && (it.r || it.p < 0), on = sel[tab] === k;
-      const tag = on && cur[tab] === k ? '<i class="worn">입는 중</i>' : mine ? '<i class="own">보유</i>' : it.p < 0 ? `<i class="lock">🔒 ${esc(it.how)}</i>` : it.r ? '<i class="rare">✨ 보스 보물</i>' : `<i>🪙${it.p.toLocaleString()}</i>`;
-      return `<button class="st-card ${on ? 'on' : ''} ${locked ? 'locked' : ''} ${it.r ? 'r' : ''}" ${locked ? 'disabled' : ''} data-sty="${tab}" data-v="${k}"><b>${esc(it.n)}</b>${tag}</button>`;
+      const mine = (it.p === 0 && !it.ev) || own.has(`${tab}:${k}`), locked = !mine && (it.r || it.p < 0), on = sel[tab] === k;
+      const tag = on && cur[tab] === k ? '<i class="worn">입는 중</i>' : mine ? '<i class="own">보유</i>' : it.p < 0 ? `<i class="lock">🔒 ${esc(it.how)}</i>` : it.r ? '<i class="rare">✨ 보스 보물</i>' : it.ev ? `<i class="evt">🎟${it.ev} 이벤트</i>` : `<i>🪙${it.p.toLocaleString()}</i>`;
+      return `<button class="st-card ${on ? 'on' : ''} ${locked ? 'locked' : ''} ${it.r ? 'r' : ''} ${it.ev ? 'ev' : ''}" ${locked ? 'disabled' : ''} data-sty="${tab}" data-v="${k}"><b>${esc(it.n)}</b>${tag}</button>`;
     }).join('');
     body = `<div class="hint">모은 것 ${have} / ${items.length}${tab === 'title' ? ' · 칭호는 업적을 이루면 저절로 생겨요' : ' · ✨ 보물은 보스·필드 보스를 잡으면 가끔 얻어요'}</div><div class="st-grid">${cards}</div>`;
   }
@@ -814,7 +836,7 @@ function winStyle() {
   return `<p class="hint">${near ? esc(npcLine('style')) : '👗 옷장: 가진 꾸미기는 어디서나 바꿔 입을 수 있어요. 새로 사려면 마을의 의상실 루루에게 가세요.'}</p>
     <div class="st-tabs">${tabs}</div>
     <div class="st-wrap"><div class="st-prev" id="st-prev"><button class="small st-spin" data-sty-spin title="뒤로 돌려 보기">↻</button></div><div class="st-list">${body}</div></div>
-    <div class="st-foot"><span>🪙 ${s.silver.toLocaleString()} 실버 · 꾸미기 ${own.size} / ${total}</span><button class="small" data-sty-rand title="가진 것 중에서 무작위로">🎲 랜덤 코디</button><button class="small" data-sty-reset>되돌리기</button><button class="primary" data-sty-buy ${JSON.stringify(sel) === JSON.stringify(cur) ? 'disabled' : ''}>${cost ? `🪙${cost.toLocaleString()} 내고 바꾸기` : JSON.stringify(sel) === JSON.stringify(cur) ? '바뀐 곳이 없어요' : '바꿔 입기'}</button></div>`;
+    <div class="st-foot"><span>🪙 ${s.silver.toLocaleString()} · 🎟 ${s.evc} · 꾸미기 ${own.size} / ${total}</span><button class="small" data-sty-rand title="가진 것 중에서 무작위로">🎲 랜덤 코디</button><button class="small" data-sty-reset>되돌리기</button><button class="primary" data-sty-buy ${JSON.stringify(sel) === JSON.stringify(cur) ? 'disabled' : ''}>${cost || evc ? `${cost ? `🪙${cost.toLocaleString()} ` : ''}${evc ? `🎟${evc} ` : ''}내고 바꾸기` : JSON.stringify(sel) === JSON.stringify(cur) ? '바뀐 곳이 없어요' : '바꿔 입기'}</button></div>`;
 }
 function winEmote() {
   return `<div class="emo-grid">${app.cat.style.emotes.map((e, i) => `<button class="emo" data-emo="${i}">${e}</button>`).join('')}</div><p class="hint">T 키로 열고 닫아요. 머리 위에 말풍선처럼 떠요.</p>`;
@@ -823,9 +845,16 @@ function myEq() { return app.v?.ps.find((p) => p.id === app.you)?.eq; }
 function winShop() {
   const s = app.sheet;
   if (!s.shop) return '<p>상인 곁으로 가세요.</p>';
-  const pots = ['hp', 'sp'].map((k) => { const p = app.cat.potions[k]; return `<div class="shop-item"><span class="ic">${p.icon}</span><span class="nm">${p.name} <span class="hint">🪙${p.price}</span></span><button class="small" data-buypot="${k}" data-n="1">1개</button><button class="small" data-buypot="${k}" data-n="10">10개</button></div>`; }).join('');
-  const gear = s.shop.map((g) => `<div class="shop-item"><span class="ic">${g.icon}</span><span class="nm tc1">${esc(g.name)} <span class="hint">Lv.${g.lv} · 🪙${g.cost.toLocaleString()}</span></span><button class="small" data-buy="${g.base}">사기</button></div>`).join('');
-  return `<p class="hint">${esc(npcLine('shop'))}</p><div class="money"><span>🪙 ${s.silver.toLocaleString()}</span></div><h3>물약</h3>${pots}<h3>장비 <span class="hint">(고급 등급, 능력치는 무작위)</span></h3>${gear}
+  const here = Object.values(app.cat.potions).filter((p) => p.town === app.v.z);
+  const pots = here.map((p) => `<div class="shop-item"><span class="ic">${p.icon}</span><span class="nm">${p.name} <span class="hint">🪙${p.price.toLocaleString()} · ${esc(p.desc)}</span></span><button class="small" data-buypot="${p.id}" data-n="1">1개</button><button class="small" data-buypot="${p.id}" data-n="10">10개</button></div>`).join('');
+  const sum = (it) => Object.entries(it.s).map(([k, v]) => `${app.cat.bonusNames[k] || k} +${v}`).slice(0, 4).join(' · ');
+  const gear = s.shop.map((g) => `<div class="shop-item" data-tip="item:${g.uid}"><span class="ic">${g.icon}</span><span class="nm tc${g.rarity}">${esc(g.name)} <span class="hint">Lv.${g.lv} · ${esc(sum(g))}</span></span><b class="hint">🪙${g.cost.toLocaleString()}</b><button class="small" data-buy="${g.uid}">사기</button></div>`).join('');
+  const enh = Object.values(s.equip).filter(Boolean).map((it) => { const en = it.en || 0, c = app.cat.enhance; const cost = { silver: Math.round((it.price || 100) * (1 + en) * 1.5), shards: 1 + en * 2 };
+    return `<div class="shop-item" data-tip="item:${it.uid}"><span class="ic">${it.icon}</span><span class="nm tc${it.rarity}">${esc(it.name)}</span>${en >= c.max ? '<b class="hint">최대 강화</b>' : `<span class="hint">+${en + 1} · 성공 ${Math.round(c.chance[en] * 100)}% · 🪙${cost.silver.toLocaleString()} 💠${cost.shards}</span><button class="small primary" data-enh="${it.uid}">강화</button>`}</div>`; }).join('');
+  return `<p class="hint">${esc(npcLine('shop'))}</p><div class="money"><span>🪙 ${s.silver.toLocaleString()}</span><span>💠 별조각 ${s.shards}</span></div>
+    <h3>물약 <span class="hint">(마을마다 파는 물약이 달라요)</span></h3>${pots}
+    <h3>장비 <span class="hint">(희귀·영웅 등급 · 5분마다 새 물건이 들어와요)</span></h3>${gear || '<p class="hint">다 팔렸어요. 곧 새 물건이 들어와요.</p>'}
+    <h3>장비 강화 <span class="hint">(입은 장비 · 실패해도 장비는 그대로)</span></h3>${enh || '<p class="hint">입은 장비가 없어요.</p>'}
     <h3>한꺼번에 팔기</h3><div style="display:flex;gap:6px"><button class="small" data-sellall="0">일반 모두</button><button class="small" data-sellall="1">고급 이하 모두</button></div>`;
 }
 function winMaster() {
@@ -860,7 +889,8 @@ function bindWin(k, body) {
   for (const el of body.querySelectorAll('[data-drag]')) el.ondragstart = (e) => { e.dataTransfer.setData('text/skill', el.dataset.drag); hideTip(); };
   for (const b of body.querySelectorAll('[data-warp]')) b.onclick = () => { cmd({ t: 'warp', zone: Number(b.dataset.warp) }); closeWin('warp'); };
   for (const b of body.querySelectorAll('[data-buypot]')) b.onclick = () => { cmd({ t: 'buy', pot: b.dataset.buypot, n: Number(b.dataset.n) }); Sound.play('coin'); };
-  for (const b of body.querySelectorAll('[data-buy]')) b.onclick = () => { cmd({ t: 'buy', base: b.dataset.buy }); Sound.play('coin'); };
+  for (const b of body.querySelectorAll('[data-buy]')) b.onclick = () => { cmd({ t: 'buy', uid: b.dataset.buy }); Sound.play('coin'); hideTip(); };
+  for (const b of body.querySelectorAll('[data-enh]')) b.onclick = () => { cmd({ t: 'enhance', uid: b.dataset.enh }); Sound.play('buff'); };
   for (const b of body.querySelectorAll('[data-sellall]')) b.onclick = () => { if (confirm('정말 한꺼번에 팔까요?')) { cmd({ t: 'sellAll', rarity: Number(b.dataset.sellall) }); Sound.play('coin'); } };
   for (const b of body.querySelectorAll('[data-adv]')) b.onclick = () => { const c = clsOf(b.dataset.adv); if (app.sheet.canAdvance && confirm(`「${c.name}」(으)로 전직할까요? 되돌릴 수 없어요.`)) { cmd({ t: 'advance', cls: b.dataset.adv }); closeWin('master'); } };
   if (k === 'trade') {
@@ -879,7 +909,7 @@ function bindWin(k, body) {
     const sp = body.querySelector('[data-sty-spin]'); if (sp) sp.onclick = (ev) => { ev.stopPropagation(); app.styleSpin = app.styleSpin ? 0 : Math.PI; W3.previewSpin(app.styleSpin); };
     const rd = body.querySelector('[data-sty-rand]'); if (rd) rd.onclick = () => {
       const ST = app.cat.style, own = new Set(app.sheet.owned || []);
-      for (const k of ST.slots) { if (k === 'title') continue; const opts = Object.entries(ST.items[k]).filter(([v, it]) => it.p === 0 || own.has(`${k}:${v}`)).map(([v]) => v); app.style[k] = opts[Math.floor(Math.random() * opts.length)]; }
+      for (const k of ST.slots) { if (k === 'title') continue; const opts = Object.entries(ST.items[k]).filter(([v, it]) => (it.p === 0 && !it.ev) || own.has(`${k}:${v}`)).map(([v]) => v); app.style[k] = opts[Math.floor(Math.random() * opts.length)]; }
       renderWin('style');
     };
     const rs = body.querySelector('[data-sty-reset]'); if (rs) rs.onclick = () => { app.style = null; renderWin('style'); };

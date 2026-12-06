@@ -69,6 +69,7 @@ const HATS = {
 
 // ───────── 머리 장식 ─────────
 const HEAD = {
+  evribbon: () => G(...RAINBOW.slice(0, 3).map((c, i) => mesh(cone(0.15, 0.28, 12), M(c), [0.3 + (i - 1) * 0.15, 1.02 + (i % 2) * 0.04, 0.05], [0, 0, (i - 1) * 1.2 + Math.PI / 2])), mesh(starGeo(0.07, 0.03, 0.03), glowM('#ffffff', 0.8), [0.3, 1.04, 0.1])),
   cat: (c) => mirror((s) => G(mesh(cone(0.18, 0.34, 12), M(c || '#4a3a38'), [s * 0.34, 1.04, 0], [0, 0, -s * 0.35]), mesh(cone(0.1, 0.22, 12), M('#ffb0c8'), [s * 0.33, 1.02, 0.07], [0, 0, -s * 0.35]))),
   bunny: (c) => mirror((s) => G(mesh(cap(0.1, 0.55), M(c || '#ffffff'), [s * 0.2, 1.42, -0.05], [0, 0, -s * 0.15]), mesh(cap(0.05, 0.42), M('#ffb0c8'), [s * 0.2, 1.42, 0.03], [0, 0, -s * 0.15]))),
   fox: (c) => mirror((s) => G(mesh(cone(0.22, 0.42, 12), M(c || '#f08838'), [s * 0.33, 1.07, 0], [0, 0, -s * 0.3]), mesh(cone(0.08, 0.14, 12), M('#3a2020'), [s * 0.39, 1.24, 0], [0, 0, -s * 0.3]), mesh(cone(0.12, 0.24, 12), M('#fff4e8'), [s * 0.32, 1.03, 0.08], [0, 0, -s * 0.3]))),
@@ -98,6 +99,11 @@ const FACE = {
     mirror((s) => mesh(new THREE.BoxGeometry(0.12, 0.025, 0.02), M('#e03030'), [s * 0.11, 0.04, 0.09], [0, 0, s * 0.3])), mesh(sph(0.03, 6, 6), M('#202020'), [0, -0.08, 0.09])),
   mono: () => G(mesh(tor(0.12, 0.022), M('#ffc830', { emissive: '#ffc830', emissiveIntensity: 0.3 }), [-0.2, EY, FZ + 0.05]), mesh(tube([[-0.32, EY - 0.05, FZ + 0.04], [-0.38, EY - 0.3, FZ - 0.05], [-0.3, EY - 0.55, FZ - 0.1]], 0.01), M('#ffc830'))),
 };
+const RAINBOW = ['#ff6070', '#ffa040', '#ffe060', '#70e080', '#60b8ff', '#a070f0'];
+// 이벤트 모자
+HATS.evcrown = () => { const g = G(mesh(tor(0.34, 0.05), glowM('#ffe080', 0.6), [0, 1.08, 0], [Math.PI / 2, 0, 0])); for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; g.add(mesh(starGeo(0.1, 0.045, 0.03), glowM(RAINBOW[i], 0.7), [Math.cos(a) * 0.34, 1.22, Math.sin(a) * 0.34], [0, -a + Math.PI / 2, 0])); } g.userData.bob = 1; return g; };
+HATS.evbunny = () => G(mesh(new THREE.SphereGeometry(0.66, 28, 16, Math.PI * 0.85, Math.PI * 1.3), M('#ffd040', { side: THREE.DoubleSide, emissive: '#806000', emissiveIntensity: 0.25 }), [0, 0.58, -0.04]),
+  mirror((s) => G(mesh(cap(0.1, 0.5), M('#ffd040', { emissive: '#806000', emissiveIntensity: 0.25 }), [s * 0.22, 1.42, -0.1], [0, 0, -s * 0.2]), mesh(cap(0.05, 0.38), M('#fff4c0'), [s * 0.22, 1.42, -0.02], [0, 0, -s * 0.2]))), mesh(starGeo(0.1, 0.045, 0.03), glowM('#ffffff', 0.8), [0.3, 1.0, 0.45]));
 // 여우 가면은 얼굴 옆에 비스듬히 씀
 const FACE_POS = { mask: { p: [0.44, 0.75, 0.22], r: [0, 1.0, 0.25] } };
 
@@ -115,6 +121,7 @@ function wings(make, spread = 0.5) {
   return g;
 }
 const BACK = {
+  evrainbow: () => wings((s) => { const g = G(); RAINBOW.forEach((c, i) => g.add(mesh(sph(0.11, 10, 8), glowM(c, 0.45), [s * (0.16 + i * 0.1), 0.15 + Math.sin(i * 0.6) * 0.18, -0.02], [0, 0, s * (0.4 + i * 0.18)], [0.9, 2.5 - i * 0.22, 0.35]))); return g; }, 0.55),
   bag: (c) => G(mesh(new THREE.BoxGeometry(0.5, 0.52, 0.26), M(c || '#a06838'), [0, 0.05, BACK_Z - 0.12]), mesh(new THREE.BoxGeometry(0.52, 0.2, 0.28), M('#7a4a28'), [0, 0.26, BACK_Z - 0.12]),
     mesh(sph(0.05, 8, 6), M('#ffd040'), [0, 0.18, BACK_Z - 0.27]), mirror((s) => mesh(new THREE.BoxGeometry(0.07, 0.6, 0.04), M('#7a4a28'), [s * 0.17, 0.05, BACK_Z + 0.02]))),
   angel: () => wings((s) => { const g = G(); for (let i = 0; i < 5; i++) g.add(mesh(sph(0.12, 10, 8), glowM('#ffffff', 0.25), [s * (0.18 + i * 0.12), 0.18 - i * 0.07 + (i === 0 ? 0.1 : 0), -0.02], [0, 0, s * (0.5 + i * 0.2)], [0.9, 2.6 - i * 0.3, 0.35])); return g; }),
@@ -134,6 +141,7 @@ const BACK = {
 const TZ = -0.28;
 function swayG(...kids) { const g = G(...kids); g.scale.setScalar(1.3); const p = new THREE.Group(); p.position.set(0, 0.12, TZ); p.add(g); const w = G(p); w.userData.sway = p; return w; }
 const TAIL = {
+  evcomet: () => { const kids = [mesh(sph(0.14, 12, 10), glowM('#ffffff', 1), [0, 0.1, -0.1])]; for (let i = 1; i < 7; i++) kids.push(mesh(sph(0.13 - i * 0.015, 10, 8), glowM(RAINBOW[i - 1], 0.8), [0, 0.1 + i * 0.05, -0.1 - i * 0.12])); return swayG(...kids); },
   cat: (c) => swayG(mesh(tube([[0, 0, 0], [0, 0.05, -0.3], [0, 0.35, -0.5], [0.08, 0.65, -0.45]], 0.06), M(c || '#4a3a38'))),
   fox: (c) => swayG(mesh(sph(0.22, 16, 12), M(c || '#f08838'), [0, 0.22, -0.32], [0.7, 0, 0], [0.9, 2.0, 0.9]), mesh(sph(0.15, 12, 10), M('#fff4e8'), [0, 0.55, -0.55], [0.7, 0, 0], [0.9, 1.3, 0.9])),
   bunny: (c) => swayG(mesh(sph(0.15, 14, 10), M(c || '#ffffff'), [0, 0.02, -0.05])),

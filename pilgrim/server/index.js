@@ -53,7 +53,7 @@ const Chars = {
 const round1 = (v) => Math.round(v * 10) / 10;
 const CATALOG = {
   base: D.BASE, classes: D.CLASSES, advance: D.ADVANCE, pets: D.PETS, zones: D.ZONES, themes: D.THEMES, npcs: D.NPCS, quests: D.QUESTS,
-  potions: D.POTIONS, rarity: D.RARITY, style: D.STYLE, statNames: D.STAT_NAMES, statDesc: D.STAT_DESC, bonusNames: D.BONUS_NAMES, colors: COLORS,
+  potions: D.POTIONS, enhance: D.ENHANCE, shrines: D.SHRINES, chapters: D.CHAPTERS, rarity: D.RARITY, style: D.STYLE, statNames: D.STAT_NAMES, statDesc: D.STAT_DESC, bonusNames: D.BONUS_NAMES, colors: COLORS,
   mobs: Object.fromEntries(Object.entries(D.MOBS).map(([k, m]) => [k, { id: k, name: m.name, shape: m.shape, color: m.color, c2: m.c2, size: m.size, boss: !!m.boss, fly: !!m.fly, ai: m.ai }])),
   consts: { maxLv: D.MAX_LV, classMax: D.CLASS_MAX, maxRank: D.MAX_RANK, skillMax: D.SKILL_MAX, invMax: 40 },
   maps: MAPS.map((m) => ({ ...m, props: m.props.map((p) => ({ ...p, x: round1(p.x), y: round1(p.y), r: round1(p.r), s: round1(p.s), rot: round1(p.rot) })) })),
@@ -370,6 +370,7 @@ wss.on('connection', (ws) => {
         if (msg.god) { wp.S.mhp *= 20; wp.hp = wp.S.mhp; }
         if (msg.give) { const it = makeItem(msg.give[0], msg.give[1], msg.give[2]); it.lv = 1; wp.char.inv.push(it); room.world.command(player.id, { t: 'equip', uid: it.uid }); }
         if (msg.fb) room.world.zone(wp.zone).fbAt = 0;
+        if (msg.ev) room.world.evAt = 0;
         if (msg.sig) { const z = room.world.zone(wp.zone); if (z.boss) { z.boss.engaged = true; room.world.bossSig(z, z.boss, wp, msg.sig); } }
         if (msg.ownAll) { for (const [slot, items] of Object.entries(D.STYLE.items)) for (const k of Object.keys(items)) wp.char.owned = [...new Set([...(wp.char.owned || []), slot + ':' + k])]; }
         if (msg.bossz) { const z = room.world.zone(wp.zone); z.bossAt = room.world.time; }

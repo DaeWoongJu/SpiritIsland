@@ -357,6 +357,25 @@ export const MOBM = {
   b_storm: { m: 'dragon', s: 0.62, fx: { hue: 220, sat: 1.0, val: 1.2 }, glow: '#ffe060' },
   b_titan: { m: 'cyclops', s: 0.85, fx: { hue: 10, sat: 1.3, val: 0.95 }, glow: '#ff6020' },
   b_dream: { hero: 'Mage', r: '2H_Staff', st: 'staff', cloth: '#e0a0f0', fx: { hue: 300, sat: 0.6, val: 1.15 }, emissive: '#8030a0' },
+  // 3장
+  seacrab: { m: 'crab', s: 0.9, fx: { hue: 5, sat: 1.2, val: 1.2 } }, gull: { m: 'bird', s: 1.2, k: 0.12, fx: { sat: 0.2, val: 1.5 } }, jelly: { m: 'ghost', s: 0.95, tint: '#ffc0ec', glow: '#ff90e0' },
+  drowned: { hero: 'Skeleton_Warrior', r: 'Skeleton_Blade', l: 'Skeleton_Shield_Small_A', st: '1h', fx: { hue: 170, sat: 0.5, val: 0.9, all: true }, emissive: '#104040' }, coralg: { m: 'alientall', s: 0.95, fx: { hue: 8, sat: 0.8, val: 1.6 }, glow: '#ffb0a0' }, siren: { m: 'ghost', s: 1.0, tint: '#a0fff0', glow: '#40e0d0' },
+  angler: { m: 'cthulhu', s: 0.8, fx: { hue: 225, sat: 0.7, val: 0.7 }, glow: '#ffe060' }, deepeye: { m: 'cyclops', s: 0.55, fx: { hue: 215, sat: 0.9, val: 1.0 }, glow: '#80f0ff' }, pearl: { m: 'skull', s: 1.0, fx: { sat: 0.1, val: 1.5 }, glow: '#c0e0ff' },
+  bonedeer: { m: 'deer', s: 0.95, fx: { sat: 0.05, val: 1.5 } }, ghoul: { hero: 'Skeleton_Rogue', r: 'Skeleton_Blade', st: '1h', fx: { hue: 140, sat: 0.3, val: 0.9, all: true } }, bonedrake: { m: 'dragon', s: 0.7, fx: { sat: 0.1, val: 1.6 }, glow: '#70f0c0' },
+  tritonk: { hero: 'Knight', r: '1H_Sword', l: 'Round_Shield', st: '1h', fx: { hue: 185, sat: 0.6, val: 0.9, all: true }, emissive: '#104858' }, kraken: { m: 'cthulhu', s: 0.8, fx: { hue: 280, sat: 0.9, val: 1.1 }, glow: '#ff80a0' }, abyssimp: { m: 'demon', s: 0.85, fx: { hue: 220, sat: 1.0, val: 1.0 }, glow: '#4080ff' },
+  b_crabking: { m: 'crab', s: 0.8, fx: { hue: 35, sat: 1.3, val: 1.3 }, glow: '#ff6040' }, b_siren: { hero: 'Mage', r: '2H_Staff', st: 'staff', cloth: '#40c0b0', fx: { hue: 170, sat: 0.6, val: 1.1 }, emissive: '#106060' },
+  b_abyss: { m: 'cthulhu', s: 0.72, fx: { hue: 225, sat: 0.8, val: 0.6 }, glow: '#ffe060' }, b_whale: { m: 'dragon', s: 0.62, fx: { sat: 0.1, val: 1.6 }, glow: '#70f0c0' },
+  b_nereus: { hero: 'Knight', r: '2H_Sword', st: '2h', fx: { hue: 185, sat: 0.7, val: 0.85 }, emissive: '#106070' },
+  // 4장
+  windsp: { m: 'ghost', s: 0.95, tint: '#d0ffe8', glow: '#80ffc0' }, harpy: { m: 'bird', s: 1.4, k: 0.12, fx: { hue: 275, sat: 0.6, val: 1.2 } }, stoneg: { m: 'alientall', s: 1.0, fx: { sat: 0.1, val: 1.1 }, glow: '#80e0ff' },
+  gearbot: { hero: 'Knight', r: '1H_Axe', l: 'Badge_Shield', st: '1h', fx: { hue: 32, sat: 0.7, val: 1.0, all: true }, emissive: '#402000' }, clockimp: { m: 'greendemon', s: 0.9, fx: { hue: 38, sat: 0.8, val: 1.1 } }, tickbat: { m: 'bat', s: 0.85, fx: { hue: 45, sat: 1.2, val: 1.4 } },
+  aurdeer: { m: 'deer', s: 1.0, fx: { hue: 160, sat: 0.6, val: 1.4 }, glow: '#a0ffd0' }, snowg: { m: 'yeti', s: 0.95, fx: { hue: 190, sat: 0.5, val: 1.2 } }, aurwisp: { m: 'ghost', s: 0.95, tint: '#a0ffd0', glow: '#c080ff' },
+  nebshroom: { m: 'mushroom', s: 1.0, fx: { hue: 260, sat: 0.9, val: 1.1 }, glow: '#c0a0ff' }, nebtree: { m: 'tree', s: 0.95, fx: { hue: 250, sat: 0.7, val: 0.9 }, glow: '#a0c0ff' }, comet: { m: 'skull', s: 1.0, fx: { hue: 210, sat: 0.8, val: 1.4 }, glow: '#c0e0ff' },
+  seraph: { hero: 'Knight', r: '2H_Sword', st: '2h', fx: { hue: 45, sat: 0.3, val: 1.4, all: true }, emissive: '#806020' }, geneye: { m: 'cyclops', s: 0.55, fx: { hue: 45, sat: 0.2, val: 1.7 }, glow: '#ffe080' }, chaos: { m: 'cthulhu', s: 0.85, fx: { sat: 0.2, val: 0.35 }, glow: '#ff4080' },
+  b_harpyq: { m: 'bird', s: 2.6, k: 0.12, fx: { hue: 280, sat: 0.8, val: 1.1 }, glow: '#ffe060' }, b_clock: { m: 'alientall', s: 0.8, fx: { hue: 32, sat: 0.8, val: 1.1 }, glow: '#80f0ff' },
+  b_frostd: { m: 'dragon', s: 0.62, fx: { hue: 190, sat: 0.6, val: 1.5 }, glow: '#c080ff' }, b_witch: { hero: 'Skeleton_Mage', r: 'Skeleton_Staff', st: 'staff', fx: { hue: 265, sat: 1.0, val: 1.1 }, emissive: '#402080' },
+  b_astra: { hero: 'Mage', r: '2H_Staff', st: 'staff', cloth: '#fff0c0', fx: { hue: 45, sat: 0.5, val: 1.3 }, emissive: '#806020' },
+  goldbun: { m: 'panda', s: 0.95, fx: { hue: 45, sat: 1.4, val: 1.5 }, glow: '#ffe060' }, sorb: { m: 'ghost', s: 0.8, tint: '#ffb0ff', glow: '#ff60ff' },
   bknight: { hero: 'Skeleton_Warrior', r: 'Skeleton_Blade', l: 'Skeleton_Shield_Small_A', st: '1h', fx: { hue: 265, sat: 0.5, val: 0.9 }, emissive: '#402060' },
   shade: { hero: 'Rogue_Hooded', r: '1H_Sword', st: '1h', fx: { hue: 270, sat: 0.6, val: 0.45, all: true }, emissive: '#3a1868' },
 };
@@ -430,7 +449,7 @@ const pick = (rnd, arr) => arr[Math.floor(rnd() * arr.length) % arr.length];
 /** 소품 종류 → [[묶음, 모델 이름, 크기, 색]] (없으면 null = 직접 만든 도형 사용) */
 export function propModel(k, theme, rnd, p) {
   const snow = theme === 'snow', star = theme === 'star', canyon = theme === 'canyon', abbey = theme === 'abbey';
-  const T2 = { swamp: '#6a7858', desert: '#f8e0a8', sky: '#e8f4ff', volcano: '#a07060', dream: '#ffd0f8' }[theme];
+  const T2 = { swamp: '#6a7858', desert: '#f8e0a8', sky: '#e8f4ff', volcano: '#a07060', dream: '#ffd0f8', beach: '#f0ffe0', beachtown: '#f0ffe0', sunken: '#90d0c8', deep: '#6080c0', bone: '#e8e0d0', abyss: '#7090c0', skytown: '#f0f8ff', wind: '#e0ffe8', clock: '#d8b890', aurora: '#e0fff8', nebula: '#b8a0ff', genesis: '#fff4d8' }[theme];
   const tint = snow ? '#f0f8ff' : star ? '#c8b8ff' : canyon ? '#f0c8a0' : abbey ? '#c8d0c0' : T2 || null;
   switch (k) {
     case 'tree': {

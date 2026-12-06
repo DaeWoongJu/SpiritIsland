@@ -22,7 +22,7 @@ test('데이터: 모든 클래스에 스킬 3개, 전직 경로가 올바르다'
   }
   for (const s of Object.values(D.SKILLS)) assert.ok(s.kind && s.name && s.desc, s.id);
   for (const z of D.ZONES) if (!z.town) { for (const m of z.mobs) assert.ok(D.MOBS[m], m); assert.ok(D.MOBS[z.boss].boss); }
-  assert.strictEqual(D.QUESTS.length, 29);
+  assert.strictEqual(D.QUESTS.length, 59);
   assert.ok(D.MAX_LV >= 100 && D.expNeed(60) > 30 + 60 * 60 * 4.5 * 1.5, '2장: 레벨이 더 진득하게');
 });
 
@@ -533,7 +533,12 @@ test('2장: 1장을 끝낸 캐릭터는 달빛 항구·안개 늪으로 갈 수 
   // 항구에도 상인·의상실·교관·석상이 있음
   for (const role of ['shop', 'style', 'master', 'warp']) { const n = D.NPCS.find((x) => x.z === 8 && x.role === role); w.place(p, 8, n.x, n.y + 1.5); assert.ok(w.nearNpc(p, role), role); }
   const shop = D.NPCS.find((x) => x.z === 8 && x.role === 'shop'); w.place(p, 8, shop.x, shop.y + 1.5);
-  assert.strictEqual(w.command('a', { t: 'buy', pot: 'hp', n: 1 }), null);
+  c.silver = 99999;
+  assert.match(w.command('a', { t: 'buy', pot: 'hp', n: 1 }), /팔지 않는/); // 항구에서는 달빛 물약만
+  assert.strictEqual(w.command('a', { t: 'buy', pot: 'hp2', n: 2 }), null);
+  p.hp = 10; p.potCd = 0;
+  assert.strictEqual(w.command('a', { t: 'potion', k: 'hp' }), null);
+  assert.strictEqual(c.pots.hp2, 1, '좋은 물약부터 씀');
   // 항구 → 안개 늪, 그리고 늪 → 항구로 돌아오기
   const n2 = MAPS[8].portals.find((x) => x.id === 'next');
   w.place(p, 8, n2.x, n2.y + 1);
@@ -549,4 +554,61 @@ test('2장: 1장을 끝낸 캐릭터는 달빛 항구·안개 늪으로 갈 수 
   // 2장 지역 몬스터·보스가 돌아간다
   w.place(p, 13, MAPS[13].arrive.start[0], MAPS[13].arrive.start[1]);
   run(w, 3);
+});
+
+test('즐길거리: 보물상자·제단·별조각·강화·상점·이벤트', () => {
+  const { w, p } = setup('sw');
+  const c = p.char; c.lv = 20; c.maxZone = 3;
+  w.travel(p, 2, 'start');
+  const z = w.zone(2), m = z.map;
+  // 별조각 광맥
+  const nd = m.nodes[0]; p.x = nd.x; p.y = nd.y + 1;
+  assert.strictEqual(w.command('a', { t: 'act', id: nd.id }), null);
+  assert.ok(c.shards > 0);
+  assert.match(w.command('a', { t: 'act', id: nd.id }), /아직/);
+  // 제단 축복
+  if (m.shrines.length) { const sh = m.shrines[0]; p.x = sh.x; p.y = sh.y + 1; w.command('a', { t: 'act', id: sh.id }); assert.ok(p.buffs.some((b) => b.id === 'shrine')); }
+  // 보물상자 (미믹이 아니면 실버)
+  const s0 = c.silver, ch = m.chests[0]; p.x = ch.x; p.y = ch.y + 1;
+  w.command('a', { t: 'act', id: ch.id });
+  assert.ok(c.silver > s0 || z.mobs.some((x) => x.treasure));
+  // 상점: 희귀 이상 장비를 팔고, 산 물건은 목록에서 빠짐
+  w.travel(p, 0, 'start');
+  const shop = D.NPCS.find((x) => x.z === 0 && x.role === 'shop'); p.x = shop.x; p.y = shop.y + 1.5;
+  const list = w.shopStockCached(p);
+  assert.ok(list.length >= 8 && list.every((it) => it.rarity >= 2));
+  c.silver = 1e7;
+  const first = list[0];
+  assert.strictEqual(w.command('a', { t: 'buy', uid: first.uid }), null);
+  assert.ok(c.inv.some((it) => it.uid === first.uid));
+  assert.ok(!w.shopStockCached(p).some((it) => it.uid === first.uid));
+  // 강화: 별조각과 실버로 +1 (1·2단계는 반드시 성공)
+  c.shards = 100;
+  const it = c.inv.find((x) => x.uid === first.uid), before = it.s.patk || it.s.def || 0;
+  assert.strictEqual(w.command('a', { t: 'enhance', uid: it.uid }), null);
+  assert.strictEqual(it.en, 1);
+  assert.match(it.name, /^\+1 /);
+  assert.ok((it.s.patk || it.s.def || 0) >= before);
+  // 이벤트: 시간이 되면 열리고, 성공하면 이벤트 코인
+  w.travel(p, 2, 'start');
+  w.evAt = 0; w.eventTick();
+  const z2 = w.zone(2);
+  assert.ok(z2.ev, '이벤트 시작');
+  z2.ev.prog = z2.ev.need; w.eventZoneTick(z2);
+  assert.ok(c.evc > 0 && !z2.ev);
+  // 이벤트 꾸미기는 코인으로 의상실에서
+  const st = D.NPCS.find((x) => x.z === 0 && x.role === 'style');
+  w.travel(p, 0, 'start'); p.x = st.x; p.y = st.y + 1.5;
+  c.evc = 5;
+  assert.match(w.command('a', { t: 'restyle', look: { hat: 'evcrown' } }), /코인/);
+  c.evc = 100;
+  assert.strictEqual(w.command('a', { t: 'restyle', look: { hat: 'evcrown' } }), null);
+  assert.strictEqual(c.evc, 80);
+  // 황금 토끼는 도망쳐요
+  w.travel(p, 2, 'start');
+  const zz = w.zone(2); zz.ev = null; w.evAt = 0;
+  const gb = w.spawnMob(zz, 'goldbun', 10, p.x + 2, p.y);
+  const d0 = Math.hypot(gb.x - p.x, gb.y - p.y);
+  run(w, 2);
+  assert.ok(Math.hypot(gb.x - p.x, gb.y - p.y) > d0);
 });

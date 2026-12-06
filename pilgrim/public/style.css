@@ -269,3 +269,8 @@ h3 { color: var(--gold2); font-size: 1.2em; }
 @keyframes hcpop { from { transform: scale(1.35); } to { transform: scale(1); } }
 
 .wm-ch { font-family: Jua, sans-serif; font-size: 15px; color: #ffe0a0; margin: 6px 0 0; border-bottom: 1px solid rgba(255,224,160,0.3); padding-bottom: 2px; }
+
+.ev-box { margin-top: 6px; padding: 6px 8px; border-radius: 8px; background: linear-gradient(90deg, rgba(255,200,80,0.25), rgba(255,120,200,0.18)); border: 1px solid rgba(255,220,120,0.6); animation: evglow 1.6s ease-in-out infinite; }
+@keyframes evglow { 50% { box-shadow: 0 0 12px rgba(255,210,100,0.6); } }
+.st-card.ev { border-color: #ff9ad8; background: linear-gradient(160deg, rgba(255,150,220,0.18), rgba(255,230,120,0.12)); }
+.st-card i.evt { color: #ffb0e8; }
