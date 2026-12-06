@@ -171,32 +171,32 @@ const PETS = {
 const MOBS = {
   // 1. 이슬 숲길
   shroom: { name: '버섯깨비', shape: 'mushroom', color: '#e05848', c2: '#f8ecd8', size: 0.8, ai: 'melee', spd: 2.4 },
-  bunny: { name: '풀잎토끼', shape: 'bunny', color: '#f0f0e0', c2: '#88c860', size: 0.7, ai: 'melee', spd: 3.4, hp: 0.8 },
-  sprout: { name: '가시싹', shape: 'plant', color: '#58a848', c2: '#e8d060', size: 0.8, ai: 'ranged', spd: 0, hp: 0.9, proj: '#a8e070' },
+  bunny: { name: '말랑 판다', shape: 'bunny', color: '#f0f0e0', c2: '#88c860', size: 0.7, ai: 'melee', spd: 3.4, hp: 0.8 },
+  sprout: { name: '가시 선인장', shape: 'plant', color: '#58a848', c2: '#e8d060', size: 0.8, ai: 'ranged', spd: 0, hp: 0.9, proj: '#a8e070' },
   // 2. 바람언덕
-  wolf: { name: '들개늑대', shape: 'beast', color: '#8a8a98', c2: '#d8d0c8', size: 0.95, ai: 'melee', spd: 4.2 },
-  turtle: { name: '이끼거북', shape: 'turtle', color: '#6a8858', c2: '#a89878', size: 1.1, ai: 'melee', spd: 1.6, hp: 1.6, def: 1.6 },
+  wolf: { name: '뿔사슴', shape: 'beast', color: '#8a8a98', c2: '#d8d0c8', size: 0.95, ai: 'melee', spd: 4.2 },
+  turtle: { name: '이끼 나무정령', shape: 'turtle', color: '#6a8858', c2: '#a89878', size: 1.1, ai: 'melee', spd: 1.6, hp: 1.6, def: 1.6 },
   goblin: { name: '고블린 사수', shape: 'goblin', color: '#78b058', c2: '#8a5a38', size: 0.8, ai: 'ranged', spd: 2.8, hp: 0.8, proj: '#e0c080' },
   // 3. 잊힌 수도원
   skeleton: { name: '해골 수도병', shape: 'skeleton', color: '#e8e0c8', c2: '#5a4868', size: 0.95, ai: 'melee', spd: 3.0 },
   wraith: { name: '떠도는 원혼', shape: 'ghost', color: '#a0b8f0', c2: '#4858a8', size: 0.9, ai: 'caster', spd: 2.4, hp: 0.8, fly: true },
-  gargoyle: { name: '돌 가고일', shape: 'golem', color: '#8a8890', c2: '#58c0e8', size: 1.1, ai: 'charge', spd: 2.6, hp: 1.4, def: 1.5 },
+  gargoyle: { name: '뿔 가고일', shape: 'golem', color: '#8a8890', c2: '#58c0e8', size: 1.1, ai: 'charge', spd: 2.6, hp: 1.4, def: 1.5 },
   // 4. 수정 동굴
   crab: { name: '수정게', shape: 'crab', color: '#58b8d8', c2: '#c0f0ff', size: 0.95, ai: 'melee', spd: 3.0, def: 1.6 },
   bat: { name: '동굴 박쥐', shape: 'bat', color: '#5a4868', c2: '#c06080', size: 0.75, ai: 'melee', spd: 4.6, hp: 0.7, fly: true },
-  cgolem: { name: '수정 골렘', shape: 'golem', color: '#6890b8', c2: '#a0f0ff', size: 1.3, ai: 'charge', spd: 2.2, hp: 1.8, def: 1.8 },
+  cgolem: { name: '수정 정령', shape: 'golem', color: '#6890b8', c2: '#a0f0ff', size: 1.3, ai: 'charge', spd: 2.2, hp: 1.8, def: 1.8 },
   // 5. 잿빛 협곡
-  lizard: { name: '불꼬리 도마뱀', shape: 'beast', color: '#c85030', c2: '#f8b040', size: 0.95, ai: 'melee', spd: 3.8 },
+  lizard: { name: '불꽃 새끼용', shape: 'beast', color: '#c85030', c2: '#f8b040', size: 0.95, ai: 'melee', spd: 3.8 },
   imp: { name: '잿불 임프', shape: 'goblin', color: '#d84838', c2: '#3a2020', size: 0.75, ai: 'caster', spd: 3.2, hp: 0.8, fly: true },
-  ogre: { name: '협곡 오우거', shape: 'ogre', color: '#a87858', c2: '#5a3a28', size: 1.5, ai: 'charge', spd: 2.4, hp: 2.2 },
+  ogre: { name: '협곡 털보', shape: 'ogre', color: '#a87858', c2: '#5a3a28', size: 1.5, ai: 'charge', spd: 2.4, hp: 2.2 },
   // 6. 서리 첨탑
-  icewolf: { name: '서리늑대', shape: 'beast', color: '#d0e8f8', c2: '#68a8e0', size: 1.0, ai: 'melee', spd: 4.4 },
+  icewolf: { name: '서리 사슴', shape: 'beast', color: '#d0e8f8', c2: '#68a8e0', size: 1.0, ai: 'melee', spd: 4.4 },
   yeti: { name: '눈보라 설인', shape: 'ogre', color: '#f0f4f8', c2: '#7888a8', size: 1.4, ai: 'charge', spd: 2.6, hp: 2.0 },
   frostwisp: { name: '얼음 정령', shape: 'ghost', color: '#c8f0ff', c2: '#58a8e8', size: 0.85, ai: 'ranged', spd: 2.6, hp: 0.8, fly: true, proj: '#c0f0ff' },
   // 7. 별의 정원
   shadowk: { name: '그림자 기사', shape: 'knight', color: '#383048', c2: '#a878f8', size: 1.1, ai: 'melee', spd: 3.2, hp: 1.3, def: 1.4 },
-  starsp: { name: '타락한 별령', shape: 'ghost', color: '#f8e8a0', c2: '#8858c8', size: 0.85, ai: 'caster', spd: 2.8, fly: true },
-  voidb: { name: '공허의 짐승', shape: 'beast', color: '#483858', c2: '#d058f8', size: 1.2, ai: 'charge', spd: 3.6, hp: 1.4 },
+  starsp: { name: '별빛 해골령', shape: 'ghost', color: '#f8e8a0', c2: '#8858c8', size: 0.85, ai: 'caster', spd: 2.8, fly: true },
+  voidb: { name: '공허의 촉수', shape: 'beast', color: '#483858', c2: '#d058f8', size: 1.2, ai: 'charge', spd: 3.6, hp: 1.4 },
 
   // ── 보스 ──
   b_shroom: { name: '거대 버섯왕', shape: 'mushroom', color: '#c83838', c2: '#fff0d8', size: 2.6, boss: true, ai: 'melee', spd: 2.0, patterns: ['slam', 'summon', 'rain'], minion: 'shroom' },
@@ -260,7 +260,7 @@ const QUEST_TEXT = {
   2: ['언덕 위의 고블린 무리', '바람 언덕을 지나는 순례자들이 습격당하고 있어요.', '족장 우르그', '고블린을 이끄는 족장을 물리쳐 길을 여세요.'],
   3: ['잠들지 못한 수도병', '버려진 수도원에서 해골들이 일어났습니다.', '타락한 수도원장', '수도원장이 꺼진 별의 힘으로 죽은 자들을 부리고 있어요.'],
   4: ['반짝이는 위협', '수정 동굴의 생물들이 검게 물들고 있어요.', '수정 거인', '동굴 가장 깊은 곳의 거인을 잠재우세요.'],
-  5: ['불타는 협곡', '협곡의 불꼬리 도마뱀과 임프를 몰아내세요.', '잿불 와이번', '협곡 하늘을 지배하는 와이번을 쓰러뜨리세요.'],
+  5: ['불타는 협곡', '협곡의 불꽃 새끼용과 임프를 몰아내세요.', '잿불 와이번', '협곡 하늘을 지배하는 와이번을 쓰러뜨리세요.'],
   6: ['얼어붙은 길', '서리 첨탑으로 가는 길을 막는 짐승들을 처치하세요.', '서리 여왕 엘사리아', '여왕은 마지막 별을 얼음 속에 가두었어요.'],
   7: ['그림자의 정원', '별의 정원이 그림자로 뒤덮였습니다.', '그림자 군주 노크타', '모든 별을 삼키려는 군주를 막아 주세요. 마지막 싸움입니다!'],
 };

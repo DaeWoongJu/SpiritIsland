@@ -1,5 +1,9 @@
 /* 별빛 순례자 — 클라이언트 (첫 화면 · 대기실 · 게임 화면 UI · 입력) */
 import './world3d.js';
+import { loadAll, BODIES, BODY_NAMES } from './assets.js';
+
+// 3D 모델은 첫 화면에서부터 미리 불러 둠 (캐릭터 미리보기 · 게임 화면에서 씀)
+loadAll().then(() => { if (!document.querySelector('#creator').classList.contains('hidden')) renderCreator(); });
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -124,10 +128,11 @@ function renderCreator() {
     <div class="adv">전직: ${app.cat.advance[id].map((a) => clsOf(a).name).join(' · ')}</div></div>`).join('');
   for (const el of document.querySelectorAll('.crc')) el.onclick = () => { cr.base = el.dataset.b; cr.cloth = null; renderCreator(); };
   const sw = (arr, key) => arr.map((c) => `<div class="sw ${(cr[key] || app.cat.base[cr.base].color) === c ? 'on' : ''}" data-k="${key}" data-v="${c}" style="background:${c}"></div>`).join('');
-  $('#cr-hair').innerHTML = sw(HAIRS, 'hair');
   $('#cr-cloth').innerHTML = sw([app.cat.base[cr.base].color, ...CLOTHS], 'cloth');
-  $('#cr-face').innerHTML = ['단발', '양갈래', '뻗친 머리', '양갈래+뻗침'].map((n, i) => `<div class="sw ${cr.face === i ? 'on' : ''}" data-k="face" data-v="${i}" title="${n}">${i + 1}</div>`).join('');
+  $('#cr-face').innerHTML = BODIES[cr.base].map((n, i) => `<div class="sw body ${cr.face === i ? 'on' : ''}" data-k="face" data-v="${i}">${BODY_NAMES[n]}</div>`).join('');
   for (const el of document.querySelectorAll('.cr-looks .sw')) el.onclick = () => { cr[el.dataset.k] = el.dataset.k === 'face' ? Number(el.dataset.v) : el.dataset.v; renderCreator(); };
+  const ok = W3.preview($('#cr-preview'), cr.base, cr.base, { hair: cr.hair, cloth: cr.cloth || app.cat.base[cr.base].color, face: cr.face });
+  $('#cr-preview-wrap').classList.toggle('loading', !ok);
 }
 
 // ───────────── 대기실 ─────────────
@@ -633,6 +638,7 @@ function winMenu() {
     <button data-menu="save">💾 지금 저장하기 <span class="hint">(30초마다 자동 저장)</span></button>
     <button data-menu="guide">📖 게임 방법</button>
     <button data-menu="sound">${Sound.on ? '🔊 소리 끄기' : '🔇 소리 켜기'}</button>
+    <div class="gfx-row">🎨 그래픽 ${Object.entries(W3.GFX_MODES).map(([k, n]) => `<button class="small ${W3.gfx === k ? 'primary' : ''}" data-gfx="${k}">${n}</button>`).join('')}</div>
     <button data-menu="invite">👥 방 코드 보기 (${esc(app.room?.code || '')})</button>
     <button data-menu="leave" class="danger">🚪 저장하고 나가기</button></div>`;
 }
@@ -676,6 +682,7 @@ function bindWin(k, body) {
   for (const b of body.querySelectorAll('[data-buy]')) b.onclick = () => { cmd({ t: 'buy', base: b.dataset.buy }); Sound.play('coin'); };
   for (const b of body.querySelectorAll('[data-sellall]')) b.onclick = () => { if (confirm('정말 한꺼번에 팔까요?')) { cmd({ t: 'sellAll', rarity: Number(b.dataset.sellall) }); Sound.play('coin'); } };
   for (const b of body.querySelectorAll('[data-adv]')) b.onclick = () => { const c = clsOf(b.dataset.adv); if (app.sheet.canAdvance && confirm(`「${c.name}」(으)로 전직할까요? 되돌릴 수 없어요.`)) { cmd({ t: 'advance', cls: b.dataset.adv }); closeWin('master'); } };
+  for (const b of body.querySelectorAll('[data-gfx]')) b.onclick = () => { W3.setGfx(b.dataset.gfx); renderWin('menu'); };
   for (const b of body.querySelectorAll('[data-menu]')) b.onclick = () => {
     const a = b.dataset.menu;
     if (a === 'save') send({ t: 'save' });

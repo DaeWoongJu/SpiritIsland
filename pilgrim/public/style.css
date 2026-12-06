@@ -62,7 +62,14 @@ h3 { color: var(--gold2); font-size: 1.2em; }
 .crc .nm { font-family: var(--title); font-size: 1.2em; }
 .crc .ds { font-size: .82em; color: var(--muted); margin-top: 4px; }
 .crc .adv { font-size: .78em; color: var(--gold2); margin-top: 6px; }
-.cr-looks { display: flex; gap: 18px; flex-wrap: wrap; }
+.cr-bottom { display: flex; gap: 16px; align-items: stretch; }
+.cr-preview { width: 200px; height: 240px; flex: none; border-radius: 14px; background: radial-gradient(ellipse at 50% 80%, #fff4d8 0%, #e8d4b0 55%, #c8b090 100%); border: 2px solid #0003; position: relative; overflow: hidden; }
+.cr-preview canvas { width: 100%; height: 100%; display: block; }
+.cr-preview .hint { position: absolute; inset: auto 0 10px 0; text-align: center; display: none; }
+.cr-preview.loading .hint { display: block; }
+.cr-looks { display: flex; flex-direction: column; gap: 14px; flex: 1; }
+.sw.body { width: auto; height: 30px; border-radius: 15px; padding: 0 12px; font-size: 14px; background: #fff8; color: #3a2a20; }
+.gfx-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .swatches { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
 .sw { width: 28px; height: 28px; border-radius: 50%; border: 3px solid #0008; cursor: pointer; display: grid; place-items: center; font-size: 13px; background: #00000040; }
 .sw.on { border-color: var(--gold); box-shadow: 0 0 8px var(--gold); }

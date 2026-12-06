@@ -1,0 +1,443 @@
+/* 별빛 순례자 — 3D 모델 창고
+ * CC0 모델(KayKit · Quaternius, 출처는 assets/CREDITS.md)을 불러와
+ * 캐릭터·몬스터·소품으로 복제하고, 동작(애니메이션)을 섞어 재생합니다. */
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+
+export const A = { ready: false, failed: false, chars: {}, mobs: {}, packs: {}, clips: {}, gear: {} };
+
+// 만화 같은 3단 명암
+export const GRAD = (() => {
+  const t = new THREE.DataTexture(new Uint8Array([95, 180, 255]), 3, 1, THREE.RedFormat);
+  t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true;
+  return t;
+})();
+const toonCache = new Map();
+export function toon(m, extra = {}) {
+  const key = m.uuid + JSON.stringify(extra);
+  if (toonCache.has(key)) return toonCache.get(key);
+  const t = new THREE.MeshToonMaterial({
+    map: m.map || null, color: m.color ? m.color.clone() : new THREE.Color('#fff'), gradientMap: GRAD,
+    transparent: m.transparent, opacity: m.opacity, alphaTest: m.alphaTest || 0, side: m.side, ...extra,
+  });
+  t.name = m.name;
+  toonCache.set(key, t);
+  return t;
+}
+
+const CHARS = ['Knight', 'Barbarian', 'Mage', 'Rogue', 'Rogue_Hooded', 'Skeleton_Minion', 'Skeleton_Warrior', 'Skeleton_Mage', 'Skeleton_Rogue'];
+const MOBS = ['mushroom', 'panda', 'cactus', 'deer', 'tree', 'greendemon', 'ghost', 'demon', 'crab', 'bat', 'alientall', 'dragon', 'yeti', 'skull', 'cthulhu', 'cyclops', 'bird'];
+const PACKS = ['nature', 'town', 'spooky', 'dungeon', 'weapons'];
+
+// 하체(다리) 뼈 — 달리면서 공격할 때 다리는 달리기, 상체는 공격
+const LOWER = /^(root|hips|upperleg|lowerleg|foot|toes|kneeIK|control-|heelIK|IK-)/;
+
+let loading = null;
+export function loadAll(onProgress) {
+  if (loading) return loading;
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  const jobs = [
+    ['anims', 'assets/anims.glb'],
+    ...CHARS.map((n) => ['c:' + n, `assets/chars/${n}.glb`]),
+    ...MOBS.map((n) => ['m:' + n, `assets/mobs/${n}.glb`]),
+    ...PACKS.map((n) => ['p:' + n, `assets/props/${n}.glb`]),
+  ];
+  let done = 0;
+  loading = Promise.all(jobs.map(([k, url]) => loader.loadAsync(url).then((g) => {
+    done++; if (onProgress) onProgress(done / jobs.length);
+    if (k === 'anims') for (const c of g.animations) addClip(c);
+    else if (k.startsWith('c:')) A.chars[k.slice(2)] = g;
+    else if (k.startsWith('m:')) { A.mobs[k.slice(2)] = g; for (const c of g.animations) c.name = c.name.replace(/^.*\|/, ''); }
+    else A.packs[k.slice(2)] = g;
+  }))).then(() => {
+    // 손에 드는 물건 모음 (캐릭터에 붙어 있던 무기 + 무기 묶음)
+    for (const n of CHARS) {
+      const sc = A.chars[n].scene;
+      for (const slot of ['handslotl', 'handslotr']) {
+        const hs = sc.getObjectByName(slot); if (!hs) continue;
+        for (const c of hs.children) if (!A.gear[c.name]) A.gear[c.name] = c;
+      }
+    }
+    for (const c of A.packs.weapons.scene.children) A.gear[c.name] = c;
+    for (const g of Object.values(A.gear)) g.traverse((o) => { if (o.isMesh) { o.material = toon(o.material); o.castShadow = true; } });
+    A.ready = true;
+    return A;
+  }).catch((err) => { console.warn('모델을 불러오지 못해 기본 도형으로 그립니다.', err); A.failed = true; return A; });
+  return loading;
+}
+
+function addClip(c) {
+  const U = c.clone(), L = c.clone();
+  U.tracks = c.tracks.filter((t) => !LOWER.test(t.name.split('.')[0]));
+  L.tracks = c.tracks.filter((t) => LOWER.test(t.name.split('.')[0]));
+  U.name = c.name + '#U'; L.name = c.name + '#L';
+  A.clips[c.name] = { full: c, U, L, dur: c.duration };
+}
+
+// ───────── 옷 색 바꾸기 (텍스처에서 주 색만 골라 색상을 돌림) ─────────
+const ACCENT = { knight_texture: [335, 10], mage_texture: [225, 345], rogue_texture: [128, 196], barbarian_texture: [186, 220] };
+const recolorCache = new Map();
+function hsv(r, g, b) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let h = 0;
+  if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, mx ? d / mx : 0, mx];
+}
+function rgb(h, s, v) {
+  const c = v * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = v - c;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return [r + m, g + m, b + m];
+}
+function recolorTex(tex, color) {
+  const name = (tex.name || '').replace(/\.png$/, '');
+  const rng = ACCENT[name];
+  if (!rng || !color || !tex.image) return tex;
+  const key = name + color;
+  if (recolorCache.has(key)) return recolorCache.get(key);
+  const img = tex.image, w = img.width, h = img.height;
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const g = cv.getContext('2d'); g.drawImage(img, 0, 0);
+  const id = g.getImageData(0, 0, w, h), d = id.data;
+  const c = new THREE.Color(color);
+  const [th, ts, tv] = hsv(c.r, c.g, c.b);
+  const [lo, hi] = rng, center = lo <= hi ? (lo + hi) / 2 : ((lo + hi + 360) / 2) % 360;
+  for (let i = 0; i < d.length; i += 4) {
+    const [hh, ss, vv] = hsv(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255);
+    if (ss < 0.25 || vv < 0.12) continue;
+    const inRange = lo <= hi ? hh >= lo && hh <= hi : hh >= lo || hh <= hi;
+    if (!inRange) continue;
+    let dh = hh - center; if (dh > 180) dh -= 360; if (dh < -180) dh += 360;
+    const nh = (th + dh * 0.25 + 360) % 360;
+    const ns = Math.min(1, ss * 0.35 + ts * 0.75);
+    const nv = Math.min(1, (vv / 0.78) * (0.25 + tv * 0.8));
+    const [r, gg, b] = rgb(nh, ns, nv);
+    d[i] = r * 255; d[i + 1] = gg * 255; d[i + 2] = b * 255;
+  }
+  g.putImageData(id, 0, 0);
+  const t = new THREE.CanvasTexture(cv);
+  t.flipY = tex.flipY; t.colorSpace = tex.colorSpace; t.wrapS = tex.wrapS; t.wrapT = tex.wrapT;
+  t.magFilter = tex.magFilter; t.minFilter = tex.minFilter;
+  t.offset.copy(tex.offset); t.repeat.copy(tex.repeat); t.rotation = tex.rotation; t.center.copy(tex.center);
+  recolorCache.set(key, t);
+  return t;
+}
+
+/** 텍스처 전체 색 바꾸기: hue(주 색상을 이 색상으로), sat(채도 배율), val(밝기 배율) */
+function filterTex(tex, f) {
+  if (!f || !tex || !tex.image) return tex;
+  const key = (tex.uuid) + JSON.stringify(f);
+  if (recolorCache.has(key)) return recolorCache.get(key);
+  const img = tex.image, w = img.width, h = img.height;
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const g = cv.getContext('2d'); g.drawImage(img, 0, 0);
+  const id = g.getImageData(0, 0, w, h), d = id.data;
+  // 가장 많이 쓰인 색상(몸 색)을 찾음
+  const bins = new Array(36).fill(0);
+  for (let i = 0; i < d.length; i += 16) { const [hh, ss, vv] = hsv(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255); if (ss > 0.2 && vv > 0.15) bins[Math.floor(hh / 10) % 36]++; }
+  const dom = bins.indexOf(Math.max(...bins)) * 10 + 5;
+  for (let i = 0; i < d.length; i += 4) {
+    const [hh, ss, vv] = hsv(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255);
+    let nh = hh, ns = Math.min(1, ss * (f.sat ?? 1)), nv = Math.min(1, vv * (f.val ?? 1));
+    let dh = hh - dom; if (dh > 180) dh -= 360; if (dh < -180) dh += 360;
+    if (f.hue != null && ss > 0.12 && Math.abs(dh) < 60) nh = (f.hue + dh * 0.5 + 360) % 360;
+    if (f.all === false && Math.abs(dh) >= 60) { ns = ss; nv = vv; }
+    const [r, gg, b] = rgb(nh, ns, nv);
+    d[i] = r * 255; d[i + 1] = gg * 255; d[i + 2] = b * 255;
+  }
+  g.putImageData(id, 0, 0);
+  const t = new THREE.CanvasTexture(cv);
+  t.flipY = tex.flipY; t.colorSpace = tex.colorSpace; t.wrapS = tex.wrapS; t.wrapT = tex.wrapT;
+  t.magFilter = tex.magFilter; t.minFilter = tex.minFilter;
+  t.offset.copy(tex.offset); t.repeat.copy(tex.repeat); t.rotation = tex.rotation; t.center.copy(tex.center);
+  recolorCache.set(key, t);
+  return t;
+}
+
+// ───────── 직업 → 몸 · 무기 ─────────
+export const BODIES = {
+  sw: ['Knight', 'Barbarian', 'Rogue', 'Rogue_Hooded', 'Mage'],
+  mg: ['Mage', 'Rogue_Hooded', 'Knight', 'Barbarian', 'Rogue'],
+  ar: ['Rogue_Hooded', 'Rogue', 'Knight', 'Barbarian', 'Mage'],
+  cl: ['Mage', 'Knight', 'Rogue_Hooded', 'Barbarian', 'Rogue'],
+};
+export const BODY_NAMES = { Knight: '기사', Barbarian: '전사', Mage: '마법사', Rogue: '모험가', Rogue_Hooded: '두건' };
+const GEAR = {
+  sw: { r: '1H_Sword', l: 'Round_Shield', st: '1h' }, guardian: { r: '1H_Sword', l: 'Badge_Shield', st: '1h' },
+  berserker: { r: '2H_Axe', st: '2h' }, lancer: { r: '2H_Sword', st: '2h' }, dancer: { r: 'Knife', l: 'Knife_Offhand', st: 'dual' },
+  mg: { r: '2H_Staff', st: 'staff' }, pyro: { r: '2H_Staff', st: 'staff' }, cryo: { r: '1H_Wand', l: 'Spellbook_open', st: 'wand' },
+  storm: { r: '1H_Wand', l: 'Spellbook', st: 'wand' }, necro: { r: 'Skeleton_Staff', st: 'staff' },
+  ar: { r: '2H_Crossbow', st: 'xbow2' }, sniper: { r: '2H_Crossbow', st: 'xbow2' }, trapper: { r: '1H_Crossbow', l: 'Knife_Offhand', st: 'xbow1' },
+  falconer: { r: '1H_Crossbow', l: 'Round_Shield', st: 'xbow1' }, rainer: { r: '2H_Crossbow', st: 'xbow2' },
+  cl: { r: '1H_Wand', l: 'Spellbook_open', st: 'wand' }, priest: { r: '2H_Staff', st: 'staff' }, monk: { st: 'fist' },
+  exorcist: { r: '1H_Sword', l: 'spellbook_open', st: '1h' }, oracle: { r: '1H_Wand', l: 'Spellbook', st: 'wand' },
+};
+const SWING = {
+  '1h': ['1H_Melee_Attack_Slice_Diagonal', '1H_Melee_Attack_Chop', '1H_Melee_Attack_Slice_Horizontal'],
+  '2h': ['2H_Melee_Attack_Chop', '2H_Melee_Attack_Spin'], dual: ['Dualwield_Melee_Attack_Slice', '1H_Melee_Attack_Stab'],
+  staff: ['1H_Melee_Attack_Chop'], wand: ['1H_Melee_Attack_Slice_Diagonal'], fist: ['Unarmed_Melee_Attack_Punch_A', 'Unarmed_Melee_Attack_Kick'],
+  xbow1: ['1H_Melee_Attack_Stab'], xbow2: ['2H_Melee_Attack_Stab'],
+};
+export function heroSpec(base, cls, look) {
+  const list = BODIES[base] || BODIES.sw;
+  const body = list[Math.abs(look.face | 0) % list.length];
+  const gear = GEAR[cls] || GEAR[base] || GEAR.sw;
+  return { body, r: gear.r, l: gear.l, st: gear.st, cloth: look.cloth, hideHat: false };
+}
+
+/** 사람 모양 모델 하나 만들기 */
+export function makeHero({ body, r, l, st, cloth, tint, hideHat, scale = 0.78, emissive, fx }) {
+  const src = A.chars[body];
+  const model = SkeletonUtils.clone(src.scene);
+  const mats = [];
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    let m = o.material;
+    const map = m.map ? filterTex(recolorTex(m.map, cloth), fx) : null;
+    const t = toon(m).clone();
+    if (map) t.map = map;
+    if (tint) t.color.set(tint);
+    if (emissive) { t.emissive.set(emissive); t.emissiveIntensity = 0.25; }
+    o.material = t; mats.push(t);
+    o.castShadow = true; o.frustumCulled = false;
+  });
+  // 원래 들고 있던 물건 · 모자 정리
+  for (const slot of ['handslotl', 'handslotr']) { const hs = model.getObjectByName(slot); if (hs) for (const c of [...hs.children]) hs.remove(c); }
+  if (hideHat) model.traverse((o) => { if (/_Hat$/.test(o.name)) o.visible = false; });
+  const attach = (slot, name) => {
+    const tpl = name && A.gear[name]; const hs = model.getObjectByName(slot);
+    if (!tpl || !hs) return null;
+    const w = tpl.clone(true); hs.add(w);
+    w.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); if (tint) o.material.color.set(tint); if (fx && o.material.map) o.material.map = filterTex(o.material.map, fx); mats.push(o.material); } });
+    return w;
+  };
+  const wr = attach('handslotr', r), wl = attach('handslotl', l);
+  const inner = new THREE.Group(); inner.add(model); inner.rotation.y = Math.PI / 2; inner.scale.setScalar(scale);
+  return { inner, model, mats, st: st || '1h', wr, wl, ctl: new HeroAnim(model, st || '1h') };
+}
+
+/** 사람 모양 동작: 다리(L) 와 상체(U) 를 따로 섞음 */
+export class HeroAnim {
+  constructor(root, st) {
+    this.mixer = new THREE.AnimationMixer(root);
+    this.st = st; this.cur = { U: null, L: null }; this.one = null; this.dead = false; this.swingN = 0; this.moving = false;
+    this.idle = st === '2h' ? '2H_Melee_Idle' : 'Idle';
+    this.set('U', this.idle, 0); this.set('L', this.idle, 0);
+    this.mixer.update(Math.random() * 2);
+  }
+  action(name, part) {
+    const c = A.clips[name] || A.clips.Idle;
+    return this.mixer.clipAction(part === 'U' ? c.U : part === 'L' ? c.L : c.full);
+  }
+  set(part, name, fade = 0.15, once = false, speed = 1) {
+    const a = this.action(name, part);
+    if (this.cur[part] === a && !once) return a;
+    if (once) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } else a.setLoop(THREE.LoopRepeat, Infinity);
+    a.timeScale = speed;
+    a.reset().setEffectiveWeight(1);
+    if (fade) a.fadeIn(fade);
+    a.play();
+    const old = this.cur[part];
+    if (old && old !== a) { if (fade) old.fadeOut(fade); else old.stop(); }
+    this.cur[part] = a;
+    return a;
+  }
+  /** 한 번 하는 동작: kind = swing | cast | raise | shoot | dash | hit | attack(몬스터) */
+  trigger(kind) {
+    if (this.dead) return;
+    let name, dur;
+    if (kind === 'swing' || kind === 'attack') { const L = SWING[this.st] || SWING['1h']; name = L[this.swingN++ % L.length]; dur = 0.5; }
+    else if (kind === 'shoot') { name = this.st === 'xbow2' ? '2H_Ranged_Shoot' : this.st === 'xbow1' ? '1H_Ranged_Shoot' : 'Throw'; dur = 0.45; }
+    else if (kind === 'cast') { name = 'Spellcast_Shoot'; dur = 0.55; }
+    else if (kind === 'raise') { name = 'Spellcast_Raise'; dur = 0.75; }
+    else if (kind === 'summon') { name = 'Spellcast_Summon'; dur = 0.9; }
+    else if (kind === 'dash') { name = 'Dodge_Forward'; dur = 0.4; }
+    else if (kind === 'hit') { if (this.one) return; name = 'Hit_A'; dur = 0.35; }
+    else if (kind === 'cheer') { name = 'Cheer'; dur = 1.6; }
+    else return;
+    const c = A.clips[name]; if (!c) return;
+    const speed = c.dur / dur;
+    this.one = { name, t: 0, dur, speed, full: kind === 'dash' };
+    this.set('U', name, 0.06, true, speed);
+    if (!this.moving || this.one.full) this.set('L', name, 0.06, true, speed);
+  }
+  update(dt, moving, dead, runSpeed = 1) {
+    this.moving = moving;
+    if (dead && !this.dead) { this.dead = true; this.one = null; this.set('U', 'Death_A', 0.1, true); this.set('L', 'Death_A', 0.1, true); }
+    else if (!dead && this.dead) { this.dead = false; this.one = { name: 'Lie_StandUp', t: 0, dur: 0.9, speed: A.clips.Lie_StandUp.dur / 0.9, full: true }; this.set('U', 'Lie_StandUp', 0.05, true, this.one.speed); this.set('L', 'Lie_StandUp', 0.05, true, this.one.speed); }
+    if (!this.dead) {
+      const loco = moving ? 'Running_A' : this.idle;
+      if (this.one) {
+        this.one.t += dt;
+        if (this.one.t >= this.one.dur) this.one = null;
+      }
+      if (this.one) {
+        if (moving && !this.one.full) { const a = this.set('L', loco, 0.12); a.timeScale = runSpeed; }
+      } else {
+        const fade = 0.16;
+        const u = this.set('U', loco, fade), l = this.set('L', loco, fade);
+        if (moving) { u.timeScale = runSpeed; l.timeScale = runSpeed; } else { u.timeScale = 1; l.timeScale = 1; }
+      }
+    }
+    this.mixer.update(dt);
+  }
+}
+
+// ───────── 몬스터 ─────────
+// m: 귀여운 몬스터 모델, hero: 사람 모양(해골·기사) 모델. s: 크기 보정, tint: 색 곱하기
+export const MOBM = {
+  shroom: { m: 'mushroom', s: 1.0 }, bunny: { m: 'panda', s: 0.95 }, sprout: { m: 'cactus', s: 0.9 },
+  wolf: { m: 'deer', s: 0.95 }, turtle: { m: 'tree', s: 0.85 }, goblin: { m: 'greendemon', s: 0.95 },
+  skeleton: { hero: 'Skeleton_Warrior', r: 'Skeleton_Blade', l: 'Skeleton_Shield_Small_A', st: '1h' },
+  wraith: { m: 'ghost', s: 1.0, tint: '#d8e4ff', glow: '#a0b8ff' }, gargoyle: { m: 'demon', s: 0.95, fx: { sat: 0.12, val: 1.25 } },
+  crab: { m: 'crab', s: 0.85, fx: { sat: 1.1, val: 1.25 } }, bat: { m: 'bat', s: 0.8 },
+  cgolem: { m: 'alientall', s: 0.9, fx: { hue: 190, sat: 0.6, val: 1.7 }, glow: '#80e0ff' },
+  lizard: { m: 'dragon', s: 0.75, fx: { hue: 18, sat: 1.1 } }, imp: { m: 'demon', s: 0.9, glow: '#ff7040' }, ogre: { m: 'yeti', s: 0.85, fx: { hue: 28, sat: 0.7, val: 0.85 } },
+  icewolf: { m: 'deer', s: 0.95, fx: { hue: 205, sat: 0.45, val: 1.3 } }, yeti: { m: 'yeti', s: 0.9 }, frostwisp: { m: 'ghost', s: 0.95, tint: '#b8f4ff', glow: '#80e8ff' },
+  shadowk: { hero: 'Knight', r: '1H_Sword', l: 'Spike_Shield', st: '1h', fx: { hue: 270, sat: 0.6, val: 0.45, all: true }, emissive: '#3a1868' },
+  starsp: { m: 'skull', s: 1.0, fx: { hue: 48, sat: 1.4, val: 1.2 }, glow: '#ffe080' }, voidb: { m: 'cthulhu', s: 0.75, fx: { hue: 285, sat: 0.9 } },
+  b_shroom: { m: 'mushroom', s: 0.75 }, b_goblin: { m: 'greendemon', s: 0.75 },
+  b_abbot: { hero: 'Skeleton_Mage', r: 'Skeleton_Staff', st: 'staff', fx: { hue: 320, sat: 1.2 }, emissive: '#601040' },
+  b_crystal: { m: 'cyclops', s: 0.75, fx: { hue: 195, sat: 0.9, val: 1.15 }, glow: '#80f0ff' }, b_wyvern: { m: 'dragon', s: 0.6, fx: { hue: 8, sat: 1.2 } },
+  b_queen: { hero: 'Mage', r: '2H_Staff', st: 'staff', cloth: '#6898e8', fx: { sat: 0.7, val: 1.15 }, emissive: '#2050a0' },
+  b_lord: { hero: 'Knight', r: '2H_Sword', st: '2h', fx: { hue: 275, sat: 0.7, val: 0.4 }, emissive: '#6020a0' },
+  skel: { hero: 'Skeleton_Minion', r: 'Skeleton_Blade', st: '1h' }, hawk: { m: 'bird', s: 1, k: 0.12 },
+};
+const MOB_K = 0.0085;
+export function makeMob(def) {
+  const spec = MOBM[def.id];
+  if (!spec) return null;
+  const size = def.size || 1;
+  if (spec.hero) {
+    const h = makeHero({ body: spec.hero, r: spec.r, l: spec.l, st: spec.st, cloth: spec.cloth, tint: spec.tint, emissive: spec.emissive, fx: spec.fx, scale: 0.72 * size });
+    return { ...h, hero: true };
+  }
+  const g = A.mobs[spec.m];
+  const model = SkeletonUtils.clone(g.scene);
+  const mats = [];
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    const t = toon(o.material).clone();
+    if (spec.tint) t.color.set(spec.tint);
+    if (spec.fx && t.map) t.map = filterTex(t.map, spec.fx);
+    o.material = t; mats.push(t); o.castShadow = true; o.frustumCulled = false;
+  });
+  const inner = new THREE.Group(); inner.add(model); inner.rotation.y = Math.PI / 2;
+  inner.scale.setScalar((spec.k || MOB_K) * (spec.s || 1) * size);
+  return { inner, model, mats, glow: spec.glow, ctl: new MobAnim(model, g.animations), spec };
+}
+
+/** 귀여운 몬스터 동작 */
+export class MobAnim {
+  constructor(root, clips) {
+    this.mixer = new THREE.AnimationMixer(root);
+    this.clips = Object.fromEntries(clips.map((c) => [c.name, c]));
+    const has = (n) => this.clips[n];
+    this.idle = has('Idle') ? 'Idle' : has('Flying') ? 'Flying' : clips[0] && clips[0].name;
+    this.walk = has('Walk') ? 'Walk' : has('Flying') ? 'Flying' : null;
+    this.bite = has('Bite_Front') ? 'Bite_Front' : has('Bite_InPlace') ? 'Bite_InPlace' : null;
+    this.cur = null; this.one = null; this.dead = false;
+    this.procWalk = !this.walk; // 걷는 동작이 없으면 통통 튀며 걷기
+    if (this.idle) { this.play(this.idle, 0); this.mixer.update(Math.random() * 2); }
+  }
+  play(name, fade = 0.15, once = false, speed = 1) {
+    const c = this.clips[name]; if (!c) return null;
+    const a = this.mixer.clipAction(c);
+    if (this.cur === a && !once) return a;
+    a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity); a.clampWhenFinished = once;
+    a.timeScale = speed; a.reset().setEffectiveWeight(1); if (fade) a.fadeIn(fade); a.play();
+    if (this.cur && this.cur !== a) { if (fade) this.cur.fadeOut(fade); else this.cur.stop(); }
+    this.cur = a; return a;
+  }
+  trigger(kind) {
+    if (this.dead) return;
+    const name = kind === 'hit' ? (this.one ? null : 'HitRecieve') : kind === 'cast' ? (this.clips.Bite_InPlace ? 'Bite_InPlace' : this.bite) : this.bite;
+    if (!name || !this.clips[name]) return;
+    const dur = kind === 'hit' ? 0.3 : 0.45;
+    this.one = { t: 0, dur };
+    this.play(name, 0.05, true, this.clips[name].duration / dur);
+  }
+  die() { this.dead = true; if (this.clips.Death) this.play('Death', 0.05, true, 1.3); }
+  update(dt, moving) {
+    if (!this.dead) {
+      if (this.one) { this.one.t += dt; if (this.one.t >= this.one.dur) this.one = null; }
+      if (!this.one) { const a = this.play(moving && this.walk ? this.walk : this.idle, 0.15); if (a) a.timeScale = moving && this.walk === 'Walk' ? 1.6 : 1; }
+    }
+    this.mixer.update(dt);
+  }
+}
+
+// ───────── 소품 (지역마다 하나로 합쳐 그림) ─────────
+const R = (rnd, a, b) => a + rnd() * (b - a);
+const pick = (rnd, arr) => arr[Math.floor(rnd() * arr.length) % arr.length];
+/** 소품 종류 → [[묶음, 모델 이름, 크기, 색]] (없으면 null = 직접 만든 도형 사용) */
+export function propModel(k, theme, rnd, p) {
+  const snow = theme === 'snow', star = theme === 'star', canyon = theme === 'canyon', abbey = theme === 'abbey';
+  const tint = snow ? '#f0f8ff' : star ? '#c8b8ff' : canyon ? '#f0c8a0' : abbey ? '#c8d0c0' : null;
+  switch (k) {
+    case 'tree': {
+      if (star) return null;
+      const n = pick(rnd, ['tree_single_A', 'tree_single_B', 'tree_single_B', 'trees_B_small']);
+      return [['nature', n, R(rnd, 2.4, 3.0) * (n.startsWith('trees') ? 0.85 : 1), tint]];
+    }
+    case 'pine': return [['nature', pick(rnd, ['tree_single_A', 'trees_A_small']), R(rnd, 2.4, 3.0), tint]];
+    case 'snowpine': return [['nature', pick(rnd, ['tree_single_A', 'trees_A_small', 'tree_single_B']), R(rnd, 2.4, 3.0), '#e8f4ff']];
+    case 'rock': return [['nature', pick(rnd, ['rock_single_A', 'rock_single_B', 'rock_single_C', 'rock_single_D', 'rock_single_E']), R(rnd, 4.5, 6), snow ? '#f4f8ff' : star ? '#b8a8e8' : canyon ? '#e8b090' : theme === 'cave' ? '#a8b0d0' : null]];
+    case 'stump': return [['nature', 'tree_single_A_cut', R(rnd, 4, 5), null]];
+    case 'deadtree': return [['spooky', pick(rnd, ['tree_dead_large', 'tree_dead_medium', 'tree_dead_small']), R(rnd, 0.6, 0.75), canyon ? '#c09070' : null]];
+    case 'grave': return [['spooky', pick(rnd, ['grave_A', 'grave_B', 'gravestone', 'gravemarker_A']), R(rnd, 0.5, 0.6), null]];
+    case 'pillar': return star ? [['spooky', 'pillar', 0.5, '#c8b8ff']] : [['dungeon', pick(rnd, ['pillar', 'pillar_decorated']), 0.45, null]];
+    case 'ruin': return [['dungeon', pick(rnd, ['rubble_large', 'rubble_half']), 0.38, null], ['spooky', 'arch', 0.5, null, [0, 0, -0.6]]];
+    case 'fence': return [['town', 'fence_wood_straight', 4.2, null, [0, 0, 0], Math.PI / 2]];
+    case 'house': {
+      const col = { '#d86848': 'red', '#5878b8': 'blue', '#68a058': 'green', '#c89838': 'yellow' }[p.c] || 'red';
+      const kind = col === 'red' ? 'building_home_A_red' : col === 'blue' ? 'building_home_B_blue' : col === 'green' ? 'building_home_A_green' : 'building_home_B_yellow';
+      return [['town', kind, 5.6, null]];
+    }
+    case 'barrel': return [['town', 'barrel', 4.5, null]];
+    case 'cart': return [['town', 'wheelbarrow', 5.5, null]];
+    case 'lamp': return [['spooky', 'post_lantern', 0.75, null]];
+    case 'well': return [['town', 'building_well_blue', 5.0, null]];
+    case 'market': return [['town', 'building_market_blue', 4.2, null]];
+    case 'tavern': return [['town', 'building_tavern_red', 4.6, null]];
+    case 'smith': return [['town', 'building_blacksmith_green', 4.4, null]];
+    case 'crates': return [['town', pick(rnd, ['crate_A_big', 'crate_B_small']), 4.5, null]];
+    case 'tent': return [['town', 'tent', 5, null]];
+    case 'rack': return [['town', 'weaponrack', 4.5, null]];
+    case 'torch': return [['dungeon', 'torch_lit', 0.8, null]];
+    default: return null;
+  }
+}
+const propCache = new Map();
+/** 모델 노드 → [{geo(원점 기준), mat}] */
+export function propPieces(pack, name) {
+  const key = pack + '/' + name;
+  if (propCache.has(key)) return propCache.get(key);
+  const g = A.packs[pack]; const node = g && g.scene.getObjectByName(name);
+  if (!node) { propCache.set(key, null); return null; }
+  g.scene.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(node.matrixWorld).invert();
+  const out = [];
+  node.traverse((o) => {
+    if (!o.isMesh) return;
+    const m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
+    // 압축(정수로 줄인) 좌표를 실수로 풀어야 변환·합치기가 됨
+    let geo = new THREE.BufferGeometry();
+    for (const a of ['position', 'normal', 'uv']) {
+      const src = o.geometry.attributes[a]; if (!src) continue;
+      const n = src.count, sz = src.itemSize, arr = new Float32Array(n * sz);
+      for (let i = 0; i < n; i++) for (let j = 0; j < sz; j++) arr[i * sz + j] = src.getComponent(i, j);
+      geo.setAttribute(a, new THREE.BufferAttribute(arr, sz));
+    }
+    if (o.geometry.index) geo.setIndex(o.geometry.index.clone());
+    if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
+    geo.applyMatrix4(m);
+    if (geo.index) geo = geo.toNonIndexed();
+    if (!geo.attributes.normal) geo.computeVertexNormals();
+    out.push({ geo, mat: o.material });
+  });
+  propCache.set(key, out);
+  return out;
+}

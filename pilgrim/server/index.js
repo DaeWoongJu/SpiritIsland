@@ -61,7 +61,7 @@ const CATALOG = {
 const CATALOG_JSON = JSON.stringify(CATALOG);
 
 // ───────────── HTTP ─────────────
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.glb': 'model/gltf-binary', '.md': 'text/plain; charset=utf-8' };
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname === '/health') { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('ok'); return; }
@@ -82,7 +82,7 @@ const server = http.createServer((req, res) => {
   if (!file.startsWith(PUBLIC_DIR)) { res.writeHead(403); res.end(); return; }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': file.endsWith('.glb') ? 'public, max-age=604800' : 'no-cache' });
     res.end(data);
   });
 });
@@ -268,7 +268,7 @@ wss.on('connection', (ws) => {
         if (!D.BASE[msg.base]) return fail('클래스를 고르세요.');
         if (Chars.list().some((c) => c.name === name)) return fail('같은 이름의 캐릭터가 이미 있어요.');
         const hex = (v, d) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : d);
-        const c = newChar({ id: 'c' + crypto.randomBytes(6).toString('hex'), name, base: msg.base, look: { hair: hex(msg.look?.hair, '#5a3a28'), cloth: hex(msg.look?.cloth, D.BASE[msg.base].color), face: Number(msg.look?.face) % 4 | 0 } });
+        const c = newChar({ id: 'c' + crypto.randomBytes(6).toString('hex'), name, base: msg.base, look: { hair: hex(msg.look?.hair, '#5a3a28'), cloth: hex(msg.look?.cloth, D.BASE[msg.base].color), face: Math.abs(Number(msg.look?.face) | 0) % 5 } });
         Chars.save(c);
         send(ws, { t: 'chars', chars: Chars.list(), made: c.id });
         break;

@@ -422,7 +422,7 @@ class World {
     p.sp -= cost;
     p.cds[id] = this.time + s.cd * (1 - Math.min(0.5, this.buffSum(p, 'cdr')));
     p.f = Math.atan2(ay - p.y, ax - p.x);
-    p.an++; p.ak = s.kind === 'dash' ? 'dash' : s.kind === 'arc' || s.kind === 'nova' ? 'swing' : 'cast';
+    p.an++; p.ak = s.kind === 'dash' ? 'dash' : s.kind === 'arc' || s.kind === 'nova' ? 'swing' : ['buff', 'heal', 'summon', 'revive', 'mark', 'zone'].includes(s.kind) ? 'raise' : 'cast';
     p.lock = this.time + (s.kind === 'dash' || s.kind === 'blink' ? 0.15 : 0.3);
     p.combatUntil = this.time + 5;
     this.cast(z, p, s, lv, ax, ay);

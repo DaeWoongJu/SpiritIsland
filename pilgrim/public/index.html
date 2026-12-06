@@ -47,10 +47,12 @@
     <h2>새 순례자 만들기</h2>
     <label class="field">이름 <input id="cr-name" maxlength="12" placeholder="캐릭터 이름"></label>
     <div id="cr-classes" class="cr-classes"></div>
-    <div class="cr-looks">
-      <div><b>머리색</b><div id="cr-hair" class="swatches"></div></div>
-      <div><b>옷 색</b><div id="cr-cloth" class="swatches"></div></div>
-      <div><b>머리 모양</b><div id="cr-face" class="swatches"></div></div>
+    <div class="cr-bottom">
+      <div id="cr-preview-wrap" class="cr-preview"><canvas id="cr-preview"></canvas><span class="hint">모델 불러오는 중…</span></div>
+      <div class="cr-looks">
+        <div><b>옷 색</b><div id="cr-cloth" class="swatches"></div></div>
+        <div><b>겉모습</b><div id="cr-face" class="swatches"></div></div>
+      </div>
     </div>
     <div class="row-end"><button id="cr-cancel">취소</button><button id="cr-ok" class="primary">만들기</button></div>
   </div></div>

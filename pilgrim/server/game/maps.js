@@ -14,7 +14,7 @@ function rng(seed) {
 }
 
 // 소품 충돌 반지름 (0 = 그냥 장식)
-const PROP_R = { tree: 0.9, pine: 0.8, rock: 1.0, bush: 0, flower: 0, stump: 0.5, pillar: 0.8, ruin: 1.5, grave: 0.45, deadtree: 0.6, crystal: 0.9, stalag: 0.8, lava: 0, fence: 0, snowpine: 0.85, icerock: 1.0, startree: 0.9, house: 3.2, fountain: 2.0, lamp: 0.25, barrel: 0.5, cart: 1.2 };
+const PROP_R = { tree: 0.9, pine: 0.8, rock: 1.0, bush: 0, flower: 0, stump: 0.5, pillar: 0.8, ruin: 1.5, grave: 0.45, deadtree: 0.6, crystal: 0.9, stalag: 0.8, lava: 0, fence: 0, snowpine: 0.85, icerock: 1.0, startree: 0.9, house: 3.2, fountain: 2.0, lamp: 0.25, barrel: 0.5, cart: 1.2, well: 1.2, market: 1.9, rack: 0.6, crates: 0.6, tent: 1.5 };
 
 /** 점 p 에서 꺾은선 path 까지의 거리 */
 function distToPath(path, x, y) {
@@ -39,6 +39,8 @@ function buildTown(z) {
   for (const [x, y] of [[17, 14], [27, 14], [17, 24], [27, 24], [cx - 3, 6], [cx + 3, 6]]) props.push({ k: 'lamp', x, y, r: PROP_R.lamp, s: 1, rot: 0 });
   for (const [x, y] of [[11, 20], [33, 21], [15, 33], [29, 34]]) props.push({ k: 'barrel', x, y, r: PROP_R.barrel, s: 1, rot: r() * 6 });
   props.push({ k: 'cart', x: 33, y: 25, r: PROP_R.cart, s: 1, rot: 0.6 });
+  // 장터 · 무기 거치대 · 우물 · 상자 · 천막
+  for (const [k, x, y, rot] of [['market', 8.5, 17, Math.PI / 2], ['rack', 34.5, 15.5, -Math.PI / 2], ['well', 29, 29, 0.3], ['crates', 11, 23, 0.4], ['crates', 33.5, 13, 1.1], ['tent', 14, 28.5, 0.5]]) props.push({ k, x, y, r: PROP_R[k], s: 1, rot });
   // 테두리 나무
   for (let i = 0; i < 90; i++) {
     const side = i % 4; const t = r();
