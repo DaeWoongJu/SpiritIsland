@@ -11,7 +11,8 @@ export const A = { ready: false, failed: false, chars: {}, mobs: {}, packs: {}, 
 
 // 만화 같은 3단 명암
 export const GRAD = (() => {
-  const t = new THREE.DataTexture(new Uint8Array([95, 180, 255]), 3, 1, THREE.RedFormat);
+  // 부드러운 4단 명암 (그늘이 너무 진하지 않게 — 손그림처럼)
+  const t = new THREE.DataTexture(new Uint8Array([125, 175, 220, 255]), 4, 1, THREE.RedFormat);
   t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true;
   return t;
 })();

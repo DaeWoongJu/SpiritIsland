@@ -536,17 +536,56 @@ class PixelPass extends RenderPixelatedPass {
     this.fsQuad.render(renderer);
   }
 }
-// 색 보정: 채도 · 대비를 살짝 올려 또렷하게
+// 동화책 느낌 후처리: 따뜻한 종이 색감 · 갈색 잉크 외곽선 · 부드러운 비네트 · 종이 결
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, sat: { value: 1.2 }, con: { value: 1.1 }, lift: { value: -0.02 } },
+  uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2(1280, 720) }, sat: { value: 0.8 }, ink: { value: 0.55 }, warm: { value: 1.0 }, time: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float sat; uniform float con; uniform float lift; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 res; uniform float sat; uniform float ink; uniform float warm; varying vec2 vUv;
+    float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
-      float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));
-      c.rgb = mix(vec3(l), c.rgb, sat);
-      c.rgb = (c.rgb - 0.5) * con + 0.5 + lift;
-      gl_FragColor = vec4(clamp(c.rgb, 0.0, 1.0), c.a);
+      // 잉크 외곽선: 이웃 색 차이가 큰 곳을 갈색으로 (손으로 그린 테두리처럼)
+      vec2 px = 1.0 / res;
+      vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb, s2 = texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb;
+      vec3 e = texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb, w = texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).rgb;
+      float edge = length(n - s2) + length(e - w);
+      edge = smoothstep(0.14, 0.45, edge) * ink;
+      vec3 col = c.rgb;
+      // 채도를 살짝 낮추고 따뜻하게 (초록·파랑의 형광 느낌을 줄임)
+      float l = lum(col);
+      col = mix(vec3(l), col, sat);
+      col *= mix(vec3(1.0), vec3(1.06, 1.0, 0.86), warm);
+      // 그늘은 보랏빛 갈색, 밝은 곳은 크림색으로
+      col = mix(col, col * vec3(0.92, 0.82, 0.86), (1.0 - smoothstep(0.0, 0.45, l)) * 0.35 * warm);
+      col = mix(col, vec3(1.0, 0.96, 0.86), smoothstep(0.75, 1.0, l) * 0.18 * warm);
+      col = mix(col, vec3(0.24, 0.14, 0.10), edge);
+      // 종이 결 + 비네트
+      float g = hash(floor(vUv * res / 2.0)) - 0.5;
+      col += g * 0.025 * warm;
+      vec2 d = vUv - 0.5; col *= 1.0 - dot(d, d) * 0.55 * warm;
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), c.a);
+    }`,
+};
+// 붓 터치 필터 (쿠와하라): 비슷한 색끼리 뭉쳐 손으로 칠한 수채 · 유화 느낌
+const PaintShader = {
+  uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2(1280, 720) } },
+  vertexShader: GradeShader.vertexShader,
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 res; varying vec2 vUv;
+    void quad(vec2 o, inout vec3 best, inout float bestV) {
+      vec3 m = vec3(0.0), m2 = vec3(0.0);
+      for (int i = 0; i <= 2; i++) for (int j = 0; j <= 2; j++) {
+        vec3 c = texture2D(tDiffuse, vUv + (o * vec2(float(i), float(j))) / res).rgb;
+        m += c; m2 += c * c;
+      }
+      m /= 9.0; vec3 v = m2 / 9.0 - m * m; float s = v.r + v.g + v.b;
+      if (s < bestV) { bestV = s; best = m; }
+    }
+    void main() {
+      vec3 best = vec3(0.0); float bv = 1e9;
+      quad(vec2(-1.0, -1.0), best, bv); quad(vec2(1.0, -1.0), best, bv);
+      quad(vec2(-1.0, 1.0), best, bv); quad(vec2(1.0, 1.0), best, bv);
+      gl_FragColor = vec4(best, texture2D(tDiffuse, vUv).a);
     }`,
 };
 const GFX_KEY = 'pilgrim.gfx2'; // 기본값을 '부드럽게'로 바꾸면서 키를 새로 씀
@@ -568,7 +607,7 @@ function init(canvas, overlay, cat, hooks) {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.12;
   S.renderer = renderer;
   S.scene = new THREE.Scene();
   S.camera = new THREE.PerspectiveCamera(30, 1, 1, 400);
@@ -589,7 +628,8 @@ function init(canvas, overlay, cat, hooks) {
   S.composer.addPass(S.renderPass);
   S.composer.addPass(S.pixelPass);
   S.composer.addPass(new OutputPass());
-  S.composer.addPass(new ShaderPass(GradeShader));
+  S.paintPass = new ShaderPass(PaintShader); S.composer.addPass(S.paintPass);
+  S.gradePass = new ShaderPass(GradeShader); S.composer.addPass(S.gradePass);
   S.ready = loadAll((f) => { if (S.hooks.onLoad) S.hooks.onLoad(f); }).then(() => { if (A.ready) S.rebuild = true; if (S.hooks.onLoad) S.hooks.onLoad(1); });
   resize();
   window.addEventListener('resize', resize);
@@ -608,6 +648,8 @@ function resize() {
     S.composer.setPixelRatio(pixel ? 1 : S.dpr);
     S.composer.setSize(w, h);
     S.pixelPass.setPixelSize(Math.max(2, Math.round(h / (S.gfx === 'chunky' ? 250 : 360))));
+    if (S.gradePass) { S.gradePass.uniforms.res.value.set(w * (pixel ? 1 : S.dpr), h * (pixel ? 1 : S.dpr)); S.gradePass.uniforms.ink.value = pixel ? 0.25 : 0.75; }
+    if (S.paintPass) { S.paintPass.enabled = !pixel; S.paintPass.uniforms.res.value.set(w * S.dpr, h * S.dpr); }
   }
   S.canvas.style.width = w + 'px'; S.canvas.style.height = h + 'px';
   S.overlay.width = w * S.dpr; S.overlay.height = h * S.dpr;
@@ -626,9 +668,10 @@ function setZone(zid) {
   for (const arr of [S.parts, S.rings, S.flashes, S.beams, S.fxo]) { for (const e of arr) S.dyn.remove(e.obj); arr.length = 0; }
   S.texts.length = 0;
   const grp = new THREE.Group(); S.zoneGroup = grp; S.scene.add(grp);
-  S.scene.background = C(theme.sky);
-  S.scene.fog = new THREE.Fog(theme.fog, 46, 95);
-  S.hemi.color.set(theme.light).lerp(C('#ffffff'), 0.45); S.hemi.groundColor.set(shade(theme.ground, 0.7));
+  // 하늘 · 안개를 크림빛으로 살짝 물들여 그림책처럼
+  S.scene.background = C(theme.sky).lerp(C('#f4e4c4'), 0.22);
+  S.scene.fog = new THREE.Fog(C(theme.fog).lerp(C('#efdcbc'), 0.3), 44, 92);
+  S.hemi.color.set(theme.light).lerp(C('#ffffff'), 0.45); S.hemi.groundColor.set(shade(theme.ground, 0.7)).lerp(C('#a08060'), 0.3);
   const dark = ['cave', 'star', 'volcano', 'deep', 'abyss', 'nebula'].includes(map.theme);
   S.hemi.intensity = dark ? 1.05 : 1.15;
   S.sun.color.set(theme.light).lerp(C('#fff4e0'), 0.45); S.sun.intensity = map.theme === 'cave' ? 1.5 : dark ? 1.7 : 2.6;
@@ -1066,14 +1109,37 @@ function auraTick(e, kind, dt, moving) {
     o.material.opacity = t > 0.6 ? (1 - t) / 0.4 : 1;
   });
 }
+const blushTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 2, 32, 32, 30); gr.addColorStop(0, 'rgba(255,120,150,0.95)'); gr.addColorStop(1, 'rgba(255,120,150,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+/** 펫을 귀엽게: 파스텔 색 · 볼터치 · 반짝이는 눈빛 · 동글동글 크기 */
+function cutifyPet(M) {
+  M.inner.traverse((o) => { if (o.isMesh && o.material && o.material.color) { o.material = o.material.clone(); o.material.color.lerp(new THREE.Color('#fff4ec'), 0.22); } });
+  M.inner.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(M.inner), sz = bb.getSize(new THREE.Vector3());
+  const deco = new THREE.Group();
+  // 볼터치 두 개 (앞쪽 = +x)
+  for (const side of [-1, 1]) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: blushTex, transparent: true, depthWrite: false, opacity: 0.8 }));
+    sp.position.set(bb.max.x + 0.02, bb.min.y + sz.y * 0.5, side * sz.z * 0.28); sp.scale.set(sz.y * 0.26, sz.y * 0.16, 1); deco.add(sp);
+  }
+  // 머리 위 작은 반짝이
+  const st = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex, color: '#fff2a0', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  st.position.set(0, bb.max.y + 0.15, 0); st.scale.setScalar(0.3); deco.add(st);
+  return { deco, star: st, h: sz.y };
+}
 function makePet(k, x, y) {
   if (!k || k === 'none' || !A.ready) return null;
-  const M = makeMob({ id: k, size: k === 'hawk' ? 0.55 : 0.42 });
+  const M = makeMob({ id: k, size: k === 'hawk' ? 0.55 : 0.46 });
   if (!M) return null;
-  const root = new THREE.Group(); root.add(M.inner); root.position.set(x - 1, 0, y);
+  const root = new THREE.Group(), body = new THREE.Group();
+  body.add(M.inner); root.add(body); root.position.set(x - 1, 0, y);
+  const cu = cutifyPet(M); body.add(cu.deco);
   const sh = shadowDisc(0.25); root.add(sh);
   S.dyn.add(root);
-  return { ...M, root, x: x - 1, y, f: 0, fly: ['hawk', 'bat', 'wraith', 'starsp', 'voidb'].includes(k), sp: 0 };
+  return { ...M, root, body, cu, x: x - 1, y, f: 0, fly: ['hawk', 'bat', 'wraith', 'starsp', 'voidb'].includes(k), sp: 0, emo: 4 + Math.random() * 6 };
 }
 function petTick(P, e, dt, now) {
   // 주인 뒤쪽 옆에서 졸졸 따라옴
@@ -1083,8 +1149,19 @@ function petTick(P, e, dt, now) {
   if (d > 12) { P.x = tx; P.y = ty; }
   else if (moving) { const v = Math.min(d, dt * Math.max(3, d * 4.5)); P.x += (dx / d) * v; P.y += (dy / d) * v; P.f = Math.atan2(dy, dx); }
   else P.f += (Math.atan2(e.y - P.y, e.x - P.x) - P.f) * Math.min(1, dt * 3);
-  P.root.position.set(P.x, P.fly ? 0.9 + Math.sin(now * 3) * 0.15 : Math.abs(Math.sin(now * 9)) * (moving ? 0.12 : 0), P.y);
+  // 통통 튀는 걸음 + 착지할 때 찌그러짐, 가만히 있을 땐 숨쉬듯 말랑말랑
+  const hop = Math.abs(Math.sin(now * 9));
+  P.root.position.set(P.x, P.fly ? 0.9 + Math.sin(now * 3) * 0.15 : hop * (moving ? 0.22 : 0), P.y);
   P.root.rotation.y = -P.f;
+  if (P.body) {
+    const sq = moving && !P.fly ? 1 + (hop < 0.25 ? (0.25 - hop) * 0.9 : -hop * 0.06) : 1 + Math.sin(now * 2.6) * 0.045;
+    P.body.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
+    if (!moving) P.body.rotation.z = Math.sin(now * 1.7) * 0.08; else P.body.rotation.z = 0;
+  }
+  if (P.cu) { const t = (now * 0.8) % 3; P.cu.star.material.opacity = t < 0.6 ? Math.sin(t / 0.6 * Math.PI) : 0; P.cu.star.material.rotation = now * 2; }
+  // 가끔 하트 · 음표를 띄움
+  P.emo -= dt;
+  if (P.emo <= 0) { P.emo = 6 + Math.random() * 8; text(P.x, 1.3 + (P.fly ? 0.9 : 0), P.y, ['💗', '🎵', '✨', '💤'][Math.floor(Math.random() * (moving ? 3 : 4))], '#fff', { size: 18, life: 1.4, vy: 0.8, outline: 'rgba(0,0,0,0)' }); }
   if (P.ctl) P.ctl.update(dt, moving);
 }
 function fxObj(obj, life, upd) { S.dyn.add(obj); S.fxo.push({ obj, life, t: 0, upd }); upd(0, obj); return obj; }
@@ -1622,8 +1699,8 @@ function preview(canvas, base, cls, look, eq) {
     const root = new THREE.Group(); root.add(H.inner); root.rotation.y = -Math.PI / 2 + 0.5;
     PV.scene.add(root); PV.hero = { ...H, root, t: 0 };
     PV.petK = look.pet;
-    const PM = look.pet && look.pet !== 'none' ? makeMob({ id: look.pet, size: look.pet === 'hawk' ? 0.55 : 0.42 }) : null;
-    if (PM) { const pr = new THREE.Group(); pr.add(PM.inner); pr.position.set(0.95, 0, 0.35); pr.rotation.y = -Math.PI / 2 - 0.4; PV.scene.add(pr); PV.pet = { ...PM, root: pr }; }
+    const PM = look.pet && look.pet !== 'none' ? makeMob({ id: look.pet, size: look.pet === 'hawk' ? 0.55 : 0.46 }) : null;
+    if (PM) { const pr = new THREE.Group(); pr.add(PM.inner); pr.add(cutifyPet(PM).deco); pr.position.set(0.95, 0, 0.35); pr.rotation.y = -Math.PI / 2 - 0.4; PV.scene.add(pr); PV.pet = { ...PM, root: pr }; }
     H.ctl.trigger('cheer');
   }
   const w = canvas.clientWidth || 220, h = canvas.clientHeight || 260;
