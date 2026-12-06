@@ -814,6 +814,7 @@ function update(v, meId) {
         root.position.set(x, 0, y);
         S.dyn.add(root);
         e = { ...M, root, tilt, shadowM, model: true, def, x, y, f, an, animT: 9, born: 0, hitT: 9, float: def.fly && !M.hero };
+        { const bb = new THREE.Box3().setFromObject(M.inner); e.topH = Number.isFinite(bb.max.y) ? Math.min(6, Math.max(1.1, bb.max.y)) : null; }
         if (M.glow) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: M.glow, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false })); sp.scale.setScalar(2.2 * (def.size || 1)); sp.position.y = 0.9 * (def.size || 1); tilt.add(sp); e.glowSp = sp; }
       } else {
         const B = buildMob(def, !!ally);
@@ -1229,20 +1230,30 @@ function drawOverlay(dt) {
     const icon = { shop: '💰', master: '🎓', warp: '✨', story: '💬' }[n.n.role];
     g.font = '20px sans-serif'; g.fillText(icon, sx, sy - 20 + Math.sin(performance.now() / 300) * 3);
   }
-  // 몬스터 HP
+  // 몬스터 이름 · 레벨 · HP (항상 표시)
+  const myLv = S.players.get(S.meId)?.d?.lv || 1;
   for (const e of S.mobs.values()) {
     if (e.def.boss) continue;
-    const [sx, sy, sz] = project(e.x, (e.float ? 2.2 : 1.6) * e.def.size + 0.3, e.y); if (sz > 1) continue;
-    if (e.ally) { g.font = '12px Jua, sans-serif'; g.fillStyle = '#b0e0ff'; g.fillText(e.def.name, sx, sy - 4); bar(g, sx, sy, 34, 3, e.hp / e.mhp, '#70c0ff'); continue; }
-    if (e.hp < e.mhp || e.hitT < 3) {
-      bar(g, sx, sy, 44, 5, e.hp / e.mhp, '#e84848');
-      g.font = '11px Jua, sans-serif'; g.fillStyle = '#fff'; g.lineWidth = 3; g.strokeStyle = '#000';
-      const label = `Lv.${e.lv} ${e.def.name}`; g.strokeText(label, sx, sy - 4); g.fillText(label, sx, sy - 4);
-    }
+    const top = e.topH != null ? e.topH + (e.float ? 0.6 : 0) + 0.25 : (e.float ? 2.2 : 1.6) * e.def.size + 0.3;
+    const [sx, sy, sz] = project(e.x, top, e.y); if (sz > 1) continue;
+    if (e.ally) { g.font = '12px Jua, sans-serif'; g.lineWidth = 3; g.strokeStyle = '#000'; g.strokeText(e.def.name, sx, sy - 4); g.fillStyle = '#b0e0ff'; g.fillText(e.def.name, sx, sy - 4); bar(g, sx, sy, 34, 3, e.hp / e.mhp, '#70c0ff'); continue; }
+    // 레벨 차이에 따라 색: 높으면 빨강, 비슷하면 흰색, 낮으면 회색
+    const dl = e.lv - myLv;
+    const lvCol = dl >= 5 ? '#ff6a5a' : dl >= 2 ? '#ffb060' : dl <= -6 ? '#a8a8a8' : '#ffffff';
+    g.font = '12px Jua, sans-serif'; g.lineWidth = 3; g.strokeStyle = '#120a10';
+    const lvT = `Lv.${e.lv}`, nmT = ` ${e.def.name}`;
+    const wl = g.measureText(lvT).width, wn = g.measureText(nmT).width, x0 = sx - (wl + wn) / 2;
+    g.textAlign = 'left';
+    g.strokeText(lvT, x0, sy - 5); g.fillStyle = lvCol; g.fillText(lvT, x0, sy - 5);
+    g.strokeText(nmT, x0 + wl, sy - 5); g.fillStyle = '#ffeedd'; g.fillText(nmT, x0 + wl, sy - 5);
+    g.textAlign = 'center';
+    const f = e.hp / e.mhp;
+    bar(g, sx, sy, 52, 6, f, f > 0.5 ? '#e84848' : f > 0.25 ? '#f08030' : '#ffcc30');
+    if (e.hp < e.mhp) { g.font = '10px Jua, sans-serif'; g.lineWidth = 3; g.strokeStyle = '#000'; const ht = `${Math.max(0, Math.ceil(e.hp))} / ${e.mhp}`; g.strokeText(ht, sx, sy + 17); g.fillStyle = '#fff'; g.fillText(ht, sx, sy + 17); }
     const st = e.st || 0;
-    if (st & 1) { g.font = '16px sans-serif'; g.fillText('💫', sx, sy - 18); }
-    else if (st & 2) { g.font = '16px sans-serif'; g.fillText('🧊', sx, sy - 18); }
-    else if (st & 32) { g.font = '16px sans-serif'; g.fillText('🕸', sx, sy - 18); }
+    if (st & 1) { g.font = '16px sans-serif'; g.fillText('💫', sx, sy - 24); }
+    else if (st & 2) { g.font = '16px sans-serif'; g.fillText('🧊', sx, sy - 24); }
+    else if (st & 32) { g.font = '16px sans-serif'; g.fillText('🕸', sx, sy - 24); }
     if (st & 64) { g.font = '14px sans-serif'; g.fillText('❌', sx + 28, sy + 4); }
   }
   // 플레이어 이름 · HP

@@ -306,7 +306,7 @@ function onFrame(dt) {
     else if (!blocked(app.local.x, ny)) app.local.y = ny;
     if (!atk) app.local.f = Math.atan2(my, mx);
   }
-  if (atk && app.local) app.local.f = Math.atan2(app.aim.y - app.local.y, app.aim.x - app.local.x);
+  if (atk && app.local) { const t = autoTarget() || app.aim; app.local.f = Math.atan2(t.y - app.local.y, t.x - app.local.x); }
   // 서버로 보내기 (바뀌었거나 0.1초마다)
   const key = `${mx.toFixed(2)},${my.toFixed(2)},${atk ? 1 : 0}`;
   const now = performance.now();
@@ -315,7 +315,15 @@ function onFrame(dt) {
     send({ t: 'in', mx, my, ax: Math.round(app.aim.x * 10) / 10, ay: Math.round(app.aim.y * 10) / 10, atk });
   }
 }
-function nearFoe() { return app.v.ms.some((m) => !m[10] && Math.hypot(m[2] - app.aim.x, m[3] - app.aim.y) < 2); }
+function nearFoe() { return !!autoTarget() || app.v.ms.some((m) => !m[10] && Math.hypot(m[2] - app.aim.x, m[3] - app.aim.y) < 2); }
+/** 기본 공격 자동 조준: 사거리 안에서 가장 가까운 몬스터 (서버의 autoAimRange와 같은 거리) */
+function autoTarget() {
+  const me = app.local || app.v?.me, B = app.cat.base[app.sheet?.base]?.basic;
+  if (!me || !B || !app.v) return null;
+  let best = null, bd = B.kind === 'arc' ? B.range + 1.2 : B.range;
+  for (const m of app.v.ms) { if (m[10]) continue; const d = Math.hypot(m[2] - me.x, m[3] - me.y); if (d < bd) { bd = d; best = { x: m[2], y: m[3] }; } }
+  return best;
+}
 function blocked(x, y) {
   const map = app.cat.maps[app.zone];
   if (!map) return false;

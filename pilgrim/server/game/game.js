@@ -91,6 +91,9 @@ function calcStats(c) {
 }
 
 // ───────────── 월드 ─────────────
+/** 기본 공격 자동 조준 거리: 근접은 사거리보다 조금 넓게, 원거리는 사거리만큼 */
+const autoAimRange = (B) => (B.kind === 'arc' ? B.range + 1.2 : B.range);
+
 class World {
   constructor() {
     this.time = 0;
@@ -816,9 +819,12 @@ class World {
       const aspd = p.S.aspd * (1 + this.buffSum(p, 'aspd'));
       p.atkCd = this.time + 0.62 / aspd;
       p.slowMove = this.time + 0.3;
-      p.f = Math.atan2(p.inp.ay - p.y, p.inp.ax - p.x);
+      // 가까운 적 자동 조준 (없으면 마우스 방향)
+      const tg = this.nearestFoe(z, 'ally', p.x, p.y, autoAimRange(B));
+      const ax = tg ? tg.x : p.inp.ax, ay = tg ? tg.y : p.inp.ay;
+      p.f = Math.atan2(ay - p.y, ax - p.x);
       p.an++; p.ak = B.kind === 'arc' ? 'swing' : D.BASE[c.base].weapon === 'bow' ? 'shoot' : 'cast';
-      this.cast(z, p, { ...B, id: 'basic' }, 1, p.inp.ax, p.inp.ay);
+      this.cast(z, p, { ...B, id: 'basic' }, 1, ax, ay);
       p.combatUntil = this.time + 5;
     }
     // 물건 줍기

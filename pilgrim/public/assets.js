@@ -206,7 +206,8 @@ export function makeHero({ body, r, l, st, cloth, tint, hideHat, scale = 0.78, e
   });
   // 원래 들고 있던 물건 · 모자 정리
   for (const slot of ['handslotl', 'handslotr']) { const hs = model.getObjectByName(slot); if (hs) for (const c of [...hs.children]) hs.remove(c); }
-  if (hideHat) model.traverse((o) => { if (/_Hat$/.test(o.name)) o.visible = false; });
+  // 마법사 모자는 챙이 넓어서 위에서 보면 몸을 가려요 → 조금 작게
+  model.traverse((o) => { if (/_Hat$/.test(o.name)) { if (hideHat) o.visible = false; else o.scale.multiplyScalar(0.72); } });
   const attach = (slot, name) => {
     const tpl = name && A.gear[name]; const hs = model.getObjectByName(slot);
     if (!tpl || !hs) return null;
