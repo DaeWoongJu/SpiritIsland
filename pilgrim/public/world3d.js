@@ -264,7 +264,7 @@ const SHADOW_MAT = new THREE.MeshBasicMaterial({ color: '#000', transparent: tru
 function shadowDisc(r) { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 16), SHADOW_MAT); m.rotation.x = -Math.PI / 2; m.position.y = 0.02; return m; }
 
 /** 바닥에 풀포기 흩뿌리기 (길 · 소품 자리는 피함) */
-const GRASS = { town: ['#78b048', '#a8d068'], forest: ['#5a9838', '#90c058'], hill: ['#90a848', '#c8c870'], abbey: ['#788860', '#a0a880'], canyon: ['#a87048', '#c89060'], star: ['#8068c8', '#b8a0f0'] };
+const GRASS = { harbor: ['#a8b868', '#c8d088'], swamp: ['#4a7040', '#6a8850'], desert: ['#c8a860', '#e0c078'], sky: ['#a8d8a8', '#d0f0c8'], dream: ['#e0a0e8', '#f8c8ff'], volcano: ['#6a3a28', '#a04828'], town: ['#78b048', '#a8d068'], forest: ['#5a9838', '#90c058'], hill: ['#90a848', '#c8c870'], abbey: ['#788860', '#a0a880'], canyon: ['#a87048', '#c89060'], star: ['#8068c8', '#b8a0f0'] };
 function addGrass(grp, map, theme, rnd) {
   const cols = GRASS[map.theme]; if (!cols) return;
   const blade = (a) => { const g = new THREE.ConeGeometry(0.07, 0.55, 3); g.translate(0, 0.27, 0); g.rotateZ(0.25); g.rotateY(a); return g; };
@@ -625,8 +625,9 @@ function setZone(zid) {
   S.scene.background = C(theme.sky);
   S.scene.fog = new THREE.Fog(theme.fog, 46, 95);
   S.hemi.color.set(theme.light).lerp(C('#ffffff'), 0.45); S.hemi.groundColor.set(shade(theme.ground, 0.7));
-  S.hemi.intensity = map.theme === 'cave' || map.theme === 'star' ? 1.05 : 1.15;
-  S.sun.color.set(theme.light).lerp(C('#fff4e0'), 0.45); S.sun.intensity = map.theme === 'cave' ? 1.5 : map.theme === 'star' ? 1.7 : 2.6;
+  const dark = ['cave', 'star', 'volcano'].includes(map.theme);
+  S.hemi.intensity = dark ? 1.05 : 1.15;
+  S.sun.color.set(theme.light).lerp(C('#fff4e0'), 0.45); S.sun.intensity = map.theme === 'cave' ? 1.5 : dark ? 1.7 : 2.6;
   // 바깥 땅 + 지역 바닥
   const outer = new THREE.Mesh(new THREE.PlaneGeometry(map.w + 120, map.h + 120), new THREE.MeshLambertMaterial({ color: shade(theme.ground, 0.75) }));
   outer.rotation.x = -Math.PI / 2; outer.position.set(map.w / 2, -0.05, map.h / 2); outer.receiveShadow = true; grp.add(outer);
@@ -674,6 +675,7 @@ function setZone(zid) {
   S.npcs = [];
   if (map.town) {
     for (const n of cat.npcs) {
+      if ((n.z || 0) !== zid) continue;
       if (n.statue) {
         const base = M4([n.x, 0, n.y]);
         for (const [geo, col, pos, rot, sc] of [[Cyl(1.0, 1.2, 0.5, 8), '#b8b0a8', [0, 0.25, 0]], [Cyl(0.6, 0.7, 0.6, 8), '#c8c0b8', [0, 0.8, 0]], [Oct(0.6), '#fff0a0', [0, 2.2, 0], [0, 0.4, 0], [0.8, 1.3, 0.8]]]) geos.push(colored(geo, col, base.clone().multiply(M4(pos, rot || [0, 0, 0], sc || 1))));
@@ -742,7 +744,7 @@ function setZone(zid) {
   const n = 140, pos = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) { pos[i * 3] = rnd() * map.w; pos[i * 3 + 1] = 0.5 + rnd() * 5; pos[i * 3 + 2] = rnd() * map.h; }
   motes.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const moteCol = { forest: '#f8ffb0', hill: '#ffffff', abbey: '#c0d0ff', cave: '#80e8ff', canyon: '#ffa060', snow: '#ffffff', star: '#e0c8ff', town: '#fff0c0' }[map.theme];
+  const moteCol = { forest: '#f8ffb0', hill: '#ffffff', abbey: '#c0d0ff', cave: '#80e8ff', canyon: '#ffa060', snow: '#ffffff', star: '#e0c8ff', town: '#fff0c0', harbor: '#e0f0ff', swamp: '#c0ff90', desert: '#fff0a0', sky: '#ffffff', volcano: '#ff8040', dream: '#ffc0f0' }[map.theme];
   S.motes = new THREE.Points(motes, new THREE.PointsMaterial({ color: moteCol, size: 0.18, map: glowTex, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
   grp.add(S.motes); S.fxStatic.push(S.motes);
   S.map = map;
@@ -869,7 +871,7 @@ function update(v, meId) {
   const seenG = new Set();
   for (const [id, x, y, r, c, k, mob, heal] of v.gz) {
     seenG.add(id);
-    if (S.gzs.has(id)) continue;
+    if (S.gzs.has(id)) { const g = S.gzs.get(id); g.tx = x; g.ty = y; continue; }
     const obj = new THREE.Group(); obj.position.set(x, 0.05, y);
     if (k === 'trap') {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 0.15, 8), lam(c)); m.position.y = 0.07; obj.add(m);
@@ -882,7 +884,12 @@ function update(v, meId) {
       obj.userData.spin = inner;
     }
     S.dyn.add(obj);
-    S.gzs.set(id, { obj, x, y, r, c, heal, k });
+    if (k === 'orbit') { // 몸을 도는 칼날·구슬
+      const ring = new THREE.Group();
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: c, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); sp.scale.setScalar(0.9); sp.position.set(Math.cos(a) * r * 0.8, 1.0, Math.sin(a) * r * 0.8); ring.add(sp); const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.14), new THREE.MeshBasicMaterial({ color: '#ffffff' })); core.position.copy(sp.position); ring.add(core); }
+      obj.add(ring); obj.userData.orb = ring;
+    }
+    S.gzs.set(id, { obj, x, y, tx: x, ty: y, r, c, heal, k });
   }
   for (const [id, e] of S.gzs) if (!seenG.has(id)) { S.dyn.remove(e.obj); S.gzs.delete(id); }
   // 경고 표시 (빨간 장판)
@@ -1183,6 +1190,7 @@ function effect(f) {
     }
     case 'beam': beamLine(f.x, f.y, f.x2, f.y2, f.c, { y: 1.1, jag: 0.6 }); if (Snd) Snd.play('zap'); break;
     case 'buff': { const p = entPos(f.id); if (p) { ring(p.x, p.z, 1.3, f.c, { life: 0.7, y: 0.1 }); pillar(p.x, p.z, 0.9, 3.5, f.c, 0.7); magicCircle(p.x, p.z, 1.2, f.c, 0.9); for (let i = 0; i < 10; i++) { const a = i * 0.63; particle(p.x + Math.cos(a) * 0.8, 0.2, p.z + Math.sin(a) * 0.8, f.c, { vy: 2.5, grav: -0.5, life: 0.9, size: 0.35 }); } } if (Snd) Snd.play('buff'); break; }
+    case 'combo': { const p = entPos(f.id); if (p) { if (f.fin) { ring(p.x, p.z, 1.6, '#ffd040', { life: 0.35, y: 0.3 }); } else { S.comboTxt = { id: f.id, n: f.n, name: f.name, t: performance.now() / 1000 }; ring(p.x, p.z, 2.0, '#ffd040', { life: 0.45, y: 0.2 }); for (let i = 0; i < 12; i++) { const a = i * 0.52; particle(p.x + Math.cos(a) * 0.5, 0.8, p.z + Math.sin(a) * 0.5, '#ffe080', { vx: Math.cos(a) * 3, vz: Math.sin(a) * 3, vy: 1.5, life: 0.4, size: 0.35 }); } S.hitStop = Math.max(S.hitStop, 0.05); } } break; }
     case 'emote': { const pe = S.players.get(f.id); if (pe) pe.emote = { ch: f.e, t: performance.now() / 1000 }; break; }
     case 'lvup': {
       const p = entPos(f.id);
@@ -1297,7 +1305,7 @@ function frame() {
   }
   // 투사체
   for (const e of S.projs.values()) { e.x += (e.tx - e.x) * Math.min(1, k * 1.6); e.y += (e.ty - e.y) * Math.min(1, k * 1.6); e.obj.position.set(e.x, 1.0, e.y); if (Math.random() < dt * 45) particle(e.x, 1.0, e.y, e.c || '#ffffff', { vy: 0.2, grav: 0, life: 0.28, size: e.big ? 0.9 : 0.5 }); }
-  for (const e of S.gzs.values()) { if (e.obj.userData.spin) e.obj.userData.spin.rotation.z += dt * 1.5; if (Math.random() < dt * 14 * e.r / 3) { const a = Math.random() * 6.28, r = Math.random() * e.r; particle(e.x + Math.cos(a) * r, 0.1, e.y + Math.sin(a) * r, e.c, { vy: e.heal ? 1.5 : 2.5, grav: -0.5, life: 0.9, size: 0.3 }); } }
+  for (const e of S.gzs.values()) { if (e.tx !== undefined && (e.tx !== e.x || e.ty !== e.y)) { e.x += (e.tx - e.x) * Math.min(1, dt * 16); e.y += (e.ty - e.y) * Math.min(1, dt * 16); e.obj.position.x = e.x; e.obj.position.z = e.y; } if (e.obj.userData.orb) e.obj.userData.orb.rotation.y += dt * 6; if (e.obj.userData.spin) e.obj.userData.spin.rotation.z += dt * 1.5; if (Math.random() < dt * 14 * e.r / 3) { const a = Math.random() * 6.28, r = Math.random() * e.r; particle(e.x + Math.cos(a) * r, 0.1, e.y + Math.sin(a) * r, e.c, { vy: e.heal ? 1.5 : 2.5, grav: -0.5, life: 0.9, size: 0.3 }); } }
   for (const e of S.warns.values()) { const p = Math.max(0.02, Math.min(1, e.prog + dt)); e.prog = p; if (e.k === 'circle') e.inn.scale.setScalar(p); else e.inn.scale.set(p, 1, 1); }
   for (const e of S.drops.values()) { const t = Math.min(1, (performance.now() - e.born) / 400); e.bag.position.y = 0.3 + Math.sin(t * Math.PI) * 0.9 + Math.sin(now * 3 + e.y0) * 0.05; e.bag.rotation.y += dt; }
   for (const p of S.portals) { p.disc.material.opacity = 0.8 + Math.sin(now * 3) * 0.12; p.disc.rotation.z = -now * 1.5; p.ring.rotation.z = now * 0.6; if (Math.random() < dt * 6) particle(p.pt.x + (Math.random() - 0.5) * 2, 0.3, p.pt.y + (Math.random() - 0.5) * 2, '#c0b0ff', { vy: 2, grav: -0.5, life: 1.2, size: 0.3 }); }
@@ -1481,6 +1489,7 @@ function drawOverlay(dt) {
     g.strokeText(nm, sx, sy - 8); g.fillStyle = col; g.fillText(nm, sx, sy - 8);
     const tt = d.look && d.look.title && S.cat.style?.items.title[d.look.title];
     if (tt && d.look.title !== 'none') { g.font = '12px Jua, sans-serif'; g.lineWidth = 3; const tx = `「${tt.n}」`; g.strokeText(tx, sx, sy - 24); g.fillStyle = tt.p < 0 ? '#ffd860' : '#c8e8ff'; g.fillText(tx, sx, sy - 24); }
+    if (S.comboTxt && S.comboTxt.id === id && performance.now() / 1000 - S.comboTxt.t < 0.9) { const a = performance.now() / 1000 - S.comboTxt.t; g.save(); g.globalAlpha = a > 0.6 ? (0.9 - a) / 0.3 : 1; g.font = `${Math.round(22 - a * 6)}px Jua, sans-serif`; g.lineWidth = 4; g.strokeStyle = '#6a2000'; const tx = `${S.comboTxt.n}단! ${S.comboTxt.name || ''}`; g.strokeText(tx, sx, sy - 60 - a * 20); g.fillStyle = '#ffd040'; g.fillText(tx, sx, sy - 60 - a * 20); g.restore(); }
     if (e.emote && performance.now() / 1000 - e.emote.t < 2.6) { const a = performance.now() / 1000 - e.emote.t, up = Math.min(1, a * 6); g.save(); g.globalAlpha = a > 2.2 ? (2.6 - a) / 0.4 : 1; g.font = `${Math.round(18 + up * 14)}px sans-serif`; g.fillText(e.emote.ch, sx, sy - 44 - up * 8 + Math.sin(a * 6) * 2); g.restore(); }
     if (id !== S.meId) bar(g, sx, sy - 2, 46, 5, d.hp / d.mhp, '#58d868');
     if (d.sh) { g.font = '14px sans-serif'; g.fillText('🛡', sx + 34, sy - 4); }

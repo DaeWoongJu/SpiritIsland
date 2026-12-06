@@ -3,7 +3,7 @@
 // 모두 이 게임을 위해 새로 만든 설정입니다.
 
 // ───────────── 기본 수치 ─────────────
-const MAX_LV = 60;
+const MAX_LV = 110;
 const CLASS_MAX = 10; // 한 랭크의 클래스 레벨 최대
 const MAX_RANK = 4;
 const SKILL_MAX = 5;
@@ -18,7 +18,8 @@ const STAT_DESC = {
 };
 
 /** 다음 레벨까지 필요한 경험치 */
-const expNeed = (lv) => Math.round(30 + lv * lv * 4.5);
+// 15레벨부터 점점 더 많이 필요해요 (60레벨에서 약 2배, 100레벨에서 약 3배) — 진득하게 올라가는 맛
+const expNeed = (lv) => Math.round((30 + lv * lv * 4.5) * (1 + Math.max(0, lv - 15) * 0.025));
 /** 클래스 경험치: 랭크가 높을수록 많이 필요 */
 const classNeed = (rank, clv) => { const eq = 15 * (rank - 1) + clv * 1.5; return Math.round((30 + eq * eq * 4.5) * 0.75); };
 
@@ -154,60 +155,199 @@ const CLASSES = {
     S('or_angel', '수호 천사', '😇', { kind: 'buff', party: true, sp: 26, cd: 40, buff: { shield: 1.4 }, buffDur: 12, color: '#fff8d0', desc: '나와 동료에게 큰 보호막을 씌웁니다.' }),
   ] },
 };
-// ── 3·4랭크: 2랭크에서 고른 길을 그대로 이어 올라가는 상위 클래스 ──
-// [3랭크 이름, 설명, 스킬 이름 3개], [4랭크 …] — 스킬은 2랭크 스킬을 더 강하게 다듬은 것
+// ── 3·4랭크: 2랭크에서 고른 길을 이어 올라가는 상위 클래스 (스킬은 모두 새것) ──
+// combo: 같은 스킬을 다시 누르면 이어지는 2·3단계 (연속기)
+const ST = (name, o) => ({ name, ...o });
 const UPGRADES = {
-  guardian: [['성기사', '빛의 가호로 동료를 지키는 기사.', ['심판의 방패', '성스러운 맹세', '불굴의 성벽']], ['수호 성자', '무너지지 않는 전설의 수호자.', ['천벌의 방패', '영원의 서약', '금강 성채']]],
-  berserker: [['파괴자', '피에 굶주린 전사.', ['피의 회오리', '피의 광기', '대지 붕괴']], ['전쟁의 화신', '전장을 휩쓰는 폭풍.', ['멸살 선풍', '광신의 각성', '천지 개벽']]],
-  lancer: [['용기사', '용의 힘을 담은 창의 기사.', ['용아 관통', '용창 투척', '용의 돌격']], ['천룡기사', '하늘을 가르는 창.', ['천룡섬', '천룡창', '천룡 돌파']]],
-  dancer: [['검성', '칼끝이 춤추는 검의 명인.', ['천검 폭풍', '그림자 난무', '혈화 베기']], ['검신', '보이지 않는 칼날.', ['만검 폭풍', '무영살', '혈우 난무']]],
-  pyro: [['업화술사', '꺼지지 않는 업화를 다루는 마법사.', ['업화구', '화염 폭주', '대유성']], ['화염의 군주', '불꽃 그 자체가 된 대마법사.', ['지옥불 구', '연옥의 불기둥', '종말의 운석']]],
-  cryo: [['혹한술사', '모든 것을 얼리는 혹한의 마법사.', ['빙하 창', '절대 영도', '대빙설']], ['빙결의 군주', '영원한 겨울을 부르는 대마법사.', ['영원 빙창', '빙하기', '만년 설풍']]],
-  storm: [['뇌격술사', '번개를 부리는 마법사.', ['뇌룡 연쇄', '천둥 낙뢰', '뇌운의 장']], ['뇌제', '하늘의 벼락을 다스리는 대마법사.', ['천뢰 연쇄', '신의 낙뢰', '폭풍의 눈']]],
-  necro: [['사령술사', '망자를 이끄는 마법사.', ['해골 기사 소환', '저주 뼈창', '영혼 흡수']], ['죽음의 군주', '죽음을 다스리는 대마법사.', ['망자의 군단', '멸망의 뼈창', '생명 강탈']]],
-  sniper: [['명사수', '한 발도 빗나가지 않는 궁수.', ['정밀 저격', '철갑 관통', '치명 표식']], ['신궁', '전설로 불리는 활의 신.', ['일격필살', '천공 관통', '사신의 표식']]],
-  trapper: [['함정 장인', '덫으로 전장을 지배하는 사냥꾼.', ['독가시 덫', '화약 덫', '강철 그물']], ['사냥의 지배자', '어떤 짐승도 빠져나가지 못한다.', ['지옥 가시밭', '대폭발 덫', '사냥꾼의 올가미']]],
-  falconer: [['매의 주인', '매 무리와 함께 싸우는 사냥꾼.', ['매 무리 부르기', '맹금 급습', '야성 본능']], ['하늘의 왕', '하늘의 모든 새가 따르는 사냥꾼.', ['폭풍 매 떼', '천공 급습', '하늘의 눈']]],
-  rainer: [['폭우 사수', '화살을 폭우처럼 쏟아붓는 궁수.', ['폭우 화살', '확산 사격', '질풍 속사']], ['천궁', '하늘을 화살로 뒤덮는 궁수.', ['천벌의 화살비', '만궁 난사', '신속']]],
-  priest: [['대사제', '큰 빛으로 동료를 살리는 사제.', ['성광 치유', '대부활', '대성역']], ['빛의 성자', '기적을 일으키는 성자.', ['기적', '영광의 부활', '천상의 성역']]],
-  monk: [['권사', '주먹 하나로 바위를 깨는 수도승.', ['백렬권', '기공파', '철갑신공']], ['권성', '하늘을 무너뜨리는 주먹.', ['천붕권', '파천장', '불괴신']]],
-  exorcist: [['대퇴마사', '어둠을 몰아내는 퇴마사.', ['대퇴마진', '정화의 업화', '봉인의 부적']], ['파사의 현자', '모든 악을 물리치는 현자.', ['천라퇴마진', '신성한 정화', '만겁 봉인']]],
-  oracle: [['대예언자', '운명을 읽는 예언자.', ['대신탁', '운명의 사슬', '대천사의 날개']], ['운명의 주관자', '운명을 다시 쓰는 예언자.', ['천명', '운명 절단', '대천사 강림']]],
+  guardian: [['성기사', '빛의 가호로 동료를 지키는 기사. 연속 방패술과 성역.', [
+    S('gd3_judge', '심판의 방패 (3연격)', '⚔', { kind: 'arc', dmg: 'p', mult: 2.6, range: 2.8, angle: 120, sp: 18, cd: 9, status: { stun: 0.8 }, color: '#c0e0ff', desc: '방패 강타 → 방패 돌진 → 심판의 빛 폭발로 이어지는 3연속 기술. 키를 다시 누르면 이어져요.',
+      combo: [ST('방패 돌진', { kind: 'dash', mult: 2.8, dist: 5, width: 1.8, color: '#a0d0ff' }), ST('심판의 빛', { kind: 'nova', mult: 4.2, radius: 3.8, status: { stun: 1.5 }, color: '#ffffff' })] }),
+    S('gd3_vow', '성스러운 맹세', '✝', { kind: 'buff', party: true, sp: 26, cd: 35, buff: { def: 0.45, mdef: 0.45, regen: 0.02 }, buffDur: 25, color: '#a0c8ff', desc: '나와 동료의 방어를 크게 높이고 HP가 조금씩 차오릅니다.' }),
+    S('gd3_brand', '신성 낙인', '🔱', { kind: 'circle', dmg: 'm', mult: 3.2, range: 8, radius: 3.4, delay: 0.4, sp: 22, cd: 16, status: { stun: 1.2 }, leave: { radius: 3.4, dur: 6, tick: 0.5, mult: 0.25, color: '#fff0a0' }, color: '#ffe890', desc: '빛의 낙인을 찍어 적을 기절시키고, 6초 동안 성스러운 땅을 남깁니다.' }),
+  ]], ['수호 성자', '무너지지 않는 전설의 수호자. 하늘의 망치와 성채.', [
+    S('gd4_hammer', '천벌의 망치', '🔨', { kind: 'circle', dmg: 'p', mult: 8.5, range: 9, radius: 4.2, delay: 0.7, sp: 30, cd: 18, status: { stun: 2 }, color: '#fff4c0', desc: '하늘에서 거대한 빛의 망치가 떨어져 넓은 범위를 내려칩니다.' }),
+    S('gd4_aegis', '불멸의 서약', '🛡', { kind: 'buff', party: true, sp: 30, cd: 45, buff: { shield: 2.2, dmgRed: 0.2 }, buffDur: 12, color: '#d0e8ff', desc: '나와 동료에게 아주 큰 보호막을 씌우고 받는 피해를 20% 줄입니다.' }),
+    S('gd4_fort', '빛의 성채', '🏰', { kind: 'orbit', dmg: 'm', mult: 1.1, radius: 4.2, dur: 8, tick: 0.5, sp: 30, cd: 30, pull: 1.2, buff: { dmgRed: 0.4 }, buffDur: 8, color: '#a0c8ff', desc: '8초 동안 나를 중심으로 성채를 세워 적을 끌어당기며 계속 치고, 받는 피해를 40% 줄입니다.' }),
+  ]]],
+  berserker: [['파괴자', '피에 굶주린 전사. 피를 마시며 싸웁니다.', [
+    S('bk3_rend', '피의 회오리 (3연격)', '🌪', { kind: 'nova', dmg: 'p', mult: 1.4, radius: 3.4, hits: 3, interval: 0.2, sp: 20, cd: 9, color: '#ff6050', desc: '회오리 베기 → 포효 돌진 → 대지 내려찍기의 3연속 기술.',
+      combo: [ST('포효 돌진', { kind: 'dash', mult: 3.0, dist: 7, width: 2, hits: 1, color: '#ff8060' }), ST('대지 내려찍기', { kind: 'line', mult: 5.5, len: 9, width: 3, delay: 0.25, hits: 1, status: { stun: 1 }, color: '#ffb040' })] }),
+    S('bk3_thirst', '피의 갈증', '🩸', { kind: 'buff', sp: 18, cd: 30, buff: { steal: 0.12, patk: 0.25 }, buffDur: 15, color: '#ff3040', desc: '15초 동안 준 피해의 12%만큼 HP를 회복하고 공격력이 오릅니다.' }),
+    S('bk3_exec', '처형', '🪓', { kind: 'arc', dmg: 'p', mult: 5.0, range: 3, angle: 100, sp: 20, cd: 10, execute: 0.35, knock: 1.5, color: '#ff4020', desc: '도끼를 크게 휘두릅니다. HP가 35% 아래인 적에게는 피해가 두 배.' }),
+  ]], ['전쟁의 화신', '전장을 휩쓰는 폭풍. 뛰어올라 내려찍습니다.', [
+    S('bk4_leap', '대지 분쇄 도약', '☄', { kind: 'blink', dmg: 'p', mult: 7.0, range: 10, radius: 3.8, sp: 28, cd: 14, status: { stun: 1.5 }, color: '#ff7030', desc: '조준한 곳으로 뛰어올라 내려찍어 주변을 기절시킵니다.' }),
+    S('bk4_frenzy', '광신', '😡', { kind: 'buff', sp: 24, cd: 40, buff: { patk: 0.6, aspd: 0.45, steal: 0.15, def: -0.3 }, buffDur: 15, color: '#ff2020', desc: '공격력 +60%, 공격 속도 +45%, 흡혈 15%. 대신 방어가 약해집니다.' }),
+    S('bk4_cyclone', '멸살 선풍', '🌀', { kind: 'orbit', dmg: 'p', mult: 1.3, radius: 3.4, dur: 6, tick: 0.3, sp: 30, cd: 24, pull: 0.8, color: '#ff9060', desc: '6초 동안 도끼 폭풍이 몸을 감싸 주변 적을 빨아들이며 계속 벱니다.' }),
+  ]]],
+  lancer: [['용기사', '용의 힘을 담은 창의 기사. 하늘로 뛰어오릅니다.', [
+    S('ln3_fang', '용아 연격 (3연격)', '🐉', { kind: 'line', dmg: 'p', mult: 3.0, len: 6.5, width: 1.4, delay: 0.08, sp: 18, cd: 8, color: '#ffe080', desc: '찌르기 → 휩쓸기 → 용의 창 투척으로 이어지는 3연속 기술.',
+      combo: [ST('용미 휩쓸기', { kind: 'arc', mult: 3.2, range: 3.4, angle: 220, color: '#ffd060' }), ST('용의 창', { kind: 'proj', mult: 5.5, speed: 28, range: 15, radius: 0.9, pierce: true, spear: true, explode: 2.2, color: '#ffc040' })] }),
+    S('ln3_dive', '용의 도약', '🪂', { kind: 'blink', dmg: 'p', mult: 4.6, range: 10, radius: 3, sp: 22, cd: 12, knock: 2, color: '#ffd080', desc: '높이 뛰어올라 창을 꽂으며 내려앉습니다.' }),
+    S('ln3_scale', '용린의 가호', '🐲', { kind: 'buff', sp: 18, cd: 30, buff: { dmgRed: 0.25, spd: 0.2, patk: 0.2 }, buffDur: 15, color: '#f0c060', desc: '용의 비늘이 몸을 감싸 받는 피해 -25%, 이동 속도·공격력이 오릅니다.' }),
+  ]], ['천룡기사', '하늘을 가르는 창. 창이 폭풍처럼 쏟아집니다.', [
+    S('ln4_skyfall', '천룡 강하', '🌠', { kind: 'circle', dmg: 'p', mult: 9.0, range: 11, radius: 4.4, delay: 0.8, sp: 30, cd: 18, status: { stun: 1.5 }, color: '#ffe0a0', desc: '천룡이 하늘에서 내리꽂혀 넓은 곳을 박살 냅니다.' }),
+    S('ln4_storm', '창의 폭풍', '🔱', { kind: 'proj', dmg: 'p', mult: 3.2, speed: 26, range: 14, radius: 0.7, count: 7, spread: 50, pierce: true, spear: true, sp: 26, cd: 11, color: '#ffd060', desc: '창 일곱 자루를 부채꼴로 던져 모두 꿰뚫습니다.' }),
+    S('ln4_break', '천룡 돌파', '💥', { kind: 'dash', dmg: 'p', mult: 6.0, dist: 12, width: 2.6, slam: 3.4, sp: 28, cd: 14, status: { stun: 1 }, color: '#ffb040', desc: '먼 거리를 돌파한 뒤 도착한 곳에서 충격파를 터뜨립니다.' }),
+  ]]],
+  dancer: [['검성', '칼끝이 춤추는 검의 명인. 그림자 분신을 부립니다.', [
+    S('dc3_waltz', '검무 (3연격)', '💃', { kind: 'arc', dmg: 'p', mult: 1.2, range: 3, angle: 180, hits: 3, interval: 0.1, sp: 18, cd: 8, color: '#f0a0ff', desc: '세 번 베기 → 순간이동 베기 → 360도 칼날 회오리로 이어지는 3연속 기술.',
+      combo: [ST('섬광 이동', { kind: 'blink', mult: 3.2, range: 7, radius: 2.6, hits: 1, color: '#c080ff' }), ST('칼날 회오리', { kind: 'nova', mult: 1.0, radius: 3.4, hits: 6, interval: 0.08, status: { bleed: 0.4, dur: 5 }, color: '#ff80e0' })] }),
+    S('dc3_clone', '그림자 분신', '👥', { kind: 'summon', summon: 'shade', count: 2, dur: 20, power: 1.3, sp: 24, cd: 28, color: '#a060ff', desc: '20초 동안 함께 싸우는 그림자 분신 둘을 불러냅니다.' }),
+    S('dc3_fan', '혈화 비도', '🗡', { kind: 'proj', dmg: 'p', mult: 2.2, speed: 22, range: 10, radius: 0.5, count: 5, spread: 45, status: { bleed: 0.5, dur: 6 }, sp: 16, cd: 7, color: '#ff5080', desc: '단검 다섯 자루를 부채꼴로 던져 피를 흘리게 합니다.' }),
+  ]], ['검신', '보이지 않는 칼날. 순간이동 연속 베기의 극의.', [
+    S('dc4_phantom', '무영살 (3연격)', '👤', { kind: 'blink', dmg: 'p', mult: 4.0, range: 8, radius: 2.6, sp: 24, cd: 12, color: '#b060ff', desc: '순간이동 베기를 세 번 이어 씁니다. 마지막은 가장 강합니다.',
+      combo: [ST('무영 2식', { kind: 'blink', mult: 4.6, range: 8, radius: 2.8, color: '#c070ff' }), ST('무영 종식', { kind: 'blink', mult: 8.0, range: 8, radius: 3.6, status: { stun: 1 }, execute: 0.3, color: '#ff60ff' })] }),
+    S('dc4_blades', '만검 폭풍', '⚔', { kind: 'orbit', dmg: 'p', mult: 1.2, radius: 3.2, dur: 6, tick: 0.25, sp: 28, cd: 22, buff: { spd: 0.3 }, buffDur: 6, color: '#f0a0ff', desc: '6초 동안 수많은 칼날이 몸 주위를 돌며 적을 벱니다. 이동 속도 +30%.' }),
+    S('dc4_rain', '혈우 난무', '🩸', { kind: 'circle', dmg: 'p', mult: 1.3, range: 9, radius: 3.2, delay: 0.2, hits: 8, interval: 0.1, status: { bleed: 0.6, dur: 6 }, sp: 24, cd: 13, color: '#ff4070', desc: '조준한 곳을 여덟 번 베어 피를 비처럼 흩뿌립니다.' }),
+  ]]],
+  pyro: [['업화술사', '꺼지지 않는 업화를 다루는 마법사. 불꽃을 이어 터뜨립니다.', [
+    S('py3_chain', '화염 연격 (3연격)', '🔥', { kind: 'proj', dmg: 'm', mult: 3.2, speed: 17, range: 11, radius: 0.8, explode: 2.2, sp: 18, cd: 8, status: { burn: 0.4, dur: 4 }, color: '#ff7030', desc: '화염구 → 불꽃 세 갈래 → 대폭발로 이어지는 3연속 기술.',
+      combo: [ST('세 갈래 불꽃', { kind: 'proj', mult: 2.4, count: 3, spread: 30, explode: 1.8, color: '#ff9040' }), ST('업화 폭발', { kind: 'circle', mult: 6.0, range: 10, radius: 3.6, delay: 0.35, status: { burn: 0.6, dur: 5 }, color: '#ff5020' })] }),
+    S('py3_phoenix', '불사조', '🦅', { kind: 'proj', dmg: 'm', mult: 4.5, speed: 10, range: 14, radius: 1.4, pierce: true, explode: 3, status: { burn: 0.6, dur: 5 }, sp: 24, cd: 12, color: '#ffa030', desc: '불사조가 천천히 날아가며 지나는 모든 적을 태우고 마지막에 터집니다.' }),
+    S('py3_trail', '불길 가르기', '🧨', { kind: 'line', dmg: 'm', mult: 3.4, len: 10, width: 2.4, delay: 0.3, leave: { radius: 1.8, dur: 6, tick: 0.5, mult: 0.35, status: { burn: 0.3, dur: 2 } }, sp: 22, cd: 12, color: '#ff6020', desc: '땅을 불길로 갈라 6초 동안 불타는 길을 남깁니다.' }),
+  ]], ['화염의 군주', '불꽃 그 자체가 된 대마법사. 하늘에서 유성을 쏟아냅니다.', [
+    S('py4_meteors', '유성우', '☄', { kind: 'barrage', dmg: 'm', mult: 4.0, range: 11, radius: 2.4, spreadR: 4.5, count: 9, delay: 0.6, interval: 0.15, sp: 34, cd: 20, status: { burn: 0.5, dur: 4 }, color: '#ff8030', desc: '조준한 곳 주변에 유성 아홉 개가 쏟아집니다.' }),
+    S('py4_vortex', '지옥불 소용돌이', '🌋', { kind: 'zone', dmg: 'm', mult: 1.3, range: 10, radius: 4, dur: 6, tick: 0.4, pull: 2.0, status: { burn: 0.4, dur: 2 }, sp: 30, cd: 18, color: '#ff4010', desc: '적을 한가운데로 빨아들이며 태우는 불의 소용돌이를 만듭니다.' }),
+    S('py4_sun', '태양 강림', '🌞', { kind: 'nova', dmg: 'm', mult: 8.0, radius: 6, sp: 36, cd: 24, status: { burn: 0.8, dur: 5 }, color: '#ffd040', desc: '내 몸에서 작은 태양이 터져 주변을 모두 불태웁니다.' }),
+  ]]],
+  cryo: [['혹한술사', '모든 것을 얼리는 혹한의 마법사.', [
+    S('cr3_volley', '빙창 연사 (3연격)', '🧊', { kind: 'proj', dmg: 'm', mult: 3.0, speed: 22, range: 12, radius: 0.6, pierce: true, sp: 18, cd: 8, status: { slow: 0.5, dur: 3 }, color: '#a0e8ff', desc: '얼음 창 → 얼음 창 세 발 → 주변 얼리기로 이어지는 3연속 기술.',
+      combo: [ST('삼연 빙창', { kind: 'proj', mult: 2.4, count: 3, burst: 0.1, color: '#c0f0ff' }), ST('혹한 폭발', { kind: 'nova', mult: 4.0, radius: 4.4, status: { freeze: 2.5 }, color: '#e0f8ff' })] }),
+    S('cr3_prison', '얼음 감옥', '🧊', { kind: 'mark', dmg: 'm', mult: 3.0, range: 12, status: { freeze: 4, mark: 0.25, dur: 6 }, sp: 20, cd: 16, color: '#80d8ff', desc: '적 하나를 4초 동안 얼음에 가두고 받는 피해를 25% 늘립니다.' }),
+    S('cr3_armor', '서리 갑옷', '❄', { kind: 'buff', sp: 20, cd: 28, buff: { shield: 1.3, def: 0.3, mdef: 0.3 }, buffDur: 12, color: '#c0f0ff', desc: '얼음 갑옷이 보호막이 되고 방어가 오릅니다.' }),
+  ]], ['빙결의 군주', '영원한 겨울을 부르는 대마법사.', [
+    S('cr4_breath', '빙룡의 숨결', '🐉', { kind: 'line', dmg: 'm', mult: 2.8, len: 12, width: 3.6, delay: 0.3, hits: 4, interval: 0.25, status: { slow: 0.7, dur: 2 }, sp: 30, cd: 16, color: '#b0f0ff', desc: '얼음 용의 숨결을 앞으로 네 번 내뿜습니다.' }),
+    S('cr4_ice', '빙하기', '🏔', { kind: 'zone', dmg: 'm', mult: 1.0, range: 11, radius: 5, dur: 8, tick: 0.5, status: { slow: 0.8, dur: 1 }, sp: 32, cd: 22, color: '#d8f8ff', desc: '넓은 땅을 빙하로 덮어 적을 거의 못 움직이게 합니다.' }),
+    S('cr4_comet', '얼음 혜성', '☄', { kind: 'circle', dmg: 'm', mult: 9.0, range: 11, radius: 4.2, delay: 1.0, sp: 34, cd: 20, status: { freeze: 3 }, color: '#a0e0ff', desc: '거대한 얼음 혜성을 떨어뜨려 넓은 곳을 통째로 얼립니다.' }),
+  ]]],
+  storm: [['뇌격술사', '번개를 부리는 마법사. 번개 구슬을 굴립니다.', [
+    S('st3_strike', '뇌격 연타 (3연격)', '⚡', { kind: 'chain', dmg: 'm', mult: 2.6, range: 10, jumps: 5, jumpRange: 5, sp: 18, cd: 8, color: '#fff060', desc: '연쇄 번개 → 낙뢰 → 번개 폭발로 이어지는 3연속 기술.',
+      combo: [ST('낙뢰', { kind: 'circle', mult: 4.0, range: 10, radius: 2.8, delay: 0.25, status: { stun: 1 }, color: '#ffff90' }), ST('뇌전 폭발', { kind: 'nova', mult: 4.5, radius: 4.5, status: { stun: 1 }, color: '#f0f080' })] }),
+    S('st3_ball', '번개 구슬', '🔮', { kind: 'proj', dmg: 'm', mult: 2.6, speed: 6, range: 12, radius: 1.8, pierce: true, sp: 22, cd: 12, color: '#e8f060', desc: '천천히 굴러가며 닿는 모든 적에게 번개를 흘리는 커다란 구슬.' }),
+    S('st3_haste', '뇌신의 가호', '🌩', { kind: 'buff', sp: 18, cd: 30, buff: { aspd: 0.4, crit: 15, spd: 0.15 }, buffDur: 15, color: '#ffff60', desc: '번개가 몸에 흘러 공격 속도·치명타·이동 속도가 오릅니다.' }),
+  ]], ['뇌제', '하늘의 벼락을 다스리는 대마법사.', [
+    S('st4_judg', '천벌', '🌩', { kind: 'barrage', dmg: 'm', mult: 3.6, range: 11, radius: 2.2, spreadR: 5, count: 12, delay: 0.4, interval: 0.1, status: { stun: 0.6 }, sp: 34, cd: 20, color: '#ffff80', desc: '조준한 곳 주변에 벼락 열두 개가 연달아 떨어집니다.' }),
+    S('st4_eye', '폭풍의 눈', '🌀', { kind: 'orbit', dmg: 'm', mult: 1.3, radius: 4, dur: 8, tick: 0.35, sp: 30, cd: 26, color: '#e0e040', desc: '8초 동안 나를 감싼 폭풍이 주변 적을 계속 감전시킵니다.' }),
+    S('st4_dragon', '뇌룡', '🐲', { kind: 'chain', dmg: 'm', mult: 4.5, range: 12, jumps: 10, jumpRange: 6, sp: 28, cd: 12, status: { stun: 0.5 }, color: '#ffffa0', desc: '번개 용이 적 열 마리 사이를 튀어 다닙니다.' }),
+  ]]],
+  necro: [['사령술사', '망자를 이끄는 마법사. 저주를 잇달아 겁니다.', [
+    S('nc3_knight', '해골 기사 소환', '💀', { kind: 'summon', summon: 'bknight', count: 2, dur: 45, power: 1.4, sp: 28, cd: 32, color: '#c8b8e8', desc: '45초 동안 함께 싸우는 튼튼한 해골 기사 둘을 일으킵니다.' }),
+    S('nc3_curse', '저주 연격 (3연격)', '☠', { kind: 'proj', dmg: 'm', mult: 3.0, speed: 18, range: 11, radius: 0.6, pierce: true, sp: 18, cd: 8, color: '#e8e0c8', desc: '뼈창 → 영혼 사슬 → 저주 폭발로 이어지는 3연속 기술.',
+      combo: [ST('영혼 사슬', { kind: 'chain', mult: 2.4, range: 10, jumps: 4, jumpRange: 5, status: { slow: 0.4, dur: 3 }, color: '#a060c0' }), ST('저주 폭발', { kind: 'circle', mult: 5.0, range: 10, radius: 3.2, delay: 0.3, drain: 0.3, color: '#8030a0' })] }),
+    S('nc3_soul', '영혼 흡수', '👻', { kind: 'nova', dmg: 'm', mult: 3.4, radius: 4.2, drain: 0.4, sp: 22, cd: 12, color: '#c04080', desc: '주변 적의 영혼을 빨아들여 준 피해의 40%를 회복합니다.' }),
+  ]], ['죽음의 군주', '죽음을 다스리는 대마법사.', [
+    S('nc4_legion', '망자의 군단', '⚰', { kind: 'summon', summon: 'bknight', count: 4, dur: 40, power: 1.7, sp: 36, cd: 40, color: '#b0a0d8', desc: '40초 동안 해골 기사 넷을 일으켜 군단을 이룹니다.' }),
+    S('nc4_scythe', '죽음의 낫', '🌙', { kind: 'arc', dmg: 'm', mult: 6.5, range: 4.2, angle: 260, drain: 0.25, execute: 0.3, sp: 28, cd: 12, color: '#9040c0', desc: '거대한 낫을 휘둘러 넓게 벱니다. 약한 적에게는 두 배.' }),
+    S('nc4_plague', '역병 구름', '☁', { kind: 'zone', dmg: 'm', mult: 1.1, range: 10, radius: 4.4, dur: 8, tick: 0.5, pull: 0.8, status: { mark: 0.2, slow: 0.3, dur: 2 }, sp: 30, cd: 20, color: '#80a040', desc: '적을 끌어당기는 역병 구름. 안의 적은 받는 피해가 늘어납니다.' }),
+  ]]],
+  sniper: [['명사수', '한 발도 빗나가지 않는 궁수.', [
+    S('sn3_triple', '연속 저격 (3연격)', '🎯', { kind: 'proj', dmg: 'p', mult: 3.4, speed: 34, range: 16, radius: 0.5, sp: 18, cd: 9, arrow: true, color: '#ffffff', desc: '세 번 이어 쏘는 저격. 세 번째 화살은 거의 반드시 치명타.',
+      combo: [ST('두 번째 저격', { mult: 3.8, color: '#f0fff0' }), ST('마무리 저격', { mult: 6.5, critBonus: 70, pierce: true, color: '#ffe080' })] }),
+    S('sn3_blast', '폭발 화살', '💥', { kind: 'proj', dmg: 'p', mult: 3.8, speed: 26, range: 14, radius: 0.6, explode: 3, arrow: true, sp: 18, cd: 8, status: { stun: 0.6 }, color: '#ff9040', desc: '맞으면 크게 터지는 화살.' }),
+    S('sn3_eye', '매의 눈', '👁', { kind: 'buff', sp: 16, cd: 30, buff: { crit: 25, patk: 0.2 }, buffDur: 15, color: '#ffffa0', desc: '치명타 확률 +25%, 공격력 +20%.' }),
+  ]], ['신궁', '전설로 불리는 활의 신.', [
+    S('sn4_kill', '일격필살', '💀', { kind: 'proj', dmg: 'p', mult: 14, speed: 40, range: 18, radius: 0.6, critBonus: 50, execute: 0.4, pierce: true, arrow: true, sp: 34, cd: 20, color: '#ff3030', desc: '모든 힘을 담은 한 발. 치명타 +50%, HP 40% 아래인 적에게 두 배.' }),
+    S('sn4_ray', '관통 광선', '✴', { kind: 'line', dmg: 'p', mult: 8.0, len: 18, width: 1.8, delay: 0.5, sp: 28, cd: 14, color: '#fff8c0', desc: '빛의 화살이 일직선으로 맵 끝까지 꿰뚫습니다.' }),
+    S('sn4_storm', '화살 폭풍', '🌪', { kind: 'proj', dmg: 'p', mult: 2.4, speed: 22, range: 10, radius: 0.5, count: 16, spread: 340, arrow: true, sp: 26, cd: 12, color: '#f0fff0', desc: '사방으로 화살 열여섯 발을 쏟아냅니다.' }),
+  ]]],
+  trapper: [['함정 장인', '덫으로 전장을 지배하는 사냥꾼.', [
+    S('tp3_poison', '독안개 덫', '☠', { kind: 'trap', dmg: 'p', mult: 3.4, range: 6, radius: 2.6, dur: 20, status: { slow: 0.4, dur: 2 }, leave: { radius: 2.8, dur: 6, tick: 0.5, mult: 0.35, color: '#80c040' }, sp: 16, cd: 8, color: '#90d050', desc: '터지면 6초 동안 독안개가 남는 덫.' }),
+    S('tp3_chain', '덫 연계 (3연격)', '🪤', { kind: 'trap', dmg: 'p', mult: 3.0, range: 6, radius: 2.4, dur: 20, status: { root: 2 }, sp: 16, cd: 9, color: '#c09060', desc: '덫 → 덫 → 그물 폭탄으로 이어지는 3연속 기술. 덫을 깔고 몰아넣으세요.',
+      combo: [ST('두 번째 덫', { mult: 3.0, color: '#d0a070' }), ST('그물 폭탄', { kind: 'circle', mult: 4.5, range: 9, radius: 3.2, delay: 0.3, status: { root: 3 }, color: '#e0d0a0' })] }),
+    S('tp3_hook', '쇠사슬 갈고리', '⛓', { kind: 'circle', dmg: 'p', mult: 2.4, range: 10, radius: 3.4, delay: 0.25, pull: 2.5, status: { root: 2 }, sp: 18, cd: 12, color: '#b0b0c0', desc: '갈고리 그물로 넓은 곳의 적을 한데 끌어모아 묶습니다.' }),
+  ]], ['사냥의 지배자', '어떤 짐승도 빠져나가지 못한다.', [
+    S('tp4_field', '지뢰밭', '💣', { kind: 'traps', dmg: 'p', mult: 5.0, range: 8, radius: 2.8, spreadR: 2.6, count: 6, dur: 25, status: { stun: 1 }, sp: 30, cd: 20, color: '#ff9040', desc: '조준한 곳에 폭발 덫 여섯 개를 한꺼번에 깔아 둡니다.' }),
+    S('tp4_bear', '거대 곰덫', '🐻', { kind: 'trap', dmg: 'p', mult: 11, range: 6, radius: 2, dur: 25, status: { root: 4, stun: 1 }, sp: 28, cd: 16, color: '#a08060', desc: '보스도 꼼짝 못 하는 거대한 덫. 아주 큰 피해.' }),
+    S('tp4_snare', '사냥꾼의 올가미', '🎯', { kind: 'mark', dmg: 'p', mult: 4.0, range: 13, status: { root: 5, mark: 0.4, dur: 8 }, sp: 22, cd: 16, color: '#ffa060', desc: '적 하나를 5초 묶고 받는 피해를 40% 늘립니다.' }),
+  ]]],
+  falconer: [['매의 주인', '매 무리와 함께 싸우는 사냥꾼.', [
+    S('fc3_flock', '매 무리', '🦅', { kind: 'summon', summon: 'hawk', count: 3, dur: 60, power: 1.3, sp: 26, cd: 40, color: '#d8a060', desc: '60초 동안 매 세 마리를 부립니다.' }),
+    S('fc3_raid', '맹금 연격 (3연격)', '🪶', { kind: 'circle', dmg: 'p', mult: 2.2, range: 11, radius: 2.4, delay: 0.2, hits: 2, interval: 0.2, sp: 18, cd: 8, color: '#ffc080', desc: '급습 → 급습 → 하늘에서 내리꽂기로 이어지는 3연속 기술.',
+      combo: [ST('두 번째 급습', { mult: 2.4, hits: 2, color: '#ffd090' }), ST('천공 낙하', { mult: 6.0, radius: 3.2, hits: 1, delay: 0.35, status: { stun: 1.2 }, color: '#ffe0a0' })] }),
+    S('fc3_wild', '야성 본능', '🐾', { kind: 'buff', party: true, sp: 20, cd: 35, buff: { crit: 18, spd: 0.2, aspd: 0.2 }, buffDur: 25, color: '#ffe080', desc: '나와 동료의 치명타·이동 속도·공격 속도가 오릅니다.' }),
+  ]], ['하늘의 왕', '하늘의 모든 새가 따르는 사냥꾼.', [
+    S('fc4_swarm', '폭풍 매 떼', '🌪', { kind: 'barrage', dmg: 'p', mult: 3.4, range: 12, radius: 2.4, spreadR: 4.5, count: 10, delay: 0.3, interval: 0.12, sp: 32, cd: 18, color: '#ffc080', desc: '매 떼가 조준한 곳에 열 번 내리꽂힙니다.' }),
+    S('fc4_sweep', '천공 휩쓸기', '🪶', { kind: 'line', dmg: 'p', mult: 3.0, len: 14, width: 3, delay: 0.2, hits: 3, interval: 0.25, sp: 26, cd: 12, color: '#ffe0b0', desc: '매 무리가 앞쪽을 세 번 휩쓸고 지나갑니다.' }),
+    S('fc4_eye', '하늘의 눈', '👁', { kind: 'buff', party: true, sp: 24, cd: 40, buff: { crit: 30, patk: 0.25 }, buffDur: 20, color: '#fff0a0', desc: '나와 동료의 치명타 확률 +30%, 공격력 +25%.' }),
+  ]]],
+  rainer: [['폭우 사수', '화살을 폭우처럼 쏟아붓는 궁수.', [
+    S('rn3_burst', '폭우 연사 (3연격)', '🎆', { kind: 'proj', dmg: 'p', mult: 1.8, speed: 22, range: 10, radius: 0.45, count: 7, spread: 55, arrow: true, sp: 18, cd: 8, color: '#e0ffff', desc: '산탄 → 산탄 → 화살 폭우로 이어지는 3연속 기술.',
+      combo: [ST('두 번째 산탄', { mult: 2.0, count: 9, spread: 70 }), ST('화살 폭우', { kind: 'circle', mult: 1.2, range: 11, radius: 3.6, delay: 0.2, hits: 6, interval: 0.15, color: '#c0f0f0' })] }),
+    S('rn3_gale', '질풍 속사', '💨', { kind: 'buff', sp: 18, cd: 28, buff: { aspd: 0.8, spd: 0.2 }, buffDur: 10, color: '#80ffff', desc: '10초 동안 공격 속도 +80%, 이동 속도 +20%.' }),
+    S('rn3_whirl', '화살 회오리', '🌀', { kind: 'orbit', dmg: 'p', mult: 1.0, radius: 3.2, dur: 6, tick: 0.3, sp: 24, cd: 20, color: '#c0f0f0', desc: '6초 동안 화살 회오리가 몸을 감싸 주변을 계속 찌릅니다.' }),
+  ]], ['천궁', '하늘을 화살로 뒤덮는 궁수.', [
+    S('rn4_heaven', '천벌의 화살비', '☔', { kind: 'zone', dmg: 'p', mult: 1.3, range: 12, radius: 5.5, dur: 5, tick: 0.2, sp: 34, cd: 18, color: '#c0f0f0', desc: '아주 넓은 곳에 엄청난 화살비를 퍼붓습니다.' }),
+    S('rn4_thousand', '만궁 난사', '🎇', { kind: 'proj', dmg: 'p', mult: 2.2, speed: 24, range: 12, radius: 0.45, count: 9, spread: 40, burst: 0.06, arrow: true, sp: 28, cd: 10, color: '#e0ffff', desc: '눈 깜짝할 새에 화살 아홉 발을 연달아 쏩니다.' }),
+    S('rn4_seek', '유도 화살', '🧭', { kind: 'chain', dmg: 'p', mult: 4.0, range: 14, jumps: 8, jumpRange: 7, sp: 24, cd: 10, color: '#a0ffe0', desc: '적을 쫓아가는 화살이 여덟 번 튀어 다닙니다.' }),
+  ]]],
+  priest: [['대사제', '큰 빛으로 동료를 살리는 사제. 빛으로 심판도 합니다.', [
+    S('pr3_light', '빛의 심판 (3연격)', '🔆', { kind: 'circle', dmg: 'm', mult: 3.0, range: 9, radius: 2.6, delay: 0.3, sp: 18, cd: 8, color: '#fff080', desc: '빛기둥 → 빛기둥 → 성광 폭발(동료 치유)로 이어지는 3연속 기술.',
+      combo: [ST('두 번째 빛기둥', { mult: 3.4, color: '#fff4a0' }), ST('성광 폭발', { kind: 'heal', mult: 4.0, radius: 6, heal: 1.4, color: '#ffffc0' })] }),
+    S('pr3_great', '성광 치유', '💞', { kind: 'heal', radius: 10, heal: 3.6, sp: 30, cd: 14, buff: { regen: 0.02 }, buffDur: 8, color: '#a0ffc0', desc: '주변 동료를 크게 회복하고 8초 동안 HP가 조금씩 차오릅니다.' }),
+    S('pr3_revive', '대부활', '🕊', { kind: 'revive', radius: 10, reviveHp: 0.8, heal: 1.5, sp: 34, cd: 40, color: '#ffffff', desc: '넓은 범위의 쓰러진 동료를 HP 80%로 일으키고 모두를 회복합니다.' }),
+  ]], ['빛의 성자', '기적을 일으키는 성자.', [
+    S('pr4_miracle', '기적', '✨', { kind: 'heal', radius: 12, heal: 6.0, buff: { shield: 1.4 }, buffDur: 10, sp: 40, cd: 30, color: '#ffffe0', desc: '주변 동료를 거의 다 회복시키고 보호막을 씌웁니다.' }),
+    S('pr4_heaven', '천상의 성역', '🏛', { kind: 'zone', range: 8, radius: 4.6, dur: 12, tick: 0.5, allyBuff: { dmgRed: 0.45 }, heal: 0.35, sp: 32, cd: 30, color: '#fff0c0', desc: '성역 안의 동료는 받는 피해 -45%, 계속 회복됩니다.' }),
+    S('pr4_spear', '신의 창', '⚡', { kind: 'line', dmg: 'm', mult: 7.5, len: 14, width: 2.6, delay: 0.4, sp: 28, cd: 14, status: { stun: 1 }, color: '#fff8a0', desc: '하늘에서 빛의 창이 내려와 일직선을 꿰뚫습니다.' }),
+  ]]],
+  monk: [['권사', '주먹 하나로 바위를 깨는 수도승.', [
+    S('mk3_hundred', '백렬권 (3연격)', '👊', { kind: 'arc', dmg: 'p', mult: 0.9, range: 2.6, angle: 100, hits: 8, interval: 0.07, sp: 18, cd: 8, color: '#ffd090', desc: '백렬권 → 돌진 장타 → 기공 폭발로 이어지는 3연속 기술.',
+      combo: [ST('돌진 장타', { kind: 'dash', mult: 3.6, dist: 5, width: 1.8, knock: 2, hits: 1, color: '#ffc080' }), ST('기공 폭발', { kind: 'nova', mult: 2.0, radius: 3.6, hits: 3, interval: 0.15, status: { stun: 0.8 }, color: '#ffe0a0' })] }),
+    S('mk3_wave', '기공파', '🖐', { kind: 'proj', dmg: 'p', mult: 4.2, speed: 15, range: 11, radius: 1.5, pierce: true, knock: 3, sp: 20, cd: 9, color: '#ffe0b0', desc: '거대한 기의 파도가 꿰뚫고 나아가며 적을 밀어냅니다.' }),
+    S('mk3_iron', '철갑신공', '🧘', { kind: 'buff', sp: 20, cd: 28, buff: { def: 0.6, patk: 0.35, regen: 0.03 }, buffDur: 15, color: '#ffb060', desc: '몸이 강철처럼 단단해지고 공격력이 오르며 HP가 찹니다.' }),
+  ]], ['권성', '하늘을 무너뜨리는 주먹.', [
+    S('mk4_sky', '천붕권', '💥', { kind: 'blink', dmg: 'p', mult: 7.5, range: 9, radius: 3.6, sp: 30, cd: 14, status: { stun: 1.5 }, color: '#ffb040', desc: '뛰어올라 내리치는 주먹이 땅을 무너뜨립니다.' }),
+    S('mk4_palm', '파천장', '🌊', { kind: 'line', dmg: 'p', mult: 6.5, len: 10, width: 4.5, delay: 0.25, knock: 3, sp: 28, cd: 12, color: '#ffe0b0', desc: '거대한 손바닥 기운이 앞쪽 넓은 길을 밀어 버립니다.' }),
+    S('mk4_trance', '무아지경', '🔥', { kind: 'buff', sp: 24, cd: 40, buff: { aspd: 0.6, patk: 0.4, steal: 0.1 }, buffDur: 15, color: '#ff9040', desc: '공격 속도 +60%, 공격력 +40%, 흡혈 10%.' }),
+  ]]],
+  exorcist: [['대퇴마사', '어둠을 몰아내는 퇴마사. 부적을 연달아 던집니다.', [
+    S('ex3_talisman', '부적 연격 (3연격)', '📜', { kind: 'proj', dmg: 'm', mult: 3.0, speed: 18, range: 10, radius: 0.7, explode: 1.8, sp: 18, cd: 8, color: '#ffa0c0', desc: '부적 → 부적 세 장 → 봉인진으로 이어지는 3연속 기술.',
+      combo: [ST('삼중 부적', { mult: 2.4, count: 3, spread: 30 }), ST('봉인진', { kind: 'circle', mult: 4.5, range: 10, radius: 3.4, delay: 0.3, status: { stun: 2 }, color: '#ffd0e0' })] }),
+    S('ex3_circle', '대퇴마진', '☯', { kind: 'zone', dmg: 'm', mult: 1.2, range: 10, radius: 4, dur: 7, tick: 0.4, pull: 1.0, status: { slow: 0.4, dur: 1 }, sp: 26, cd: 16, color: '#ff8098', desc: '적을 끌어당기며 계속 정화하는 커다란 진.' }),
+    S('ex3_fire', '정화의 업화', '🕯', { kind: 'nova', dmg: 'm', mult: 4.2, radius: 4.4, status: { burn: 0.5, dur: 5 }, sp: 22, cd: 12, color: '#ffb0d0', desc: '맑은 불꽃이 주변에서 터져 적을 태웁니다.' }),
+  ]], ['파사의 현자', '모든 악을 물리치는 현자.', [
+    S('ex4_net', '천라지망', '🕸', { kind: 'circle', dmg: 'm', mult: 5.0, range: 11, radius: 5.5, delay: 0.5, pull: 2.0, status: { root: 3, mark: 0.25, dur: 6 }, sp: 32, cd: 20, color: '#ffd0e0', desc: '하늘 그물로 넓은 범위의 적을 끌어모아 묶고 약하게 만듭니다.' }),
+    S('ex4_seal', '만겁 봉인', '🔒', { kind: 'mark', dmg: 'm', mult: 5.0, range: 13, status: { stun: 5, mark: 0.3, dur: 8 }, sp: 26, cd: 20, color: '#ff80a0', desc: '적 하나를 5초 동안 봉인합니다.' }),
+    S('ex4_barrier', '퇴마 결계', '⛩', { kind: 'orbit', dmg: 'm', mult: 1.3, radius: 4.5, dur: 8, tick: 0.4, buff: { dmgRed: 0.3 }, buffDur: 8, sp: 30, cd: 28, color: '#ff8098', desc: '8초 동안 나를 따라다니는 결계가 적을 계속 정화하고 받는 피해를 30% 줄입니다.' }),
+  ]]],
+  oracle: [['대예언자', '운명을 읽는 예언자.', [
+    S('or3_chain', '운명의 사슬', '⛓', { kind: 'chain', dmg: 'm', mult: 3.0, range: 12, jumps: 6, jumpRange: 6, status: { stun: 1 }, sp: 20, cd: 10, color: '#a080ff', desc: '운명의 사슬이 적 여섯을 묶어 기절시킵니다.' }),
+    S('or3_foresee', '예지', '🔮', { kind: 'buff', party: true, sp: 24, cd: 35, buff: { cdr: 0.3, crit: 20, spd: 0.15 }, buffDur: 20, color: '#c0a8ff', desc: '나와 동료의 재사용 대기 -30%, 치명타 +20%, 이동 속도 +15%.' }),
+    S('or3_star', '별점 (3연격)', '⭐', { kind: 'circle', dmg: 'm', mult: 3.0, range: 10, radius: 2.6, delay: 0.3, sp: 18, cd: 8, color: '#d0c0ff', desc: '별 → 별 → 운명의 별똥별로 이어지는 3연속 기술.',
+      combo: [ST('두 번째 별', { mult: 3.4, color: '#e0d0ff' }), ST('운명의 별똥별', { kind: 'barrage', mult: 3.0, radius: 2.2, spreadR: 3.5, count: 5, delay: 0.3, interval: 0.1, color: '#fff0ff' })] }),
+  ]], ['운명의 주관자', '운명을 다시 쓰는 예언자.', [
+    S('or4_destiny', '천명', '🌟', { kind: 'buff', party: true, sp: 30, cd: 45, buff: { patk: 0.35, matk: 0.35, cdr: 0.25 }, buffDur: 20, color: '#e0d0ff', desc: '나와 동료의 공격력 +35%, 재사용 대기 -25%.' }),
+    S('or4_cut', '운명 절단', '✂', { kind: 'line', dmg: 'm', mult: 8.0, len: 13, width: 2.4, delay: 0.4, status: { mark: 0.3, dur: 8 }, sp: 28, cd: 14, color: '#c080ff', desc: '운명의 실을 끊어 일직선의 적에게 큰 피해를 주고 약하게 만듭니다.' }),
+    S('or4_fall', '별의 낙하', '🌠', { kind: 'barrage', dmg: 'm', mult: 4.0, range: 11, radius: 2.6, spreadR: 4.5, count: 8, delay: 0.5, interval: 0.15, status: { stun: 0.6 }, sp: 32, cd: 18, color: '#f0e0ff', desc: '하늘에서 별 여덟 개가 쏟아집니다.' }),
+  ]]],
 };
 const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100;
-/** 스킬을 한 단계(step 1) / 두 단계(step 2) 강하게 */
-function upSkill(o, id, name, step) {
-  const k = step === 1 ? 1.6 : 2.3;
-  const s = JSON.parse(JSON.stringify(o));
-  Object.assign(s, { id, name });
-  if (s.mult) s.mult = r2(s.mult * k);
-  if (s.radius) s.radius = r1(s.radius * (1 + 0.12 * step));
-  if (s.explode) s.explode = r1(s.explode * (1 + 0.12 * step));
-  if (s.range) s.range = r1(s.range + step);
-  if (s.heal) s.heal = r2(s.heal * k);
-  if (s.count) s.count += step;
-  if (s.buff) for (const [bk, v] of Object.entries(s.buff)) if (v > 0) s.buff[bk] = bk === 'shield' ? r2(v * k) : r2(v * (1 + 0.25 * step));
-  if (s.status && s.status.mark) s.status.mark = r2(s.status.mark * (1 + 0.3 * step));
-  s.sp = Math.round(s.sp * (1 + 0.35 * step));
-  s.desc = `${o.desc} (「${o.name}」의 ${step === 1 ? '상급' : '궁극'} 기술 · ${s.mult ? `위력 ${Math.round(k * 100)}%` : '효과 강화'})`;
-  return s;
-}
 /** 클래스 계보: 2랭크 → 3랭크 → 4랭크 */
 const LINES = {};
 for (const [line, ups] of Object.entries(UPGRADES)) {
   const L = CLASSES[line];
   LINES[line] = [line];
-  ups.forEach(([name, desc, names], i) => {
-    const step = i + 1, id = `${line}${step + 2}`;
-    CLASSES[id] = { base: L.base, rank: step + 2, line, name, icon: L.icon, color: L.color, desc,
-      skills: L.skills.map((sk, j) => upSkill(sk, `${sk.id}${step + 2}`, names[j], step)) };
+  ups.forEach(([name, desc, skills], i) => {
+    const id = `${line}${i + 3}`;
+    CLASSES[id] = { base: L.base, rank: i + 3, line, name, icon: L.icon, color: L.color, desc, skills };
     LINES[line].push(id);
   });
   L.line = line;
 }
+// 1·2랭크 스킬 중 몇 개도 연속기로
+const addCombo = (id, combo) => { for (const c of Object.values(CLASSES)) for (const s of c.skills) if (s.id === id) s.combo = combo; };
+addCombo('sw_cleave', [ST('올려베기', { kind: 'arc', mult: 2.0, range: 2.8, angle: 120, color: '#ffe0a0' }), ST('회전베기', { kind: 'nova', mult: 2.6, radius: 3.2, knock: 1.5, color: '#ffc070' })]);
+addCombo('mk_fists', [ST('돌려차기', { kind: 'arc', mult: 2.6, range: 2.8, angle: 200, hits: 1, knock: 1.5 }), ST('발경', { kind: 'nova', mult: 3.0, radius: 3, hits: 1, status: { stun: 0.8 } })]);
+addCombo('ln_pierce', [ST('두 번째 찌르기', { mult: 2.6 }), ST('창 휩쓸기', { kind: 'arc', mult: 3.0, range: 3.6, angle: 200 })]);
+addCombo('dc_storm', [ST('그림자 걸음', { kind: 'blink', mult: 2.2, range: 6, radius: 2.4, hits: 1 })]);
+addCombo('ar_multi', [ST('연속 사격 2', { mult: 1.3 }), ST('마무리 화살', { count: 1, mult: 3.4, pierce: true, color: '#ffe080' })]);
+for (const c of Object.values(CLASSES)) for (const s of c.skills) if (s.combo && !/연격|\(/.test(s.desc)) s.desc += ` (연속기: 다시 누르면 ${s.combo.map((x) => x.name).join(' → ')})`;
 for (const [id, c] of Object.entries(CLASSES)) { c.id = id; if (!c.rank) c.rank = 2; for (const s of c.skills) s.cls = id; }
 const SKILLS = {};
 for (const c of Object.values(CLASSES)) for (const s of c.skills) SKILLS[s.id] = s;
+// 전직 스킬은 아이콘도 모두 다르게 (같은 그림이 겹치지 않게)
+const ICON_FIX = {"gd_bash": "🔰", "ln_throw": "🥢", "st_chain": "🔗", "nc_drain": "🧛", "sn_aim": "🔭", "bk3_rend": "🌹", "bk3_thirst": "🍷", "dc3_fan": "🀄", "py3_chain": "🪔", "py3_phoenix": "🐦‍🔥", "cr3_volley": "🧷", "cr3_prison": "🥶", "st3_strike": "🌐", "st3_haste": "🏃", "nc3_knight": "🛡️", "sn3_triple": "🎳", "sn3_eye": "🧿", "tp3_poison": "🍄", "fc3_flock": "🐦", "fc3_raid": "🦉", "rn3_burst": "🎐", "rn3_gale": "🍃", "rn3_whirl": "🎠", "pr3_light": "💫", "pr3_great": "🌷", "pr3_revive": "🌅", "mk3_hundred": "🥊", "mk3_wave": "🌬", "mk3_iron": "🗿", "ex3_talisman": "🧧", "ex3_circle": "🔯", "ex3_fire": "🏮", "or3_chain": "♾", "or3_foresee": "⌛", "gd4_aegis": "👑", "bk4_leap": "🏔️", "bk4_cyclone": "🌪️", "ln4_skyfall": "🐦‍⬛", "ln4_storm": "🎋", "ln4_break": "🚀", "dc4_phantom": "🌑", "dc4_blades": "🗡️", "dc4_rain": "🌺", "py4_meteors": "🌌", "py4_vortex": "♨", "cr4_breath": "🐋", "cr4_comet": "🌨️", "st4_judg": "🌩️", "st4_eye": "👁️‍🗨️", "st4_dragon": "🐍", "sn4_kill": "☠️", "sn4_ray": "📡", "sn4_storm": "🏹", "tp4_field": "🪨", "tp4_snare": "🪢", "fc4_swarm": "🕊️", "fc4_sweep": "🌬️", "fc4_eye": "🦚", "rn4_heaven": "🌈", "pr4_heaven": "⛪", "pr4_spear": "🗼", "mk4_sky": "☄️", "mk4_trance": "🪷", "ex4_net": "🕸️", "or4_destiny": "🪐", "or4_fall": "💎"};
+for (const [id, ic] of Object.entries(ICON_FIX)) if (SKILLS[id]) SKILLS[id].icon = ic;
 /** 기본 클래스에서 나아갈 수 있는 상위 클래스 */
 const ADVANCE = { sw: ['guardian', 'berserker', 'lancer', 'dancer'], mg: ['pyro', 'cryo', 'storm', 'necro'], ar: ['sniper', 'trapper', 'falconer', 'rainer'], cl: ['priest', 'monk', 'exorcist', 'oracle'] };
 /** 다음에 전직할 수 있는 클래스: 1랭크면 4갈래 중 하나, 그다음은 고른 길의 다음 단계 하나 */
@@ -222,6 +362,8 @@ function advOptions(c) {
 // 소환수 (플레이어 편)
 const PETS = {
   skel: { name: '해골 병사', shape: 'humanoid', color: '#e8e0d0', c2: '#6a5a8a', size: 0.85, hp: 0.6, atk: 0.55, range: 1.6, spd: 4.2, aspd: 1.1 },
+  bknight: { name: '해골 기사', shape: 'humanoid', color: '#d8d0c0', c2: '#4a3a6a', size: 1.0, hp: 0.9, atk: 0.7, range: 1.8, spd: 4.4, aspd: 1.0 },
+  shade: { name: '그림자 분신', shape: 'humanoid', color: '#403050', c2: '#c080ff', size: 0.9, hp: 0.5, atk: 0.75, range: 1.8, spd: 6, aspd: 0.7 },
   hawk: { name: '매', shape: 'bird', color: '#a07040', c2: '#f0e0c0', size: 0.6, hp: 0.4, atk: 0.7, range: 1.4, spd: 9, aspd: 0.8, fly: true },
 };
 
@@ -257,16 +399,46 @@ const MOBS = {
   starsp: { name: '별빛 해골령', shape: 'ghost', color: '#f8e8a0', c2: '#8858c8', size: 0.85, ai: 'caster', spd: 2.8, fly: true },
   voidb: { name: '공허의 촉수', shape: 'beast', color: '#483858', c2: '#d058f8', size: 1.2, ai: 'charge', spd: 3.6, hp: 1.4 },
 
+  // ═══ 2장 ═══
+  // 9. 안개 늪
+  bogshroom: { name: '독안개 버섯', shape: 'mushroom', color: '#6a9a48', c2: '#d0e8a0', size: 0.9, ai: 'caster', spd: 2.2, hp: 0.9 },
+  bogtree: { name: '늪지 고목', shape: 'turtle', color: '#4a5a38', c2: '#8a7a58', size: 1.25, ai: 'charge', spd: 2.0, hp: 1.8, def: 1.5 },
+  wisp: { name: '도깨비불', shape: 'ghost', color: '#a0f0a0', c2: '#40a060', size: 0.8, ai: 'ranged', spd: 3.0, hp: 0.7, fly: true, proj: '#a0ffa0' },
+  // 10. 태양 모래 신전
+  scarab: { name: '황금 쇠똥벌레', shape: 'crab', color: '#e8b840', c2: '#5a3a18', size: 0.95, ai: 'melee', spd: 3.4, def: 1.7 },
+  mummy: { name: '붕대 수호병', shape: 'skeleton', color: '#e8dcc0', c2: '#a08050', size: 1.0, ai: 'melee', spd: 2.8, hp: 1.3 },
+  sandimp: { name: '모래바람 임프', shape: 'goblin', color: '#e0a040', c2: '#6a3818', size: 0.8, ai: 'caster', spd: 3.4, hp: 0.8, fly: true },
+  // 11. 천둥 구름섬
+  skybird: { name: '번개 깃털새', shape: 'bird', color: '#f8f0a0', c2: '#5888e8', size: 0.9, ai: 'melee', spd: 5.2, hp: 0.8, fly: true },
+  cloudsp: { name: '구름 요정', shape: 'ghost', color: '#ffffff', c2: '#ffb0d8', size: 0.85, ai: 'ranged', spd: 2.8, hp: 0.8, fly: true, proj: '#fff0a0' },
+  thunderg: { name: '뇌운 거인', shape: 'golem', color: '#8090c8', c2: '#ffe060', size: 1.35, ai: 'charge', spd: 2.6, hp: 2.0, def: 1.4 },
+  // 12. 용암 심장부
+  magmab: { name: '용암 외눈이', shape: 'golem', color: '#c84828', c2: '#ffb030', size: 1.3, ai: 'charge', spd: 2.4, hp: 2.1, def: 1.5 },
+  firedemon: { name: '화염 악마', shape: 'goblin', color: '#e03828', c2: '#401010', size: 0.95, ai: 'caster', spd: 3.2, hp: 0.9 },
+  cinder: { name: '불씨 해골', shape: 'ghost', color: '#ffa040', c2: '#c03010', size: 0.85, ai: 'ranged', spd: 3.0, hp: 0.8, fly: true, proj: '#ff9040' },
+  // 13. 꿈의 끝
+  dreamk: { name: '악몽 기사', shape: 'knight', color: '#e8a0d8', c2: '#6030a0', size: 1.15, ai: 'melee', spd: 3.4, hp: 1.4, def: 1.5 },
+  nightm: { name: '악몽 촉수', shape: 'beast', color: '#5a3880', c2: '#ff80d0', size: 1.2, ai: 'charge', spd: 3.8, hp: 1.5 },
+  dwyrm: { name: '꿈결 새끼용', shape: 'dragon', color: '#c8a0ff', c2: '#ffe0ff', size: 1.0, ai: 'caster', spd: 3.4, hp: 1.0, fly: true },
+
   // ── 보스 ──
-  b_shroom: { name: '거대 버섯왕', shape: 'mushroom', color: '#c83838', c2: '#fff0d8', size: 2.6, boss: true, ai: 'melee', spd: 2.0, patterns: ['slam', 'summon', 'rain'], minion: 'shroom', sig: ['spore'], tip: '포자 폭탄이 붙은 동료에게 모여서 피해를 나눠 맞으세요!' },
-  b_goblin: { name: '고블린 족장 우르그', shape: 'goblin', color: '#5a9840', c2: '#c84838', size: 2.2, boss: true, ai: 'melee', spd: 2.6, patterns: ['charge', 'barrage', 'slam', 'summon'], minion: 'goblin', sig: ['drums'], tip: '전쟁 북이 울리면 족장이 단단해져요. 둘이 나눠서 양쪽 북을 부수세요!' },
-  b_abbot: { name: '타락한 수도원장', shape: 'skeleton', color: '#d8c8a8', c2: '#7a2858', size: 2.2, boss: true, ai: 'caster', spd: 2.2, patterns: ['rain', 'barrage', 'line', 'summon'], minion: 'skeleton', sig: ['brand'], tip: '저주 낙인이 찍히면 서로 멀리 떨어지세요! 겹치면 두 배로 아파요.' },
-  b_crystal: { name: '수정 거인', shape: 'golem', color: '#5888c8', c2: '#c0ffff', size: 2.8, boss: true, ai: 'melee', spd: 1.8, patterns: ['slam', 'line', 'barrage', 'charge'], def: 1.6, sig: ['guard'], tip: '수정 갑옷은 앞에서 공격이 막혀요. 한 명이 앞에서 끌고, 다른 한 명이 등 뒤를 노리세요!' },
-  b_wyvern: { name: '잿불 와이번', shape: 'dragon', color: '#b83828', c2: '#f8a838', size: 2.6, boss: true, ai: 'caster', spd: 3.0, patterns: ['rain', 'line', 'charge', 'barrage'], fly: true, sig: ['haven'], tip: '불바다! 초록 안전지대는 한 사람만 지켜줘요. 서로 다른 안전지대로!' },
-  b_queen: { name: '서리 여왕 엘사리아', shape: 'queen', color: '#d8f0ff', c2: '#4878c8', size: 2.2, boss: true, ai: 'caster', spd: 2.4, patterns: ['rain', 'barrage', 'nova', 'summon', 'line'], minion: 'frostwisp', sig: ['prison'], tip: '얼음 감옥에 갇힌 동료를 빨리 꺼내 주세요! 감옥을 공격하면 깨져요.' },
-  b_lord: { name: '그림자 군주 노크타', shape: 'knight', color: '#282030', c2: '#c058ff', size: 2.6, boss: true, ai: 'melee', spd: 2.8, patterns: ['slam', 'rain', 'charge', 'barrage', 'nova', 'summon', 'line'], minion: 'shadowk', sig: ['seals', 'spore', 'brand'], tip: '쌍둥이 봉인은 두 곳 모두 누군가 밟고 있어야 막을 수 있어요!' },
+  b_shroom: { name: '거대 버섯왕', shape: 'mushroom', color: '#c83838', c2: '#fff0d8', size: 2.6, boss: true, ai: 'melee', spd: 2.0, patterns: ['slam', 'summon', 'rain'], minion: 'shroom', sig: ['spore', 'orbs'], tip: '포자 폭탄은 모여서 나눠 맞고, 왕에게 굴러가는 포자 구슬은 둘이 나눠서 부수세요!' },
+  b_goblin: { name: '고블린 족장 우르그', shape: 'goblin', color: '#5a9840', c2: '#c84838', size: 2.2, boss: true, ai: 'melee', spd: 2.6, patterns: ['charge', 'barrage', 'slam', 'summon', 'cross'], minion: 'goblin', sig: ['drums', 'meteor'], tip: '북이 서면 양쪽으로 나눠 부수고, 큰 바위(운석)는 노란 원에 함께 모여 막으세요! 십자 돌격은 대각선으로 피해요.' },
+  b_abbot: { name: '타락한 수도원장', shape: 'skeleton', color: '#d8c8a8', c2: '#7a2858', size: 2.2, boss: true, ai: 'caster', spd: 2.2, patterns: ['rain', 'barrage', 'line', 'summon', 'spiral'], minion: 'skeleton', sig: ['brand', 'tether'], tip: '낙인이 찍히면 흩어지고, 영혼의 사슬에 묶이면 서로 붙어 있어야 해요. 회전 탄막은 틈으로!' },
+  b_crystal: { name: '수정 거인', shape: 'golem', color: '#5888c8', c2: '#c0ffff', size: 2.8, boss: true, ai: 'melee', spd: 1.8, patterns: ['slam', 'line', 'barrage', 'charge', 'cross'], def: 1.6, sig: ['guard', 'beam'], tip: '수정 갑옷은 등 뒤를 노리고, 광선이 모이면 바위 기둥 뒤로 숨으세요!' },
+  b_wyvern: { name: '잿불 와이번', shape: 'dragon', color: '#b83828', c2: '#f8a838', size: 2.6, boss: true, ai: 'caster', spd: 3.0, patterns: ['rain', 'line', 'charge', 'barrage', 'spiral'], fly: true, sig: ['haven', 'beam'], tip: '불바다엔 서로 다른 안전지대로, 광선이 모이면 기둥 뒤에 숨어요!' },
+  b_queen: { name: '서리 여왕 엘사리아', shape: 'queen', color: '#d8f0ff', c2: '#4878c8', size: 2.2, boss: true, ai: 'caster', spd: 2.4, patterns: ['rain', 'barrage', 'nova', 'summon', 'line', 'spiral'], minion: 'frostwisp', sig: ['prison', 'meteor'], tip: '얼음 감옥에 갇힌 동료를 빨리 구하고, 운석은 함께 모여서 막아요!' },
+  b_lord: { name: '그림자 군주 노크타', shape: 'knight', color: '#282030', c2: '#c058ff', size: 2.6, boss: true, ai: 'melee', spd: 2.8, patterns: ['slam', 'rain', 'charge', 'barrage', 'nova', 'summon', 'line', 'cross'], minion: 'shadowk', sig: ['seals', 'tether', 'beam', 'brand'], tip: '봉인 두 곳 동시에 밟기 · 사슬은 붙어 있기 · 광선은 기둥 뒤 · 낙인은 흩어지기! 모든 공략이 나와요.' },
+  // 2장 보스
+  b_hydra: { name: '늪의 군주 므로가', shape: 'beast', color: '#4a7a48', c2: '#c0f070', size: 2.6, boss: true, ai: 'caster', spd: 2.2, patterns: ['rain', 'barrage', 'summon', 'nova', 'spiral'], minion: 'wisp', sig: ['spore', 'brand', 'orbs'], tip: '포자는 모이고, 낙인은 흩어지고, 구슬은 부수세요. 둘이 번갈아 움직여야 해요.' },
+  b_pharaoh: { name: '태양왕 세트라', shape: 'skeleton', color: '#f0c850', c2: '#3858c8', size: 2.4, boss: true, ai: 'caster', spd: 2.4, patterns: ['line', 'rain', 'barrage', 'summon', 'charge', 'cross'], minion: 'mummy', def: 1.3, sig: ['guard', 'beam', 'drums'], tip: '태양 방패는 등 뒤에서! 광선은 기둥 뒤로, 북은 둘이 나눠서 부숴요.' },
+  b_storm: { name: '폭풍룡 텐페스', shape: 'dragon', color: '#5888e8', c2: '#ffe060', size: 2.8, boss: true, ai: 'caster', spd: 3.2, patterns: ['rain', 'line', 'charge', 'barrage', 'nova', 'spiral'], fly: true, sig: ['haven', 'seals', 'tether'], tip: '안전지대는 한 사람씩, 봉인은 동시에, 사슬은 가까이! 하늘을 나는 용이라 돌진이 빨라요.' },
+  b_titan: { name: '용암 거신 볼카르', shape: 'golem', color: '#b83818', c2: '#ffc040', size: 3.0, boss: true, ai: 'melee', spd: 2.0, patterns: ['slam', 'charge', 'rain', 'nova', 'line', 'cross'], def: 1.6, sig: ['guard', 'meteor', 'orbs'], tip: '거신은 앞이 단단해요. 운석은 함께 막고, 용암 구슬은 닿기 전에 부수세요!' },
+  b_dream: { name: '꿈을 삼킨 자 루나크', shape: 'queen', color: '#f0c0ff', c2: '#6020a0', size: 2.6, boss: true, ai: 'caster', spd: 2.8, patterns: ['rain', 'barrage', 'nova', 'summon', 'line', 'charge', 'spiral'], minion: 'dreamk', sig: ['seals', 'prison', 'brand', 'beam', 'orbs'], tip: '봉인·감옥·낙인·광선·구슬이 모두 나와요! 둘이서 차근차근 처리하세요.' },
   // 보스 공략 장치 (공격하지 않고 움직이지 않음)
   wdrum: { name: '전쟁 북', shape: 'golem', color: '#8a5a30', c2: '#e04030', size: 1.1, ai: 'none', spd: 0, hp: 1, prop: true },
+  rpillar: { name: '바위 기둥', shape: 'golem', color: '#a8a098', c2: '#e8e0d0', size: 1.3, ai: 'none', spd: 0, hp: 1, prop: true },
+  sorb: { name: '힘의 구슬', shape: 'ghost', color: '#ff80ff', c2: '#ffffff', size: 0.8, ai: 'none', spd: 0, hp: 1, prop: true, fly: true },
   iceprison: { name: '얼음 감옥', shape: 'golem', color: '#bfe8ff', c2: '#ffffff', size: 1.0, ai: 'none', spd: 0, hp: 1, prop: true },
 };
 for (const [id, m] of Object.entries(MOBS)) m.id = id;
@@ -295,6 +467,14 @@ const ZONES = [
   { id: 5, name: '잿빛 협곡', theme: 'canyon', size: [72, 84], lv: [30, 39], mobs: ['lizard', 'imp', 'ogre'], boss: 'b_wyvern', bossLv: 41 },
   { id: 6, name: '서리 첨탑', theme: 'snow', size: [72, 84], lv: [39, 48], mobs: ['icewolf', 'yeti', 'frostwisp'], boss: 'b_queen', bossLv: 50 },
   { id: 7, name: '별의 정원', theme: 'star', size: [74, 86], lv: [48, 56], mobs: ['shadowk', 'starsp', 'voidb'], boss: 'b_lord', bossLv: 58 },
+  // ═══ 2장: 꿈의 바다 ═══
+  { id: 8, name: '달빛 항구', town: true, chapter: 2, theme: 'harbor', size: [44, 40], lv: [58, 60], bgm: 'town',
+    desc: '꿈의 바다로 떠나는 배가 머무는 항구 마을. 새 상인과 교관, 별의 석상이 있습니다.' },
+  { id: 9, name: '안개 늪', chapter: 2, theme: 'swamp', size: [74, 88], lv: [60, 68], mobs: ['bogshroom', 'bogtree', 'wisp'], boss: 'b_hydra', bossLv: 70 },
+  { id: 10, name: '태양 모래 신전', chapter: 2, theme: 'desert', size: [76, 88], lv: [68, 77], mobs: ['scarab', 'mummy', 'sandimp'], boss: 'b_pharaoh', bossLv: 79 },
+  { id: 11, name: '천둥 구름섬', chapter: 2, theme: 'sky', size: [76, 90], lv: [77, 86], mobs: ['skybird', 'cloudsp', 'thunderg'], boss: 'b_storm', bossLv: 88 },
+  { id: 12, name: '용암 심장부', chapter: 2, theme: 'volcano', size: [78, 90], lv: [86, 95], mobs: ['magmab', 'firedemon', 'cinder'], boss: 'b_titan', bossLv: 97 },
+  { id: 13, name: '꿈의 끝', chapter: 2, theme: 'dream', size: [78, 92], lv: [95, 104], mobs: ['dreamk', 'nightm', 'dwyrm'], boss: 'b_dream', bossLv: 106 },
 ];
 
 const THEMES = {
@@ -305,6 +485,12 @@ const THEMES = {
   cave: { ground: '#4a5068', ground2: '#5a6480', path: '#787890', fog: '#283048', sky: '#202838', light: '#a8c8ff', prop: ['crystal', 'crystal', 'rock', 'stalag', 'rock'] },
   canyon: { ground: '#a86848', ground2: '#c08058', path: '#d8a070', fog: '#e8b088', sky: '#f0c098', light: '#ffd8b0', prop: ['rock', 'rock', 'deadtree', 'lava', 'stalag'] },
   snow: { ground: '#e0e8f0', ground2: '#f4f8fc', path: '#b8c8d8', fog: '#e8f0f8', sky: '#e8f0fa', light: '#f0f8ff', prop: ['snowpine', 'snowpine', 'icerock', 'rock'] },
+  harbor: { ground: '#d8c898', ground2: '#e8dcb0', path: '#b8a8a0', fog: '#d8e4f0', sky: '#c8d8f0', light: '#e8f0ff', prop: ['tree', 'bush', 'flower', 'rock'] },
+  swamp: { ground: '#4a5a48', ground2: '#56684e', path: '#7a7058', fog: '#7a9080', sky: '#8aa090', light: '#d8f0d0', prop: ['deadtree', 'deadtree', 'pine', 'rock', 'stump', 'grave', 'lava'] },
+  desert: { ground: '#e0c088', ground2: '#ecd09a', path: '#c8a070', fog: '#f8e0b0', sky: '#fce8c0', light: '#fff0c8', prop: ['rock', 'pillar', 'ruin', 'deadtree', 'stalag'] },
+  sky: { ground: '#d8e8f8', ground2: '#f0f6ff', path: '#b8c8e8', fog: '#e8f0ff', sky: '#a8d0ff', light: '#ffffff', prop: ['tree', 'flower', 'pillar', 'crystal', 'bush'] },
+  volcano: { ground: '#3a2a28', ground2: '#4a3430', path: '#6a4838', fog: '#5a2818', sky: '#401810', light: '#ffb080', prop: ['rock', 'rock', 'lava', 'stalag', 'deadtree', 'crystal'] },
+  dream: { ground: '#d8b8e8', ground2: '#e8c8f0', path: '#f0d8f8', fog: '#c8a8e0', sky: '#b898d8', light: '#ffe8ff', prop: ['startree', 'crystal', 'flower', 'pillar', 'startree'] },
   star: { ground: '#4a4078', ground2: '#5a5098', path: '#8878b8', fog: '#302858', sky: '#281e48', light: '#d8c8ff', prop: ['startree', 'crystal', 'pillar', 'flower'] },
 };
 
@@ -315,7 +501,14 @@ const NPCS = [
   { id: 'statue', name: '별의 석상', role: 'warp', x: 22, y: 12, statue: true, line: '석상이 은은하게 빛납니다. 가 본 곳으로 순간이동할 수 있습니다.' },
   { id: 'style', name: '의상실 루루', role: 'style', x: 16.5, y: 26.5, look: { hair: '#e88aa8', cloth: '#e07aa0', hat: 'none' }, line: '어머, 멋쟁이 순례자님! 오늘은 어떤 모습으로 바꿔 볼까요?' },
   { id: 'elder', name: '장로 한나', role: 'story', x: 22, y: 26, look: { hair: '#e8e8e8', cloth: '#8a6a48', hat: 'hood' }, line: '하늘의 별들이 하나씩 꺼져 가고 있어요. 북쪽 길 끝에서 그 이유를 찾아 주세요.' },
+  // 2장 · 달빛 항구 (z: 8)
+  { id: 'shop2', z: 8, name: '항구 상인 오렌', role: 'shop', x: 13, y: 17, look: { hair: '#383050', cloth: '#4878a8', hat: 'scarf' }, line: '바다 건너 들어온 좋은 물건이 많아요!' },
+  { id: 'master2', z: 8, name: '검성 비올라', role: 'master', x: 31, y: 17, look: { hair: '#c8c8d8', cloth: '#6a3a78', hat: 'none' }, line: '여기까지 온 순례자라니, 대단하구나. 전직은 여기서도 할 수 있어.' },
+  { id: 'statue2', z: 8, name: '달의 석상', role: 'warp', x: 22, y: 12, statue: true, line: '석상이 달빛처럼 빛납니다. 가 본 곳으로 순간이동할 수 있습니다.' },
+  { id: 'style2', z: 8, name: '재단사 미루', role: 'style', x: 16.5, y: 26.5, look: { hair: '#80c8f0', cloth: '#6ab0e0', hat: 'none' }, line: '항구 최신 유행이에요! 무엇이든 골라 보세요.' },
+  { id: 'captain', z: 8, name: '선장 레아', role: 'story', x: 27.5, y: 26, look: { hair: '#e8b040', cloth: '#3a4a78', hat: 'pirate' }, line: '별은 돌아왔지만, 이번엔 사람들이 깨어나지 않아요. 꿈의 바다 끝에 무언가 있어요.' },
 ];
+for (const n of NPCS) n.z = n.z || 0;
 
 // ───────────── 꾸미기 (의상실) ─────────────
 // 겉모습(face)은 클래스별 몸 5가지, 모자·망토는 모든 몸에 씌울 수 있어요. auto = 그 몸의 원래 것
@@ -323,11 +516,21 @@ const NPCS = [
 const it = (n, p, extra) => ({ n, p, ...extra });
 const STYLE = {
   faces: 5,
-  price: { face: 300, cloth: 150, acc: 100 },
-  slots: ['hat', 'head', 'facc', 'back', 'tail', 'cape', 'aura', 'pet', 'title'],
-  names: { hat: '모자', head: '머리 장식', facc: '얼굴 장식', back: '등 장식', tail: '꼬리', cape: '망토', aura: '오라', pet: '펫', title: '칭호' },
-  icons: { hat: '🎩', head: '🎀', facc: '👓', back: '🪽', tail: '🦊', cape: '🧣', aura: '✨', pet: '🐾', title: '🏷' },
+  price: { face: 300, cloth: 150, acc: 100, hc: 100, ec: 100 },
+  slots: ['hair', 'eyes', 'brow', 'mouth', 'hat', 'head', 'facc', 'back', 'tail', 'cape', 'aura', 'pet', 'title'],
+  names: { hair: '머리 모양', eyes: '눈', brow: '눈썹', mouth: '입', hat: '모자', head: '머리 장식', facc: '얼굴 장식', back: '등 장식', tail: '꼬리', cape: '망토', aura: '오라', pet: '펫', title: '칭호' },
+  icons: { hair: '💇', eyes: '👀', brow: '〰', mouth: '👄', hat: '🎩', head: '🎀', facc: '👓', back: '🪽', tail: '🦊', cape: '🧣', aura: '✨', pet: '🐾', title: '🏷' },
   items: {
+    hair: {
+      none: it('기본', 0), twin: it('양갈래', 300), pony: it('포니테일', 300), buns: it('똥머리', 350), long: it('긴 생머리', 400), side: it('별 사이드테일', 450),
+      ahoge: it('바보털', 150), spiky: it('삐죽 머리', 350), bob: it('단발 볼륨', 350), braid: it('땋은 머리', 400),
+    },
+    eyes: {
+      none: it('기본', 0), round: it('초롱초롱', 0), big: it('왕방울 눈', 200), sparkle: it('반짝반짝 눈', 400), sleepy: it('졸린 눈', 150), smile: it('웃는 눈', 150), wink: it('윙크', 250),
+      cat: it('고양이 눈', 350), dot: it('콩알 눈', 100), angry: it('부릅뜬 눈', 200), spiral: it('빙글빙글 눈', 300), star: it('별 눈', 1200, { r: 1 }), heart: it('하트 눈', 1200, { r: 1 }),
+    },
+    brow: { none: it('기본', 0), soft: it('순한 눈썹', 0), thick: it('굵은 눈썹', 100), angry: it('화난 눈썹', 100), sad: it('시무룩 눈썹', 100), dot: it('동글 눈썹', 150), sharp: it('날카로운 눈썹', 150) },
+    mouth: { none: it('기본', 0), smile: it('미소', 0), grin: it('활짝', 100), cat: it('고양이 입 ω', 200), o: it('동그란 입', 100), tongue: it('메롱', 200), fang: it('덧니', 200), pout: it('삐죽', 100), wavy: it('우물우물', 150) },
     hat: {
       auto: it('기본', 0), none: it('없음', 0),
       knight: it('기사 투구', 200), barb: it('털모자', 200), mage: it('마법사 모자', 200), skel: it('해골 투구', 250), hood: it('어둠 두건', 250), witch: it('뾰족 모자', 250),
@@ -370,6 +573,8 @@ const STYLE = {
     },
   },
   accColors: ['#ffffff', '#ffd0e0', '#ff7aa8', '#e84848', '#ffa040', '#ffe060', '#90e070', '#40c0a0', '#60b8ff', '#5870e8', '#a070f0', '#5a4038', '#303040'],
+  hairColors: ['#5a3a28', '#2a2028', '#8a5a30', '#e8c060', '#f4e8d0', '#ff8ab0', '#e84848', '#ffa040', '#90e070', '#60b8ff', '#a070f0', '#c0c8d8'],
+  eyeColors: ['#4a78d8', '#3a2a20', '#40a060', '#e84848', '#a070f0', '#ffb020', '#ff6aa0', '#40c0c0', '#8a8a98'],
   emotes: ['👋', '😊', '😂', '😍', '😢', '😮', '😡', '👍', '🎉', '💤', '❓', '❗', '💖', '🙏'],
 };
 
@@ -381,13 +586,22 @@ const QUEST_TEXT = {
   4: ['반짝이는 위협', '수정 동굴의 생물들이 검게 물들고 있어요.', '수정 거인', '동굴 가장 깊은 곳의 거인을 잠재우세요.'],
   5: ['불타는 협곡', '협곡의 불꽃 새끼용과 임프를 몰아내세요.', '잿불 와이번', '협곡 하늘을 지배하는 와이번을 쓰러뜨리세요.'],
   6: ['얼어붙은 길', '서리 첨탑으로 가는 길을 막는 짐승들을 처치하세요.', '서리 여왕 엘사리아', '여왕은 마지막 별을 얼음 속에 가두었어요.'],
+  9: ['안개 속의 속삭임', '항구 사람들이 잠에서 깨어나지 않아요. 안개 늪의 도깨비불을 쫓아 주세요.', '늪의 군주 므로가', '늪 깊은 곳에서 악몽의 안개를 뿜는 군주를 쓰러뜨리세요.'],
+  10: ['모래 속의 신전', '사막 신전의 수호병들이 순례자를 막아섭니다.', '태양왕 세트라', '잠든 태양왕이 꿈의 열쇠를 지키고 있어요.'],
+  11: ['하늘 위의 섬', '천둥 구름섬으로 가는 길을 열어야 해요. 번개 새떼를 물리치세요.', '폭풍룡 텐페스', '구름섬을 휘감은 폭풍의 주인을 잠재우세요.'],
+  12: ['끓어오르는 땅', '용암 심장부의 불꽃 악마들이 깨어났어요.', '용암 거신 볼카르', '꿈의 바다를 데우는 거신을 멈춰 주세요.'],
+  13: ['꿈의 끝으로', '마지막 길목을 지키는 악몽 기사들을 물리치세요.', '꿈을 삼킨 자 루나크', '모든 사람의 꿈을 삼킨 존재와의 마지막 싸움입니다!'],
   7: ['그림자의 정원', '별의 정원이 그림자로 뒤덮였습니다.', '그림자 군주 노크타', '모든 별을 삼키려는 군주를 막아 주세요. 마지막 싸움입니다!'],
 };
 const QUESTS = [];
-for (let z = 1; z <= 7; z++) {
-  const t = QUEST_TEXT[z];
-  QUESTS.push({ id: `q${z}a`, zone: z, type: 'kill', n: 14 + z * 3, title: t[0], text: t[1], exp: Math.round(expNeed(ZONES[z].lv[0] + 2) * 0.6), silver: 150 * z });
-  QUESTS.push({ id: `q${z}b`, zone: z, type: 'boss', n: 1, title: t[2], text: t[3], exp: Math.round(expNeed(ZONES[z].bossLv) * 1.2), silver: 600 * z, unlock: z + 1, item: true });
+for (const Z of ZONES) {
+  const z = Z.id, t = QUEST_TEXT[z];
+  if (Z.town) continue;
+  // 2장은 사냥 퀘스트가 두 번 (더 진득하게), 마지막 보스를 잡으면 다음 지역(마을은 건너뜀)이 열려요
+  const next = ZONES[z + 1] && ZONES[z + 1].town ? z + 2 : z + 1;
+  QUESTS.push({ id: `q${z}a`, zone: z, type: 'kill', n: 14 + Math.min(z, 7) * 3 + (Z.chapter ? 10 : 0), title: t[0], text: t[1], exp: Math.round(expNeed(Z.lv[0] + 2) * 0.6), silver: 150 * z });
+  if (Z.chapter) QUESTS.push({ id: `q${z}c`, zone: z, type: 'kill', n: 45, title: t[0] + ' (2)', text: '아직 끝이 아니에요. 더 깊은 곳의 몬스터까지 정리해 주세요.', exp: Math.round(expNeed(Z.lv[0] + 5) * 0.7), silver: 200 * z });
+  QUESTS.push({ id: `q${z}b`, zone: z, type: 'boss', n: 1, title: t[2], text: t[3], exp: Math.round(expNeed(Z.bossLv) * 1.2), silver: 600 * z, unlock: next, item: true, chapterEnd: z === 7 ? 1 : undefined });
 }
 
 // ───────────── 아이템 ─────────────
@@ -408,7 +622,7 @@ const ITEM_BASES = {
   ring: { slot: 'acc', name: '반지', icon: '💍' },
   amulet: { slot: 'acc', name: '목걸이', icon: '📿' },
 };
-const TIER_NAMES = ['견습', '여행자의', '숙련된', '기사의', '수정', '잿불', '서리', '별빛'];
+const TIER_NAMES = ['견습', '여행자의', '숙련된', '기사의', '수정', '잿불', '서리', '별빛', '달빛', '안개', '태양', '천공', '용암', '꿈결'];
 const BONUS_KEYS = ['str', 'con', 'int', 'spr', 'dex', 'hp', 'crit'];
 const BONUS_NAMES = { str: '힘', con: '체력', int: '지능', spr: '정신', dex: '민첩', hp: '최대 HP', crit: '치명타', patk: '물리 공격', matk: '마법 공격', def: '방어', mdef: '마법 방어' };
 

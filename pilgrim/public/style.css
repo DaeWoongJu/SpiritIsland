@@ -257,3 +257,15 @@ h3 { color: var(--gold2); font-size: 1.2em; }
 .emo-grid { display: grid; grid-template-columns: repeat(7, 40px); gap: 6px; }
 .emo { font-size: 24px; width: 40px; height: 40px; border-radius: 10px; border: none; background: rgba(255,255,255,0.08); cursor: pointer; }
 .emo:hover { background: rgba(255,255,255,0.2); transform: scale(1.1); }
+
+/* 연속기 · 콤보 */
+.hotbar .slot.combo { box-shadow: 0 0 0 2px #ffd040, 0 0 14px #ffb020; animation: cbglow 0.5s ease-in-out infinite alternate; }
+.hotbar .slot .cd.cbn { background: rgba(255, 170, 30, 0.55); color: #fff; font-size: 13px; }
+@keyframes cbglow { from { box-shadow: 0 0 0 2px #ffd040, 0 0 6px #ffb020; } to { box-shadow: 0 0 0 2px #fff0a0, 0 0 18px #ffb020; } }
+.hitcombo { position: absolute; right: 230px; top: 46%; text-align: right; color: #fff; font-family: Jua, sans-serif; font-size: 18px; text-shadow: 0 2px 0 #7a2a00, 0 0 10px #ff8020; pointer-events: none; }
+.hitcombo b { font-size: 44px; color: #ffd040; margin-right: 6px; }
+.hitcombo span { display: block; font-size: 13px; color: #ffe0a0; }
+.hitcombo.pop { animation: hcpop 0.18s ease-out; }
+@keyframes hcpop { from { transform: scale(1.35); } to { transform: scale(1); } }
+
+.wm-ch { font-family: Jua, sans-serif; font-size: 15px; color: #ffe0a0; margin: 6px 0 0; border-bottom: 1px solid rgba(255,224,160,0.3); padding-bottom: 2px; }

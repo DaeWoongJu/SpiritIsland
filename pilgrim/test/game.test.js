@@ -22,7 +22,8 @@ test('데이터: 모든 클래스에 스킬 3개, 전직 경로가 올바르다'
   }
   for (const s of Object.values(D.SKILLS)) assert.ok(s.kind && s.name && s.desc, s.id);
   for (const z of D.ZONES) if (!z.town) { for (const m of z.mobs) assert.ok(D.MOBS[m], m); assert.ok(D.MOBS[z.boss].boss); }
-  assert.strictEqual(D.QUESTS.length, 14);
+  assert.strictEqual(D.QUESTS.length, 29);
+  assert.ok(D.MAX_LV >= 100 && D.expNeed(60) > 30 + 60 * 60 * 4.5 * 1.5, '2장: 레벨이 더 진득하게');
 });
 
 test('지도: 입구·출구·석상 자리가 막혀 있지 않다', () => {
@@ -305,8 +306,45 @@ test('전직 계보: 2랭크에서 고른 길로 3·4랭크까지 이어서 올�
   assert.strictEqual(up('pyro4'), null);
   assert.deepStrictEqual(p.char.classes.map((c) => D.CLASSES[c.id].name), ['마법사', '화염술사', '업화술사', '화염의 군주']);
   assert.deepStrictEqual(D.advOptions(p.char), []);
-  assert.ok(D.SKILLS.py_ball4.mult > D.SKILLS.py_ball3.mult && D.SKILLS.py_ball3.mult > D.SKILLS.py_ball.mult);
   for (const line of Object.values(D.LINES)) assert.strictEqual(line.length, 3);
+  // 3·4랭크 스킬은 이름도 종류도 2랭크와 다른 새 스킬
+  const names = new Set(), all = Object.values(D.SKILLS);
+  for (const sk of all) { assert.ok(!names.has(sk.name), `이름 중복: ${sk.name}`); names.add(sk.name); }
+  for (const line of Object.values(D.LINES)) {
+    const kinds = new Set(line.flatMap((id) => D.CLASSES[id].skills.map((x) => x.kind)));
+    assert.ok(kinds.size >= 4, `${line[0]} 계열 스킬 종류가 다양함`);
+    assert.ok(line.slice(1).some((id) => D.CLASSES[id].skills.some((x) => x.combo)), `${line[0]} 계열에 연속기`);
+  }
+  assert.ok(D.CLASSES.pyro4.skills.every((sk) => p.char.skills[sk.id] >= 1));
+});
+
+test('연속기: 같은 스킬을 다시 누르면 2·3단계가 이어지고, 기본 공격 3타는 더 세다', () => {
+  const { w, p } = setup('sw');
+  w.travel(p, 1, 'start');
+  const z = w.zone(1);
+  z.mobs = [];
+  const m = w.spawnMob(z, 'shroom', 3, p.x + 1.5, p.y); m.mhp = m.hp = 1e7; m.atkCd = 1e9;
+  p.sp = p.S.msp = 999;
+  assert.strictEqual(w.command('a', { t: 'skill', id: 'sw_cleave', x: m.x, y: m.y }), null);
+  assert.ok(p.combo && p.combo.stage === 1);
+  assert.strictEqual(w.view('a').me.cb.st, 2);
+  run(w, 0.4);
+  const h1 = m.hp;
+  assert.strictEqual(w.command('a', { t: 'skill', id: 'sw_cleave', x: m.x, y: m.y }), null, '쿨타임 중이어도 2단계');
+  run(w, 0.4);
+  assert.ok(m.hp < h1);
+  w.command('a', { t: 'skill', id: 'sw_cleave', x: m.x, y: m.y });
+  assert.ok(!p.combo, '3단계로 끝');
+  assert.ok(w.view('a').me.hc >= 3, '연속 타격 수');
+  // 창이 닫히면 다시 처음부터 (쿨타임 중이라 안 나감)
+  run(w, 2);
+  w.command('a', { t: 'skill', id: 'sw_cleave', x: m.x, y: m.y });
+  assert.ok(!p.combo);
+  // 새 스킬 종류들이 오류 없이 나감
+  p.char.skills = {}; for (const id of ['py4_meteors', 'bk4_cyclone', 'tp4_field', 'tp3_hook', 'py3_trail', 'ln4_break', 'pr4_miracle', 'pr3_revive', 'bk3_thirst']) p.char.skills[id] = 1;
+  for (const id of Object.keys(p.char.skills)) { p.cds = {}; p.lock = 0; p.sp = 999; assert.strictEqual(w.useSkill(p, id, m.x, m.y), null, id); run(w, 0.3); }
+  run(w, 3);
+  assert.ok(m.hp < h1);
 });
 
 test('보스 던전: 문으로 들어가고 나오며, 사냥터 쪽과 벽으로 막혀 있다', () => {
@@ -435,6 +473,80 @@ test('보스 패턴: AI 동료도 공략에 맞춰 움직인다', () => {
   // 보스는 일정 간격으로 고유 패턴을 쓴다
   const r = bossRoom(5); r.boss.nextPat = 0; r.boss.engagedAt = -99;
   r.w.bossPattern(r.z, r.boss, r.a);
-  assert.strictEqual(r.z.mech && r.z.mech.k, 'haven');
+  assert.ok(r.z.mech && ['haven', 'beam'].includes(r.z.mech.k), r.z.mech && r.z.mech.k);
+});
+
+test('보스 새 공략: 기둥 뒤 숨기 · 운석 함께 막기 · 구슬 · 사슬 · 십자/회전 탄막', () => {
+  // 광선: 기둥 뒤에 숨은 사람만 무사
+  let r = bossRoom(4);
+  r.w.bossSig(r.z, r.boss, r.a, 'beam');
+  const pl = r.z.mobs.find((x) => x.pillarOf);
+  assert.ok(pl, '기둥이 생김');
+  const ang = Math.atan2(pl.y - r.boss.y, pl.x - r.boss.x);
+  r.a.x = pl.x + Math.cos(ang) * 1.6; r.a.y = pl.y + Math.sin(ang) * 1.6;
+  r.b.x = r.boss.x - Math.cos(ang) * 4; r.b.y = r.boss.y - Math.sin(ang) * 4;
+  r.w.damage(r.z, pl, { flat: 999999, src: 'a', team: 'ally' });
+  assert.ok(r.z.mobs.includes(pl), '기둥은 부서지지 않음');
+  for (let i = 0; i < 5.2 * 20; i++) { r.a.x = pl.x + Math.cos(ang) * 1.6; r.a.y = pl.y + Math.sin(ang) * 1.6; r.w.tick(); r.w.flush(); }
+  assert.strictEqual(lost(r.a), 0, '숨은 사람은 안전');
+  assert.ok(lost(r.b) > 0, '안 숨은 사람은 맞음');
+  // 운석: 둘 다 모이면 보스가 휘청
+  r = bossRoom(2);
+  r.w.bossSig(r.z, r.boss, r.a, 'meteor');
+  const [mx, my] = r.z.mech.spots[0];
+  for (const p of [r.a, r.b]) { p.x = mx; p.y = my; }
+  run(r.w, 5.3);
+  assert.ok(r.boss.status.stunUntil > r.w.time, '함께 막으면 보스가 기절');
+  // 구슬: 그냥 두면 보스가 회복
+  r = bossRoom(1);
+  r.boss.hp = r.boss.mhp * 0.5;
+  r.w.bossSig(r.z, r.boss, r.a, 'orbs');
+  assert.ok(r.z.mobs.filter((x) => x.orbOf).length >= 3);
+  run(r.w, 14);
+  assert.ok(r.boss.hp > r.boss.mhp * 0.55, '구슬이 닿아 회복');
+  // 사슬: 멀리 떨어지면 아픔
+  r = bossRoom(3);
+  r.w.bossSig(r.z, r.boss, r.a, 'tether');
+  r.a.x = r.z.map.arena.x - 8; r.b.x = r.z.map.arena.x + 8;
+  let hurtA = 0, hurtB = 0;
+  for (let i = 0; i < 60; i++) { r.w.tick(); r.w.flush(); hurtA = Math.max(hurtA, lost(r.a)); hurtB = Math.max(hurtB, lost(r.b)); }
+  assert.ok(hurtA > 0 && hurtB > 0, '사슬이 끊어져 둘 다 아픔');
+  // 새 탄막 패턴이 오류 없이 돈다
+  r = bossRoom(5);
+  for (const k of ['cross', 'spiral']) { D.MOBS[r.boss.k].patterns.splice(0, 99, k); r.boss.pcd = {}; r.boss.sigNext = 1e9; r.w.bossPattern(r.z, r.boss, r.a); run(r.w, 3); }
 });
 function dist2(p, q) { return Math.hypot(p.x - q.x, p.y - q.y); }
+
+test('2장: 1장을 끝낸 캐릭터는 달빛 항구·안개 늪으로 갈 수 있다', () => {
+  const w = new World();
+  const c = newChar({ id: 'c2', name: 'C', base: 'mg' });
+  c.lv = 60; c.quest = D.QUESTS.findIndex((q) => q.id === 'q7b') + 1; c.maxZone = 7; c.cleared = true;
+  const p = w.addPlayer('a', c);
+  assert.strictEqual(c.maxZone, 9);
+  assert.strictEqual(D.QUESTS[c.quest].zone, 9);
+  // 별의 정원 → 달빛 항구
+  const nx = MAPS[7].portals.find((x) => x.id === 'next');
+  w.place(p, 7, nx.x, nx.y + 1);
+  assert.strictEqual(w.command('a', { t: 'portal', id: 'next' }), null);
+  assert.strictEqual(p.zone, 8);
+  assert.ok(MAPS[8].town);
+  // 항구에도 상인·의상실·교관·석상이 있음
+  for (const role of ['shop', 'style', 'master', 'warp']) { const n = D.NPCS.find((x) => x.z === 8 && x.role === role); w.place(p, 8, n.x, n.y + 1.5); assert.ok(w.nearNpc(p, role), role); }
+  const shop = D.NPCS.find((x) => x.z === 8 && x.role === 'shop'); w.place(p, 8, shop.x, shop.y + 1.5);
+  assert.strictEqual(w.command('a', { t: 'buy', pot: 'hp', n: 1 }), null);
+  // 항구 → 안개 늪, 그리고 늪 → 항구로 돌아오기
+  const n2 = MAPS[8].portals.find((x) => x.id === 'next');
+  w.place(p, 8, n2.x, n2.y + 1);
+  assert.strictEqual(w.command('a', { t: 'portal', id: 'next' }), null);
+  assert.strictEqual(p.zone, 9);
+  const back = MAPS[9].portals.find((x) => x.id === 'back');
+  w.place(p, 9, back.x, back.y - 1);
+  assert.strictEqual(w.command('a', { t: 'portal', id: 'back' }), null);
+  assert.strictEqual(p.zone, 8);
+  // 2장 장비 등급
+  const it = makeItem(13, 2, 'staff');
+  assert.match(it.name, /꿈결/);
+  // 2장 지역 몬스터·보스가 돌아간다
+  w.place(p, 13, MAPS[13].arrive.start[0], MAPS[13].arrive.start[1]);
+  run(w, 3);
+});

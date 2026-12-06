@@ -30,11 +30,13 @@ function distToPath(path, x, y) {
 
 function buildTown(z) {
   const [w, h] = z.size;
-  const r = rng(777);
+  const r = rng(777 + z.id * 31);
   const props = [];
   const cx = w / 2;
+  const second = z.id > 0; // 2장 항구 마을: 남쪽은 별의 정원으로 돌아가는 길, 북쪽은 안개 늪
+  const roofs = second ? ['#5878b8', '#c89838', '#5878b8', '#68a058'] : ['#d86848', '#5878b8', '#68a058', '#c89838'];
   // 집 네 채 + 분수 + 가로등 + 나무 울타리
-  for (const [x, y, rot, col] of [[8, 9, 0.2, '#d86848'], [36, 9, -0.2, '#5878b8'], [8, 31, 0.1, '#68a058'], [36, 31, -0.1, '#c89838']]) props.push({ k: 'house', x, y, r: PROP_R.house, s: 1, rot, c: col });
+  for (const [x, y, rot, col] of [[8, 9, 0.2, roofs[0]], [36, 9, -0.2, roofs[1]], [8, 31, 0.1, roofs[2]], [36, 31, -0.1, roofs[3]]]) props.push({ k: 'house', x, y, r: PROP_R.house, s: 1, rot, c: col });
   props.push({ k: 'fountain', x: cx, y: 19, r: PROP_R.fountain, s: 1, rot: 0 });
   for (const [x, y] of [[17, 14], [27, 14], [17, 24], [27, 24], [cx - 3, 6], [cx + 3, 6]]) props.push({ k: 'lamp', x, y, r: PROP_R.lamp, s: 1, rot: 0 });
   for (const [x, y] of [[11, 20], [33, 21], [15, 33], [29, 34]]) props.push({ k: 'barrel', x, y, r: PROP_R.barrel, s: 1, rot: r() * 6 });
@@ -46,8 +48,8 @@ function buildTown(z) {
     const side = i % 4; const t = r();
     let x = side < 2 ? t * w : (side === 2 ? r() * 2.5 : w - r() * 2.5);
     let y = side >= 2 ? t * h : (side === 0 ? r() * 2.5 : h - r() * 2.5);
-    if (Math.abs(x - cx) < 4 && y < 5) continue; // 북쪽 출구
-    props.push({ k: r() < 0.7 ? 'tree' : 'bush', x, y, r: 0, s: 0.9 + r() * 0.6, rot: r() * 6 });
+    if (Math.abs(x - cx) < 4 && (y < 5 || (second && y > h - 5))) continue; // 출구
+    props.push({ k: r() < 0.7 ? (second && r() < 0.5 ? 'pine' : 'tree') : 'bush', x, y, r: 0, s: 0.9 + r() * 0.6, rot: r() * 6 });
   }
   for (let i = 0; i < 40; i++) props.push({ k: 'flower', x: 3 + r() * (w - 6), y: 3 + r() * (h - 6), r: 0, s: 0.8 + r() * 0.5, rot: r() * 6 });
   const path = [[cx, h - 1], [cx, 19], [cx, 1]];
@@ -55,8 +57,9 @@ function buildTown(z) {
     id: z.id, name: z.name, town: true, theme: z.theme, w, h, path, props,
     side: [[13, 19, 31, 19]], // 동서로 난 작은 길 (그림용)
     spawns: [], arena: null,
-    portals: [{ id: 'next', x: cx, y: 2.5, to: 1, label: D.ZONES[1].name }],
-    arrive: { start: [cx, 30], fromNext: [cx, 6] },
+    portals: [{ id: 'next', x: cx, y: 2.5, to: z.id + 1, label: D.ZONES[z.id + 1].name },
+      ...(second ? [{ id: 'back', x: cx, y: h - 2.2, to: z.id - 1, label: D.ZONES[z.id - 1].name }] : [])],
+    arrive: { start: second ? [cx, h - 6] : [cx, 30], fromNext: [cx, 6] },
     warp: null,
   };
 }
@@ -101,7 +104,7 @@ function buildField(z) {
     props.push({ k: edge[Math.floor(r() * edge.length)], x, y, r: 0, s: 1 + r() * 0.7, rot: r() * 6 });
   }
   // 보스 방 벽: 끊김 없이 막힘 (문은 차원문으로)
-  const wallK = z.theme === 'cave' ? 'crystal' : z.theme === 'snow' ? 'icerock' : 'pillar';
+  const wallK = { cave: 'crystal', snow: 'icerock', dream: 'crystal', volcano: 'stalag', sky: 'crystal', swamp: 'pillar' }[z.theme] || 'pillar';
   for (let x = 0.6; x < w; x += 1.25) props.push({ k: wallK, x, y: wallY + (r() - 0.5) * 0.3, r: 0.85, s: 1.05 + r() * 0.2, rot: r() * 6 });
   // 사냥터 안쪽: 길을 막지 않는 장식만 (풀·꽃·덤불 등)
   const deco = theme.prop.filter((k) => !PROP_R[k]);
@@ -109,6 +112,7 @@ function buildField(z) {
   for (let i = 0; i < area / 12 && deco.length; i++) {
     const k = deco[Math.floor(r() * deco.length)];
     const x = 3 + r() * (w - 6), y = wallY + 2 + r() * (h - wallY - 5);
+    if (k === 'lava' && r() < 0.8) continue; // 용암·늪 웅덩이는 드문드문
     if (distToPath(path, x, y) < 1.2) continue;
     props.push({ k, x, y, r: 0, s: 0.8 + r() * 0.6, rot: r() * 6 });
   }

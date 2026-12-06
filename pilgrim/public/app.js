@@ -409,7 +409,7 @@ function blocked(x, y) {
   if (!map) return false;
   if (x < 1.2 || y < 1.2 || x > map.w - 1.2 || y > map.h - 1.2) return true;
   for (const p of map.props) if (p.r && Math.abs(p.x - x) < p.r + 0.5 && Math.hypot(p.x - x, p.y - y) < p.r + 0.45) return true;
-  if (map.town) for (const n of app.cat.npcs) if (Math.hypot(n.x - x, n.y - y) < 1.15) return true;
+  if (map.town) for (const n of npcsHere()) if (Math.hypot(n.x - x, n.y - y) < 1.15) return true;
   return false;
 }
 
@@ -421,7 +421,7 @@ function interactable() {
   for (const p of app.v.ps) if (p.id !== app.you && p.dead) cands.push({ d: Math.hypot(p.x - me.x, p.y - me.y), max: 2.4, label: `${p.n} 일으켜 세우기 (3초)`, act: () => cmd({ t: 'revive', target: p.id }) });
   for (const pt of map.portals) cands.push({ d: Math.hypot(pt.x - me.x, pt.y - me.y), max: 3, label: pt.id === 'boss' ? `⚔ ${pt.label} 입장` : pt.id === 'leave' ? '보스 던전에서 나가기' : `${pt.label}(으)로 이동`, act: () => cmd({ t: 'portal', id: pt.id }) });
   if (map.warp) cands.push({ d: Math.hypot(map.warp.x - me.x, map.warp.y - me.y), max: 3, label: '별의 석상 — 순간이동', act: () => openWin('warp') });
-  if (map.town) for (const n of app.cat.npcs) cands.push({ d: Math.hypot(n.x - me.x, n.y - me.y), max: 3.4, label: `${n.name}와(과) 이야기하기`, act: () => talk(n) });
+  if (map.town) for (const n of npcsHere()) cands.push({ d: Math.hypot(n.x - me.x, n.y - me.y), max: 3.4, label: `${n.name}와(과) 이야기하기`, act: () => talk(n) });
   const best = cands.filter((c) => c.d < c.max).sort((a, b) => a.d - b.d)[0];
   return best || null;
 }
@@ -478,9 +478,16 @@ function renderHud() {
     else if (i === 10) cd = me.dg || 0;
     else { cd = me.pot; el.querySelector('.cnt').textContent = s.pots[i === 8 ? 'hp' : 'sp']; }
     const c = el.querySelector('.cd');
-    if (cd > 0) { c.classList.remove('hidden'); c.textContent = cd >= 1 ? Math.ceil(cd) : cd.toFixed(1); } else c.classList.add('hidden');
-    el.classList.toggle('nosp', nosp);
+    const cbOn = i < 8 && me.cb && me.cb.id === s.hotbar[i];
+    if (cbOn) { c.classList.remove('hidden'); c.classList.add('cbn'); c.textContent = `▶${me.cb.st}단`; }
+    else { c.classList.remove('cbn'); if (cd > 0) { c.classList.remove('hidden'); c.textContent = cd >= 1 ? Math.ceil(cd) : cd.toFixed(1); } else c.classList.add('hidden'); }
+    el.classList.toggle('combo', !!cbOn);
+    el.classList.toggle('nosp', nosp && !cbOn);
   });
+  // 연속 타격 수
+  const hc = $('#hitcombo');
+  if (me.hc >= 5) { hc.classList.remove('hidden'); if (hc.dataset.n !== String(me.hc)) { hc.dataset.n = me.hc; hc.innerHTML = `<b>${me.hc}</b> COMBO<span>피해 +${Math.min(30, me.hc)}%</span>`; hc.classList.remove('pop'); void hc.offsetWidth; hc.classList.add('pop'); } }
+  else hc.classList.add('hidden');
   // 경험치
   $('#expbar i').style.width = (s.lv >= app.cat.consts.maxLv ? 100 : (s.exp / s.need) * 100) + '%';
   $('#expbar span').textContent = `Lv.${s.lv}  EXP ${((s.exp / s.need) * 100).toFixed(1)}%`;
@@ -568,7 +575,7 @@ function drawMinimap() {
   g.font = '12px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   for (const pt of map.portals) { const [x, y] = P(pt.x, pt.y); g.fillText('🌀', x, y); }
   if (map.warp) { const [x, y] = P(map.warp.x, map.warp.y); g.fillText('✨', x, y); }
-  if (map.town) for (const n of app.cat.npcs) { const [x, y] = P(n.x, n.y); g.fillText(({ shop: '💰', master: '🎓', warp: '✨', story: '💬', style: '👗' }[n.role] || '•'), x, y); }
+  if (map.town) for (const n of npcsHere()) { const [x, y] = P(n.x, n.y); g.fillText(({ shop: '💰', master: '🎓', warp: '✨', story: '💬', style: '👗' }[n.role] || '•'), x, y); }
   for (const d of app.v.dr) { const [x, y] = P(d[1], d[2]); g.fillStyle = d[3] >= 0 ? app.cat.rarity[d[3]].color : '#f88'; g.fillRect(x - 1.5, y - 1.5, 3, 3); }
   for (const m of app.v.ms) {
     const [x, y] = P(m[2], m[3]);
@@ -719,13 +726,14 @@ function winQuest() {
     const done = i < s.quest, cur = i === s.quest;
     return `<div class="qitem ${done ? 'done' : ''}"><b>${done ? '✅' : cur ? '▶' : '🔒'} ${esc(q.title)}</b> <span class="hint">— ${esc(app.cat.zones[q.zone].name)}</span>
       ${cur || done ? `<div class="hint">${esc(q.text)}</div>` : ''}${cur ? `<div>${q.type === 'kill' ? '몬스터' : '보스'} 처치 <b>${s.qprog} / ${q.n}</b> · 보상: 경험치 ${q.exp}, 🪙${q.silver}${q.item ? ', 장비' : ''}${q.unlock && q.unlock < app.cat.zones.length ? `, 「${esc(app.cat.zones[q.unlock].name)}」 열림` : ''}</div>` : ''}</div>`;
-  }).join('') + (s.cleared ? '<div class="qitem"><b>🌟 엔딩을 보았어요!</b> 모든 별이 다시 빛납니다.</div>' : '');
+  }).join('') + (s.cleared ? '<div class="qitem"><b>🌟 1장 끝!</b> 모든 별이 다시 빛납니다. ⛵ 2장 「꿈의 바다」가 이어져요.</div>' : '') + (s.cleared2 ? '<div class="qitem"><b>🌙 2장 엔딩을 보았어요!</b> 모두가 단꿈에서 깨어났어요.</div>' : '');
 }
 function winMap(warp = false) {
   const s = app.sheet;
   return `<div class="worldmap">${app.cat.zones.map((z) => {
+    const head = z.id === 0 ? '<div class="wm-ch">⭐ 1장 · 꺼져 가는 별</div>' : z.id === 8 ? '<div class="wm-ch">🌙 2장 · 꿈의 바다 <span class="hint">(Lv.58~)</span></div>' : '';
     const open = z.id === 0 || z.id <= s.maxZone || unlocked(z.id);
-    return `<div class="wz ${z.id === app.zone ? 'here' : ''} ${open ? '' : 'locked'}"><span style="font-size:22px">${z.town ? '🏘' : open ? '🌲' : '🔒'}</span><div><b>${esc(z.name)}</b>${z.id === app.zone ? ' <span class="hint">(지금 여기)</span>' : ''}<div class="hint">${z.town ? esc(z.desc) : `${app.cat.mobs[z.boss].name}`}</div></div><span class="lv">${z.town ? '' : `Lv.${z.lv[0]}~${z.lv[1]}`}</span>${warp && open && z.id !== app.zone ? `<button class="small primary" data-warp="${z.id}">이동</button>` : ''}</div>`;
+    return `${head}<div class="wz ${z.id === app.zone ? 'here' : ''} ${open ? '' : 'locked'}"><span style="font-size:22px">${z.town ? '🏘' : open ? '🌲' : '🔒'}</span><div><b>${esc(z.name)}</b>${z.id === app.zone ? ' <span class="hint">(지금 여기)</span>' : ''}<div class="hint">${z.town ? esc(z.desc) : `${app.cat.mobs[z.boss].name}`}</div></div><span class="lv">${z.town ? '' : `Lv.${z.lv[0]}~${z.lv[1]}`}</span>${warp && open && z.id !== app.zone ? `<button class="small primary" data-warp="${z.id}">이동</button>` : ''}</div>`;
   }).join('')}</div>${warp ? '' : '<p class="hint">별의 석상에서 가 본 곳으로 순간이동할 수 있어요.</p>'}`;
 }
 function winWarp() { return '<p class="hint">별의 석상이 은은하게 빛납니다. 어디로 갈까요?</p>' + winMap(true); }
@@ -755,17 +763,20 @@ function winTrade() {
 }
 /** 의상실: 고른 모습을 미리 보고, 바뀐 것만 값을 냄 */
 function styleCur() {
-  const L = app.sheet.look, ST = app.cat.style, o = { face: L.face | 0, cloth: L.cloth, acc: L.acc || '' };
+  const L = app.sheet.look, ST = app.cat.style, o = { face: L.face | 0, cloth: L.cloth, acc: L.acc || '', hc: L.hc || '', ec: L.ec || '' };
   for (const k of ST.slots) o[k] = L[k] || (k === 'hat' || k === 'cape' ? 'auto' : 'none');
   return o;
 }
+/** 지금 있는 마을의 NPC들 (마을마다 다른 사람들) */
+function npcsHere() { const z = app.v ? app.v.z : app.zone; return app.cat.npcs.filter((n) => (n.z || 0) === z); }
+function npcLine(role) { const n = npcsHere().find((x) => x.role === role) || app.cat.npcs.find((x) => x.role === role); return n ? n.line : ''; }
 function nearStyleNpc() {
-  const n = app.cat.npcs.find((x) => x.role === 'style'), me = app.local || app.v?.me;
-  return !!(n && me && app.v && app.v.z === 0 && Math.hypot(n.x - me.x, n.y - me.y) < 4);
+  const n = npcsHere().find((x) => x.role === 'style'), me = app.local || app.v?.me;
+  return !!(n && me && app.v && Math.hypot(n.x - me.x, n.y - me.y) < 4);
 }
 function styleCost(sel, cur, own) {
   const ST = app.cat.style, P = ST.price;
-  let cost = (sel.face !== cur.face ? P.face : 0) + (sel.cloth !== cur.cloth ? P.cloth : 0) + (sel.acc !== cur.acc ? P.acc : 0);
+  let cost = (sel.face !== cur.face ? P.face : 0) + (sel.cloth !== cur.cloth ? P.cloth : 0) + (sel.acc !== cur.acc ? P.acc : 0) + (sel.hc !== cur.hc && sel.hc ? P.hc : 0) + (sel.ec !== cur.ec && sel.ec ? P.ec : 0);
   for (const k of ST.slots) if (sel[k] !== cur[k]) { const it = ST.items[k][sel[k]]; if (it && it.p > 0 && !own.has(`${k}:${sel[k]}`)) cost += it.p; }
   return cost;
 }
@@ -785,7 +796,10 @@ function winStyle() {
     const accs = ['', ...ST.accColors].map((c) => sw('acc', c, c ? '' : '장식마다 기본 색')).join('');
     body = `<div class="st-row"><b>얼굴·체형</b> <span class="hint">🪙${ST.price.face}</span><div class="st-opts">${faces}</div></div>
       <div class="st-row"><b>옷 색</b> <span class="hint">🪙${ST.price.cloth}</span><div class="st-opts">${cloths}</div></div>
-      <div class="st-row"><b>장식 색</b> <span class="hint">🪙${ST.price.acc} · 리본·가방·꼬리·날개 등 색이 바뀌어요</span><div class="st-opts">${accs}</div></div>`;
+      <div class="st-row"><b>장식 색</b> <span class="hint">🪙${ST.price.acc} · 리본·가방·꼬리·날개 등 색이 바뀌어요</span><div class="st-opts">${accs}</div></div>
+      <div class="st-row"><b>머리·눈썹 색</b> <span class="hint">🪙${ST.price.hc} · 💇 머리 모양·〰 눈썹에 적용</span><div class="st-opts">${['', ...ST.hairColors].map((c) => sw('hc', c, c ? '' : '기본 갈색')).join('')}</div></div>
+      <div class="st-row"><b>눈동자 색</b> <span class="hint">🪙${ST.price.ec} · 👀 눈에 적용</span><div class="st-opts">${['', ...ST.eyeColors].map((c) => sw('ec', c, c ? '' : '기본 파랑')).join('')}</div></div>
+      <p class="hint">위 탭의 💇 머리 모양 · 👀 눈 · 〰 눈썹 · 👄 입에서 얼굴을 꾸밀 수 있어요.</p>`;
   } else {
     const items = Object.entries(ST.items[tab]);
     const have = items.filter(([k, it]) => it.p === 0 || own.has(`${tab}:${k}`)).length;
@@ -797,7 +811,7 @@ function winStyle() {
     body = `<div class="hint">모은 것 ${have} / ${items.length}${tab === 'title' ? ' · 칭호는 업적을 이루면 저절로 생겨요' : ' · ✨ 보물은 보스·필드 보스를 잡으면 가끔 얻어요'}</div><div class="st-grid">${cards}</div>`;
   }
   const total = Object.entries(ST.items).reduce((a, [k, o]) => a + Object.keys(o).length, 0);
-  return `<p class="hint">${near ? esc(app.cat.npcs.find((n) => n.role === 'style').line) : '👗 옷장: 가진 꾸미기는 어디서나 바꿔 입을 수 있어요. 새로 사려면 마을의 의상실 루루에게 가세요.'}</p>
+  return `<p class="hint">${near ? esc(npcLine('style')) : '👗 옷장: 가진 꾸미기는 어디서나 바꿔 입을 수 있어요. 새로 사려면 마을의 의상실 루루에게 가세요.'}</p>
     <div class="st-tabs">${tabs}</div>
     <div class="st-wrap"><div class="st-prev" id="st-prev"><button class="small st-spin" data-sty-spin title="뒤로 돌려 보기">↻</button></div><div class="st-list">${body}</div></div>
     <div class="st-foot"><span>🪙 ${s.silver.toLocaleString()} 실버 · 꾸미기 ${own.size} / ${total}</span><button class="small" data-sty-rand title="가진 것 중에서 무작위로">🎲 랜덤 코디</button><button class="small" data-sty-reset>되돌리기</button><button class="primary" data-sty-buy ${JSON.stringify(sel) === JSON.stringify(cur) ? 'disabled' : ''}>${cost ? `🪙${cost.toLocaleString()} 내고 바꾸기` : JSON.stringify(sel) === JSON.stringify(cur) ? '바뀐 곳이 없어요' : '바꿔 입기'}</button></div>`;
@@ -811,7 +825,7 @@ function winShop() {
   if (!s.shop) return '<p>상인 곁으로 가세요.</p>';
   const pots = ['hp', 'sp'].map((k) => { const p = app.cat.potions[k]; return `<div class="shop-item"><span class="ic">${p.icon}</span><span class="nm">${p.name} <span class="hint">🪙${p.price}</span></span><button class="small" data-buypot="${k}" data-n="1">1개</button><button class="small" data-buypot="${k}" data-n="10">10개</button></div>`; }).join('');
   const gear = s.shop.map((g) => `<div class="shop-item"><span class="ic">${g.icon}</span><span class="nm tc1">${esc(g.name)} <span class="hint">Lv.${g.lv} · 🪙${g.cost.toLocaleString()}</span></span><button class="small" data-buy="${g.base}">사기</button></div>`).join('');
-  return `<p class="hint">${esc(app.cat.npcs[0].line)}</p><div class="money"><span>🪙 ${s.silver.toLocaleString()}</span></div><h3>물약</h3>${pots}<h3>장비 <span class="hint">(고급 등급, 능력치는 무작위)</span></h3>${gear}
+  return `<p class="hint">${esc(npcLine('shop'))}</p><div class="money"><span>🪙 ${s.silver.toLocaleString()}</span></div><h3>물약</h3>${pots}<h3>장비 <span class="hint">(고급 등급, 능력치는 무작위)</span></h3>${gear}
     <h3>한꺼번에 팔기</h3><div style="display:flex;gap:6px"><button class="small" data-sellall="0">일반 모두</button><button class="small" data-sellall="1">고급 이하 모두</button></div>`;
 }
 function winMaster() {
@@ -819,7 +833,7 @@ function winMaster() {
   const top = s.classes[s.classes.length - 1];
   if (s.classes.length >= app.cat.consts.maxRank) return '<p>자네는 이미 모든 랭크를 마쳤군. 더 바랄 게 없네!</p>';
   const opts = s.advOpts.map((id) => { const c = clsOf(id); return `<div class="adv" style="border-color:${c.color}" data-adv="${id}"><div class="nm" style="color:${c.color}">${c.icon} ${c.name}</div><div class="hint">${esc(c.desc)}</div><ul>${c.skills.map((sk) => `<li>${sk.icon} ${esc(sk.name)} — ${esc(sk.desc)}</li>`).join('')}</ul></div>`; }).join('');
-  return `<p>${esc(app.cat.npcs.find((n) => n.role === 'master').line)}</p>
+  return `<p>${esc(npcLine('master'))}</p>
     <p>지금: <b>${s.classes.length}랭크 ${clsOf(top.id).name}</b> 클래스 레벨 ${top.lv}/${app.cat.consts.classMax}</p>
     ${s.classes.length === 1
     ? (s.canAdvance ? `<h3>2랭크: 나아갈 길을 고르세요</h3><p class="hint">고른 길로 3랭크·4랭크까지 쭉 올라가요 (예: 화염술사 → 업화술사 → 화염의 군주). 한 번 고르면 되돌릴 수 없어요.</p>` : `<p class="hint">클래스 레벨을 ${app.cat.consts.classMax}까지 올리면 2랭크로 전직할 수 있어요. 고를 수 있는 길:</p>`)
@@ -829,7 +843,7 @@ function winMaster() {
 function winStory() {
   const s = app.sheet;
   const q = app.cat.quests[s.quest];
-  return `<p>${esc(app.cat.npcs.find((n) => n.role === 'story').line)}</p>${q ? `<p>지금 할 일: <b>${esc(q.title)}</b> — ${esc(q.text)}</p><p class="hint">${esc(app.cat.zones[q.zone].name)}에 있어요. 마을 북쪽 차원문이나 별의 석상으로 갈 수 있어요.</p>` : '<p>고마워요, 순례자님. 하늘의 별이 모두 돌아왔어요!</p>'}`;
+  return `<p>${esc(npcLine('story'))}</p>${q ? `<p>지금 할 일: <b>${esc(q.title)}</b> — ${esc(q.text)}</p><p class="hint">${esc(app.cat.zones[q.zone].name)}에 있어요. 마을 북쪽 차원문이나 별의 석상으로 갈 수 있어요.</p>` : '<p>고마워요, 순례자님. 하늘의 별이 모두 돌아왔어요!</p>'}`;
 }
 
 function bindWin(k, body) {

@@ -346,6 +346,19 @@ export const MOBM = {
   b_queen: { hero: 'Mage', r: '2H_Staff', st: 'staff', cloth: '#6898e8', fx: { sat: 0.7, val: 1.15 }, emissive: '#2050a0' },
   b_lord: { hero: 'Knight', r: '2H_Sword', st: '2h', fx: { hue: 275, sat: 0.7, val: 0.4 }, emissive: '#6020a0' },
   skel: { hero: 'Skeleton_Minion', r: 'Skeleton_Blade', st: '1h' }, hawk: { m: 'bird', s: 1, k: 0.12 },
+  // 2장 몬스터 (같은 CC0 모델을 새 색으로)
+  bogshroom: { m: 'mushroom', s: 1.0, fx: { hue: 95, sat: 0.8, val: 0.9 }, glow: '#a0ff80' }, bogtree: { m: 'tree', s: 0.95, fx: { hue: 70, sat: 0.5, val: 0.6 } }, wisp: { m: 'ghost', s: 0.9, tint: '#c8ffc0', glow: '#80ff90' },
+  scarab: { m: 'crab', s: 0.9, fx: { hue: 42, sat: 1.3, val: 1.3 }, glow: '#ffd060' }, mummy: { hero: 'Skeleton_Minion', r: 'Skeleton_Blade', st: '1h', fx: { hue: 40, sat: 0.4, val: 1.1, all: true } }, sandimp: { m: 'demon', s: 0.85, fx: { hue: 38, sat: 1.1, val: 1.2 } },
+  skybird: { m: 'bird', s: 1.3, k: 0.12, fx: { hue: 52, sat: 0.8, val: 1.4 }, glow: '#fff080' }, cloudsp: { m: 'ghost', s: 0.95, tint: '#fff4fa', glow: '#ffd0f0' }, thunderg: { m: 'alientall', s: 0.95, fx: { hue: 225, sat: 0.7, val: 1.3 }, glow: '#ffe060' },
+  magmab: { m: 'cyclops', s: 0.6, fx: { hue: 12, sat: 1.3, val: 1.0 }, glow: '#ff7020' }, firedemon: { m: 'greendemon', s: 0.95, fx: { hue: 5, sat: 1.2, val: 1.0 }, glow: '#ff5020' }, cinder: { m: 'skull', s: 1.0, fx: { hue: 22, sat: 1.4, val: 1.2 }, glow: '#ff8030' },
+  dreamk: { hero: 'Knight', r: '1H_Sword', l: 'Spike_Shield', st: '1h', fx: { hue: 310, sat: 0.6, val: 1.0, all: true }, emissive: '#602060' }, nightm: { m: 'cthulhu', s: 0.8, fx: { hue: 300, sat: 0.9, val: 1.2 }, glow: '#ff80e0' }, dwyrm: { m: 'dragon', s: 0.7, fx: { hue: 275, sat: 0.6, val: 1.4 }, glow: '#e0c0ff' },
+  b_hydra: { m: 'cthulhu', s: 0.7, fx: { hue: 100, sat: 0.9, val: 1.0 }, glow: '#a0ff70' },
+  b_pharaoh: { hero: 'Skeleton_Mage', r: 'Skeleton_Staff', st: 'staff', fx: { hue: 45, sat: 1.4, val: 1.25 }, emissive: '#806010' },
+  b_storm: { m: 'dragon', s: 0.62, fx: { hue: 220, sat: 1.0, val: 1.2 }, glow: '#ffe060' },
+  b_titan: { m: 'cyclops', s: 0.85, fx: { hue: 10, sat: 1.3, val: 0.95 }, glow: '#ff6020' },
+  b_dream: { hero: 'Mage', r: '2H_Staff', st: 'staff', cloth: '#e0a0f0', fx: { hue: 300, sat: 0.6, val: 1.15 }, emissive: '#8030a0' },
+  bknight: { hero: 'Skeleton_Warrior', r: 'Skeleton_Blade', l: 'Skeleton_Shield_Small_A', st: '1h', fx: { hue: 265, sat: 0.5, val: 0.9 }, emissive: '#402060' },
+  shade: { hero: 'Rogue_Hooded', r: '1H_Sword', st: '1h', fx: { hue: 270, sat: 0.6, val: 0.45, all: true }, emissive: '#3a1868' },
 };
 const MOB_K = 0.0085;
 export function makeMob(def) {
@@ -417,7 +430,8 @@ const pick = (rnd, arr) => arr[Math.floor(rnd() * arr.length) % arr.length];
 /** 소품 종류 → [[묶음, 모델 이름, 크기, 색]] (없으면 null = 직접 만든 도형 사용) */
 export function propModel(k, theme, rnd, p) {
   const snow = theme === 'snow', star = theme === 'star', canyon = theme === 'canyon', abbey = theme === 'abbey';
-  const tint = snow ? '#f0f8ff' : star ? '#c8b8ff' : canyon ? '#f0c8a0' : abbey ? '#c8d0c0' : null;
+  const T2 = { swamp: '#6a7858', desert: '#f8e0a8', sky: '#e8f4ff', volcano: '#a07060', dream: '#ffd0f8' }[theme];
+  const tint = snow ? '#f0f8ff' : star ? '#c8b8ff' : canyon ? '#f0c8a0' : abbey ? '#c8d0c0' : T2 || null;
   switch (k) {
     case 'tree': {
       if (star) return null;
@@ -426,11 +440,11 @@ export function propModel(k, theme, rnd, p) {
     }
     case 'pine': return [['nature', pick(rnd, ['tree_single_A', 'trees_A_small']), R(rnd, 2.4, 3.0), tint]];
     case 'snowpine': return [['nature', pick(rnd, ['tree_single_A', 'trees_A_small', 'tree_single_B']), R(rnd, 2.4, 3.0), '#e8f4ff']];
-    case 'rock': return [['nature', pick(rnd, ['rock_single_A', 'rock_single_B', 'rock_single_C', 'rock_single_D', 'rock_single_E']), R(rnd, 4.5, 6), snow ? '#f4f8ff' : star ? '#b8a8e8' : canyon ? '#e8b090' : theme === 'cave' ? '#a8b0d0' : null]];
+    case 'rock': return [['nature', pick(rnd, ['rock_single_A', 'rock_single_B', 'rock_single_C', 'rock_single_D', 'rock_single_E']), R(rnd, 4.5, 6), snow ? '#f4f8ff' : star ? '#b8a8e8' : canyon ? '#e8b090' : theme === 'cave' ? '#a8b0d0' : T2 || null]];
     case 'stump': return [['nature', 'tree_single_A_cut', R(rnd, 4, 5), null]];
-    case 'deadtree': return [['spooky', pick(rnd, ['tree_dead_large', 'tree_dead_medium', 'tree_dead_small']), R(rnd, 0.6, 0.75), canyon ? '#c09070' : null]];
+    case 'deadtree': return [['spooky', pick(rnd, ['tree_dead_large', 'tree_dead_medium', 'tree_dead_small']), R(rnd, 0.6, 0.75), canyon ? '#c09070' : T2 || null]];
     case 'grave': return [['spooky', pick(rnd, ['grave_A', 'grave_B', 'gravestone', 'gravemarker_A']), R(rnd, 0.5, 0.6), null]];
-    case 'pillar': return star ? [['spooky', 'pillar', 0.5, '#c8b8ff']] : [['dungeon', pick(rnd, ['pillar', 'pillar_decorated']), 0.45, null]];
+    case 'pillar': return star ? [['spooky', 'pillar', 0.5, '#c8b8ff']] : [['dungeon', pick(rnd, ['pillar', 'pillar_decorated']), 0.45, T2 || null]];
     case 'ruin': return [['dungeon', pick(rnd, ['rubble_large', 'rubble_half']), 0.38, null], ['spooky', 'arch', 0.5, null, [0, 0, -0.6]]];
     case 'fence': return [['town', 'fence_wood_straight', 4.2, null, [0, 0, 0], Math.PI / 2]];
     case 'house': {
