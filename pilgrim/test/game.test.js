@@ -295,6 +295,7 @@ test('교환: 둘 다 확인하면 아이템·실버를 맞바꾸고, 바뀌면 
 
 test('전직 계보: 2랭크에서 고른 길로 3·4랭크까지 이어서 올라간다', () => {
   const { w, p } = setup('mg');
+  p.char.lv = 60;
   const npc = D.NPCS.find((n) => n.role === 'master');
   p.x = npc.x; p.y = npc.y + 1.5;
   const up = (cls) => { p.char.classes[p.char.classes.length - 1].lv = D.CLASS_MAX; return w.command('a', { t: 'advance', cls }); };
@@ -306,8 +307,14 @@ test('전직 계보: 2랭크에서 고른 길로 3·4랭크까지 이어서 올�
   assert.strictEqual(up('pyro3'), null);
   assert.strictEqual(up('pyro4'), null);
   assert.deepStrictEqual(p.char.classes.map((c) => D.CLASSES[c.id].name), ['마법사', '화염술사', '업화술사', '화염의 군주']);
+  assert.match(up('pyro5'), /레벨 95/, '5랭크는 레벨이 높아야');
+  p.char.lv = 150;
+  assert.strictEqual(up('pyro5'), null);
+  assert.strictEqual(up('pyro6'), null);
   assert.deepStrictEqual(D.advOptions(p.char), []);
-  for (const line of Object.values(D.LINES)) assert.strictEqual(line.length, 3);
+  // 6랭크 스킬은 4랭크보다 훨씬 셈
+  assert.ok(D.CLASSES.pyro6.skills[0].mult > D.CLASSES.pyro4.skills[0].mult * 1.8);
+  for (const line of Object.values(D.LINES)) assert.strictEqual(line.length, 5);
   // 3·4랭크 스킬은 이름도 종류도 2랭크와 다른 새 스킬
   const names = new Set(), all = Object.values(D.SKILLS);
   for (const sk of all) { assert.ok(!names.has(sk.name), `이름 중복: ${sk.name}`); names.add(sk.name); }

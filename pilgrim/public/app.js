@@ -922,6 +922,7 @@ function winMaster() {
   const opts = s.advOpts.map((id) => { const c = clsOf(id); return `<div class="adv" style="border-color:${c.color}" data-adv="${id}"><div class="nm" style="color:${c.color}">${c.icon} ${c.name}</div><div class="hint">${esc(c.desc)}</div><ul>${c.skills.map((sk) => `<li>${sk.icon} ${esc(sk.name)} — ${esc(sk.desc)}</li>`).join('')}</ul></div>`; }).join('');
   return `<p>${esc(npcLine('master'))}</p>
     <p>지금: <b>${s.classes.length}랭크 ${clsOf(top.id).name}</b> 클래스 레벨 ${top.lv}/${app.cat.consts.classMax}</p>
+    <p class="hint">랭크는 6랭크까지 있어요. 전직에 필요한 레벨: ${app.cat.consts.rankLv.slice(2).map((l, i) => `${i + 2}랭크 Lv.${l}`).join(' · ')}${s.lv < app.cat.consts.rankLv[s.classes.length + 1] ? ` — <b>다음 전직은 레벨 ${app.cat.consts.rankLv[s.classes.length + 1]}부터</b>` : ''}. 높은 랭크 스킬은 앞 랭크보다 훨씬 강해요.</p>
     ${s.classes.length === 1
     ? (s.canAdvance ? `<h3>2랭크: 나아갈 길을 고르세요</h3><p class="hint">고른 길로 3랭크·4랭크까지 쭉 올라가요 (예: 화염술사 → 업화술사 → 화염의 군주). 한 번 고르면 되돌릴 수 없어요.</p>` : `<p class="hint">클래스 레벨을 ${app.cat.consts.classMax}까지 올리면 2랭크로 전직할 수 있어요. 고를 수 있는 길:</p>`)
     : (s.canAdvance ? `<h3>${s.classes.length + 1}랭크로 올라가세요</h3><p class="hint">지금까지 배운 스킬은 모두 그대로 쓸 수 있어요.</p>` : `<p class="hint">클래스 레벨을 ${app.cat.consts.classMax}까지 올리면 다음 단계로 올라가요:</p>`)}

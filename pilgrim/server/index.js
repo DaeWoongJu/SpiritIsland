@@ -55,7 +55,7 @@ const CATALOG = {
   base: D.BASE, classes: D.CLASSES, advance: D.ADVANCE, pets: D.PETS, zones: D.ZONES, themes: D.THEMES, npcs: D.NPCS, quests: D.QUESTS,
   potions: D.POTIONS, enhance: D.ENHANCE, gather: D.GATHER, mats: D.MATS, profs: D.PROFS, cons: D.CONS, recipes: D.RECIPES, profNeed: Array.from({ length: D.PROF_MAX + 1 }, (_, i) => D.profNeed(i)), profMax: D.PROF_MAX, shrines: D.SHRINES, chapters: D.CHAPTERS, rarity: D.RARITY, style: D.STYLE, statNames: D.STAT_NAMES, statDesc: D.STAT_DESC, bonusNames: D.BONUS_NAMES, colors: COLORS,
   mobs: Object.fromEntries(Object.entries(D.MOBS).map(([k, m]) => [k, { id: k, name: m.name, shape: m.shape, color: m.color, c2: m.c2, size: m.size, boss: !!m.boss, fly: !!m.fly, ai: m.ai, passive: !!m.passive }])),
-  consts: { maxLv: D.MAX_LV, classMax: D.CLASS_MAX, maxRank: D.MAX_RANK, skillMax: D.SKILL_MAX, invMax: 40 },
+  consts: { maxLv: D.MAX_LV, classMax: D.CLASS_MAX, maxRank: D.MAX_RANK, rankLv: D.RANK_LV, skillMax: D.SKILL_MAX, invMax: 40 },
   maps: MAPS.map((m) => ({ ...m, props: m.props.map((p) => ({ ...p, x: round1(p.x), y: round1(p.y), r: round1(p.r), s: round1(p.s), rot: round1(p.rot) })) })),
 };
 const CATALOG_JSON = JSON.stringify(CATALOG);

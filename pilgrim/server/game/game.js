@@ -599,6 +599,8 @@ class World {
         const top = topClass(ch);
         if (rankOf(ch) >= D.MAX_RANK) return '이미 최고 랭크예요.';
         if (top.lv < D.CLASS_MAX) return `클래스 레벨 ${D.CLASS_MAX}을 채워야 해요.`;
+        const needLv = D.RANK_LV[rankOf(ch) + 1] || 0;
+        if (ch.lv < needLv) return `${rankOf(ch) + 1}랭크 전직은 레벨 ${needLv}부터 할 수 있어요.`;
         const opts = D.advOptions(ch);
         if (!opts.includes(c.cls)) return null;
         ch.classes.push({ id: c.cls, lv: 1, exp: 0 });
@@ -2159,7 +2161,7 @@ class World {
       id: c.id, name: c.name, base: c.base, look: c.look, owned: c.owned || [], lv: c.lv, exp: c.exp, need: D.expNeed(c.lv), statPts: c.statPts, alloc: c.alloc,
       classes: c.classes.map((x) => ({ ...x, need: x.lv < D.CLASS_MAX ? D.classNeed(c.classes.indexOf(x) + 1, x.lv) : 0 })),
       skills: c.skills, skillPts: c.skillPts, carry: c.carry || 0, inv: c.inv, equip: c.equip, silver: c.silver, shards: c.shards || 0, evc: c.evc || 0, mats: c.mats, profs: c.profs, cons: c.cons, glv: Object.fromEntries(Object.keys(D.GATHER).map((k) => [k, gatherLv(c, k)])), pots: c.pots, quest: c.quest, qprog: c.qprog, maxZone: c.maxZone,
-      trade: this.tradeView(p), hotbar: c.hotbar, S: p.S, canAdvance: top.lv >= D.CLASS_MAX && c.classes.length < D.MAX_RANK,
+      trade: this.tradeView(p), hotbar: c.hotbar, S: p.S, canAdvance: top.lv >= D.CLASS_MAX && c.classes.length < D.MAX_RANK && c.lv >= (D.RANK_LV[c.classes.length + 1] || 0),
       advOpts: D.advOptions(c), cleared: !!c.cleared, cleared2: !!c.cleared2, chapters: c.chapters || (c.cleared ? 1 : 0), kills: c.kills, playTime: Math.round(c.playTime || 0),
       shop: this.zone(p.zone).map.town ? this.shopStockCached(p) : null,
     };

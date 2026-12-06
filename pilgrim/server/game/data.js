@@ -5,7 +5,9 @@
 // ───────────── 기본 수치 ─────────────
 const MAX_LV = 210;
 const CLASS_MAX = 10; // 한 랭크의 클래스 레벨 최대
-const MAX_RANK = 4;
+const MAX_RANK = 6;
+/** 랭크마다 전직에 필요한 기본 레벨 (5·6랭크는 후반 장에서) */
+const RANK_LV = [0, 1, 10, 30, 55, 95, 140];
 const SKILL_MAX = 5;
 const STATS = ['str', 'con', 'int', 'spr', 'dex'];
 const STAT_NAMES = { str: '힘', con: '체력', int: '지능', spr: '정신', dex: '민첩' };
@@ -21,7 +23,7 @@ const STAT_DESC = {
 // 15레벨부터 점점 더 많이 필요해요 (60레벨에서 약 2배, 100레벨에서 약 3배) — 진득하게 올라가는 맛
 const expNeed = (lv) => Math.round((30 + lv * lv * 4.5) * (1 + Math.max(0, lv - 15) * 0.025));
 /** 클래스 경험치: 랭크가 높을수록 많이 필요 */
-const classNeed = (rank, clv) => { const eq = 15 * (rank - 1) + clv * 1.5; return Math.round((30 + eq * eq * 4.5) * 0.75); };
+const classNeed = (rank, clv) => { const eq = 15 * (rank - 1) + clv * 1.5; return Math.round((30 + eq * eq * 4.5) * 0.75 * (rank >= 5 ? (rank - 3) * 2.5 : 1)); };
 
 // ───────────── 클래스 · 스킬 ─────────────
 // kind: arc(앞쪽 부채꼴) proj(투사체) circle(지점 범위) nova(내 주변) zone(장판) line(직선) dash(돌진)
@@ -342,6 +344,49 @@ addCombo('ln_pierce', [ST('두 번째 찌르기', { mult: 2.6 }), ST('창 휩쓸
 addCombo('dc_storm', [ST('그림자 걸음', { kind: 'blink', mult: 2.2, range: 6, radius: 2.4, hits: 1 })]);
 addCombo('ar_multi', [ST('연속 사격 2', { mult: 1.3 }), ST('마무리 화살', { count: 1, mult: 3.4, pierce: true, color: '#ffe080' })]);
 for (const c of Object.values(CLASSES)) for (const s of c.skills) if (s.combo && !/연격|\(/.test(s.desc)) s.desc += ` (연속기: 다시 누르면 ${s.combo.map((x) => x.name).join(' → ')})`;
+// ───────── 5 · 6랭크: 계열의 끝 (새 스킬 4개씩 — 앞 랭크 스킬보다 훨씬 강해서 단축키를 새로 채우게 됨) ─────────
+// [5랭크 이름, 설명, [스킬 이름·아이콘 ×4]], [6랭크 …]
+const HIGH = {
+  guardian: [['천공의 수호자', '하늘의 방패를 두른 수호자.', [['천공 방패격', '🌤'], ['수호 성벽', '🧱'], ['빛의 사슬', '⛓️‍💥'], ['천벌 돌격', '🐎']]], ['불멸의 성채', '어떤 공격도 꿰뚫지 못하는 살아 있는 요새.', [['성채 붕괴', '🏰'], ['영원의 맹세', '♾️'], ['신성 방진', '🔷'], ['최후의 심판', '⚖️']]]],
+  berserker: [['피의 군주', '피를 마실수록 강해지는 전사.', [['핏빛 회오리', '🩸'], ['광란의 도약', '🦘'], ['혈투', '🥩'], ['짐승의 포효', '🐺']]], ['멸망의 화신', '세상을 부수는 분노 그 자체.', [['천지 양단', '🪓'], ['종말의 회전', '🌀'], ['분노 폭발', '💢'], ['멸망의 일격', '☄']]]],
+  lancer: [['천창 기사', '하늘을 꿰뚫는 창.', [['천창 투척', '🌠'], ['용 사냥 찌르기', '🐉'], ['폭풍 창술', '🎐'], ['낙뢰 창', '⚡']]], ['용기사', '용의 힘을 깃든 창의 극의.', [['용의 낙하', '🐲'], ['천룡 돌격', '🏇'], ['창의 비', '🎏'], ['천지 관통', '🗻']]]],
+  dancer: [['칼날 무희', '꽃처럼 흩날리는 검.', [['백화 난무', '💮'], ['그림자 춤', '🩰'], ['꽃잎 칼날', '🌼'], ['달빛 베기', '🌙']]], ['검의 여제', '천 자루의 검을 다루는 검무의 끝.', [['천검 난무', '⚔️'], ['환영 군무', '👯'], ['벚꽃 폭풍', '🌸'], ['일섬', '〽️']]]],
+  pyro: [['태양 술사', '태양을 품은 마법사.', [['홍염 창', '🔱'], ['불새 떼', '🐤'], ['작열 장판', '🟧'], ['플레어', '✴️']]], ['원초의 불꽃', '세상이 처음 타오른 불꽃.', [['초신성', '💥'], ['화룡 강림', '🐉'], ['겁화', '🔥'], ['태양 붕괴', '🌅']]]],
+  cryo: [['빙하 군주', '빙하를 움직이는 마법사.', [['빙하 창', '🧊'], ['서리 폭풍', '🌬️'], ['서리 관', '🥶'], ['빙결 파동', '💠']]], ['절대영도', '모든 것이 멈추는 순간.', [['절대영도', '❄️'], ['빙룡의 숨', '🐋'], ['영구 동토', '🏔️'], ['다이아몬드 더스트', '💎']]]],
+  storm: [['천둥 군주', '먹구름을 부리는 마법사.', [['뇌신의 창', '⚡'], ['번개 그물', '🕸'], ['뇌운 소용돌이', '🌀'], ['천둥 북', '🥁']]], ['뇌신', '번개 그 자체가 된 존재.', [['천뢰', '🌩️'], ['천둥 이무기', '🐍'], ['멸망의 폭풍', '⛈️'], ['심판의 낙뢰', '🔆']]]],
+  necro: [['망령 군주', '수많은 망령을 거느린 강령술사.', [['망령 행진', '💀'], ['혼백 착취', '👻'], ['저주 늪', '🟪'], ['뼈 감옥', '🦴']]], ['죽음의 왕', '삶과 죽음의 경계를 지배하는 왕.', [['명왕의 낫', '⚰️'], ['영혼 폭풍', '🌫️'], ['불사 대군', '🧟'], ['명계 개방', '🕳️']]]],
+  sniper: [['천리안 사수', '보이는 모든 것을 맞히는 사수.', [['관통 저격', '🎯'], ['폭렬 탄', '💣'], ['연사', '🔫'], ['약점 간파', '🔎']]], ['신궁', '빗나가지 않는 화살의 전설.', [['신궁의 일격', '🏹'], ['별 꿰뚫기', '✨'], ['천 발의 화살', '🎇'], ['운명의 화살', '➶']]]],
+  trapper: [['사냥의 달인', '숲 전체가 덫이 되는 사냥꾼.', [['가시 덩굴', '🌵'], ['연쇄 폭뢰', '🧨'], ['독안개', '☁️'], ['그물 비', '🥅']]], ['숲의 지배자', '숲이 그의 뜻대로 움직인다.', [['고목의 분노', '🌳'], ['대지 함정', '🕳'], ['맹독 정원', '🌿'], ['숲의 심판', '🍂']]]],
+  falconer: [['하늘 사냥꾼', '매 떼를 부리는 사냥꾼.', [['매 떼 습격', '🦅'], ['급강하', '🪂'], ['깃털 폭풍', '🪶'], ['사냥 신호', '📯']]], ['폭풍의 매왕', '폭풍과 함께 날아드는 매의 왕.', [['폭풍 매', '🌪️'], ['천공의 발톱', '🐾'], ['깃털 비', '🌧'], ['매왕 강림', '👑']]]],
+  rainer: [['폭우 사수', '하늘을 화살로 덮는 사수.', [['폭우 화살', '☔'], ['소나기', '🌦'], ['얼음 비', '🧊'], ['화살 태풍', '🎠']]], ['하늘의 사수', '하늘 전체가 활시위.', [['천상의 비', '🌈'], ['유성 화살', '🌠'], ['해일 화살', '🌊'], ['종말의 비', '🌑']]]],
+  priest: [['대주교', '빛의 기적을 행하는 성직자.', [['성광 폭발', '🌟'], ['치유의 비', '💧'], ['빛의 창', '🗡'], ['축성', '🙏']]], ['성인', '기적 그 자체가 된 성인.', [['천국의 문', '⛩️'], ['대천사 강림', '👼'], ['영원한 빛', '☀️'], ['부활의 기적', '🕊️']]]],
+  monk: [['권성', '주먹 하나로 산을 부수는 무도가.', [['백렬권', '👊'], ['용권', '🐉'], ['진공 장타', '🔵'], ['금강불괴', '🛡']]], ['무신', '무의 경지에 오른 신.', [['천지 붕괴권', '🌋'], ['무한 연타', '♾'], ['패왕 진각', '🦶'], ['무아', '🧘']]]],
+  exorcist: [['천사', '하늘의 뜻을 전하는 퇴마사.', [['봉마 부적', '📜'], ['오행진', '☯️'], ['파사 화염', '🕯️'], ['결계 붕괴', '⛓']]], ['신선', '세상의 이치를 깨달은 퇴마의 끝.', [['천라 결계', '🔯'], ['뇌정 부적', '⚡'], ['만다라', '🪷'], ['승천', '🌄']]]],
+  oracle: [['성좌의 예언자', '별자리를 읽는 예언자.', [['성좌 낙하', '♈'], ['운명 교차', '✖️'], ['별의 장막', '🌌'], ['예정된 파멸', '⏳']]], ['시간의 주인', '시간마저 다루는 예언자.', [['시간 정지', '⏸️'], ['영겁의 별', '🌟'], ['운명 재편', '🔄'], ['종언', '🔚']]]],
+};
+for (const [line, ranks] of Object.entries(HIGH)) {
+  const r3 = CLASSES[line + '3'].skills, r4 = CLASSES[line + '4'].skills, L = CLASSES[line];
+  ranks.forEach(([name, desc, sk], i) => {
+    const rk = i + 5, mul = rk === 5 ? 1.55 : 2.2;
+    const src = rk === 5 ? [r3[0], r3[1], r4[0], r3[2]] : [r4[0], r4[1], r4[2], r3[0]];
+    const skills = sk.map(([nm, ic], j) => {
+      const b = src[j];
+      const o = { ...b, id: `${line}${rk}_${j}`, name: nm, icon: ic, combo: b.combo ? b.combo.map((c) => ({ ...c, mult: c.mult ? Math.round(c.mult * mul * 10) / 10 : c.mult })) : undefined };
+      if (o.mult) o.mult = Math.round(o.mult * mul * 10) / 10;
+      for (const k of ['radius', 'len', 'range']) if (o[k]) o[k] = Math.round(o[k] * (rk === 5 ? 1.12 : 1.25) * 10) / 10;
+      if (o.count) o.count = Math.round(o.count * (rk === 5 ? 1.25 : 1.5));
+      if (o.buff) o.buff = Object.fromEntries(Object.entries(o.buff).map(([k, v]) => [k, Math.round(v * (rk === 5 ? 1.3 : 1.6) * 100) / 100]));
+      if (o.heal) o.heal = Math.round(o.heal * mul * 100) / 100;
+      o.sp = Math.round((b.sp || 10) * (rk === 5 ? 1.3 : 1.6));
+      o.desc = `${b.desc.replace(/\s*\(연속기:.*\)$/, '')} — 「${b.name.replace(/\s*\(.*\)/, '')}」보다 훨씬 강력해요 (${rk}랭크).`;
+      return o;
+    });
+    UPGRADES[line].push([name, desc, skills]);
+    const id = `${line}${rk}`;
+    CLASSES[id] = { base: L.base, rank: rk, line, name, icon: L.icon, color: L.color, desc, skills };
+    LINES[line].push(id);
+  });
+}
 for (const [id, c] of Object.entries(CLASSES)) { c.id = id; if (!c.rank) c.rank = 2; for (const s of c.skills) s.cls = id; }
 const SKILLS = {};
 for (const c of Object.values(CLASSES)) for (const s of c.skills) SKILLS[s.id] = s;
@@ -820,7 +865,7 @@ const PASSIVE = ['shroom', 'bunny', 'wolf', 'turtle', 'crab', 'bogshroom', 'bogt
 for (const k of PASSIVE) if (MOBS[k]) MOBS[k].passive = true;
 
 module.exports = {
-  CHAPTERS, MAX_LV, CLASS_MAX, MAX_RANK, SKILL_MAX, STATS, STAT_NAMES, STAT_DESC, expNeed, classNeed,
+  CHAPTERS, MAX_LV, CLASS_MAX, MAX_RANK, RANK_LV, SKILL_MAX, STATS, STAT_NAMES, STAT_DESC, expNeed, classNeed,
   BASE, CLASSES, SKILLS, ADVANCE, LINES, advOptions, PETS, MOBS, mobStats, ZONES, THEMES, NPCS, QUESTS,
   RARITY, ITEM_BASES, TIER_NAMES, BONUS_KEYS, BONUS_NAMES, POTIONS, potKey, ENHANCE, SHRINES, EVENTS, STYLE,
   GATHER, MATS, PROFS, PROF_MAX, profNeed, CONS, RECIPES,
