@@ -688,7 +688,7 @@ function winMenu() {
     <button data-menu="save">💾 지금 저장하기 <span class="hint">(30초마다 자동 저장)</span></button>
     <button data-menu="guide">📖 게임 방법</button>
     <button data-menu="sound">${Sound.on ? '🔊 소리 끄기' : '🔇 소리 켜기'}</button>
-    ${['hp', 'sp'].map((k) => `<div class="gfx-row">${k === 'hp' ? '❤️ 자동 HP 물약' : '💙 자동 SP 물약'} ${[0, 25, 40, 60].map((n) => `<button class="small ${app.autoPot[k] === n ? 'primary' : ''}" data-autopot="${k}" data-n="${n}">${n ? n + '% 아래' : '끔'}</button>`).join('')}</div>`).join('')}
+    ${['hp', 'sp'].map((k) => `<div class="gfx-row">${k === 'hp' ? '❤️ 자동 HP 물약 (이하)' : '💙 자동 SP 물약 (이하)'} ${[0, 25, 40, 60].map((n) => `<button class="small ${app.autoPot[k] === n ? 'primary' : ''}" data-autopot="${k}" data-n="${n}">${n ? n + '%' : '끔'}</button>`).join('')}</div>`).join('')}
     <div class="gfx-row">🎨 그래픽 ${Object.entries(W3.GFX_MODES).map(([k, n]) => `<button class="small ${W3.gfx === k ? 'primary' : ''}" data-gfx="${k}">${n}</button>`).join('')}</div>
     <button data-menu="invite">👥 방 코드 보기 (${esc(app.room?.code || '')})</button>
     <button data-menu="leave" class="danger">🚪 저장하고 나가기</button></div>`;
