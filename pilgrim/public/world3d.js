@@ -1205,6 +1205,119 @@ function petTick(P, e, dt, now) {
   if (P.emo <= 0) { P.emo = 6 + Math.random() * 8; text(P.x, 1.3 + (P.fly ? 0.9 : 0), P.y, ['💗', '🎵', '✨', '💤'][Math.floor(Math.random() * (moving ? 3 : 4))], '#fff', { size: 18, life: 1.4, vy: 0.8, outline: 'rgba(0,0,0,0)' }); }
   if (P.ctl) P.ctl.update(dt, moving);
 }
+/** 계열별 스킬 이펙트: 전직하면 같은 종류의 스킬도 계열마다 완전히 다른 모습 (3·4랭크는 더 크고 화려하게) */
+const EL_STYLE = {
+  guardian: 'shield', berserker: 'blood', lancer: 'wind', dancer: 'petal',
+  pyro: 'fire', cryo: 'ice', storm: 'thunder', necro: 'shadow',
+  sniper: 'focus', trapper: 'earth', falconer: 'feather', rainer: 'rain',
+  priest: 'holy', monk: 'chi', exorcist: 'talisman', oracle: 'star',
+};
+function spike(x, z, h, color, life, tilt = 0.25) {
+  const m = new THREE.Mesh(new THREE.ConeGeometry(0.22 + h * 0.08, h, 5), new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: 0.35, transparent: true }));
+  m.position.set(x, -h / 2, z); m.rotation.set((Math.random() - 0.5) * tilt * 2, Math.random() * 6, (Math.random() - 0.5) * tilt * 2);
+  return fxObj(m, life, (f, o) => { const up = Math.min(1, f * 6); o.position.y = -h / 2 + up * h * 0.95; o.material.opacity = f > 0.75 ? (1 - f) / 0.25 : 1; });
+}
+function chunk(x, z, color, life) {
+  const m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.18 + Math.random() * 0.15), new THREE.MeshLambertMaterial({ color }));
+  const vx = (Math.random() - 0.5) * 5, vz = (Math.random() - 0.5) * 5, vy = 4 + Math.random() * 3;
+  m.position.set(x, 0.2, z);
+  return fxObj(m, life, (f, o) => { const t = f * life; o.position.set(x + vx * t, Math.max(0.1, 0.2 + vy * t - 9 * t * t), z + vz * t); o.rotation.x = t * 8; o.rotation.y = t * 6; });
+}
+function elementFx(f) {
+  const st = EL_STYLE[f.el]; if (!st) return;
+  const k = f.k, big = (f.rk || 2) >= 3, huge = (f.rk || 2) >= 4;
+  const sc = huge ? 1.5 : big ? 1.25 : 1;
+  let x = f.x, z = f.y, r = (f.r || 1.6) * (k === 'cast' ? 1 : 1);
+  if (k === 'cast') { const e = S.players.get(f.id); if (e) { x = e.x; z = e.y; } r = 1.4; }
+  if (k === 'line') { x = f.x + Math.cos(f.a) * f.len / 2; z = f.y + Math.sin(f.a) * f.len / 2; r = f.len / 2; }
+  if (k === 'slash') { x = f.x + Math.cos(f.a) * f.r * 0.6; z = f.y + Math.sin(f.a) * f.r * 0.6; r = f.r * 0.7; }
+  if (k === 'dash' || k === 'blink') { x = f.x2; z = f.y2; r = 1.4; }
+  if (k === 'beam') { x = f.x2; z = f.y2; r = 1.2; }
+  const R = () => { const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * r; return [x + Math.cos(a) * d, z + Math.sin(a) * d]; };
+  const n = Math.round((k === 'cast' ? 6 : 12) * sc);
+  const emo = (ch, cnt, opt = {}) => { for (let i = 0; i < cnt; i++) { const [px, pz] = R(); text(px, 0.5 + Math.random() * 1.2, pz, ch, '#fff', { size: (opt.size || 20) * (0.8 + Math.random() * 0.5), life: opt.life || 1, vy: opt.vy ?? 1.2, outline: 'rgba(0,0,0,0)' }); } };
+  // 3랭크 이상: 계열 문양이 바닥에 새겨짐
+  if (big && k !== 'cast' && k !== 'dash') magicCircle(x, z, r * 1.1, { fire: '#ff7030', ice: '#a0e8ff', thunder: '#fff080', shadow: '#b070ff', holy: '#ffe890', blood: '#ff3030', star: '#d0c0ff', talisman: '#ff80a0' }[st] || f.c || '#ffffff', 0.9, 0.05);
+  switch (st) {
+    case 'fire':
+      for (let i = 0; i < n * 2; i++) { const [px, pz] = R(); particle(px, 0.2, pz, i % 3 ? '#ff8030' : '#ffe060', { vx: (Math.random() - 0.5), vz: (Math.random() - 0.5), vy: 3 + Math.random() * 4, grav: -1.5, life: 0.7 + Math.random() * 0.5, size: 0.5 + Math.random() * 0.4 }); }
+      if (k !== 'cast') { flash(x, 0.6, z, '#ff6020', r * 2.4 * sc, 0.4); for (let i = 0; i < 4 * sc; i++) { const [px, pz] = R(); pillar(px, pz, 0.3, 1.6 + Math.random() * 1.5, '#ff7a30', 0.45); } }
+      if (huge) emo('🔥', 2, { size: 24, vy: 1.8 });
+      break;
+    case 'ice':
+      if (k !== 'cast') for (let i = 0; i < 5 * sc; i++) { const [px, pz] = R(); spike(px, pz, 0.8 + Math.random() * 1.2 * sc, '#b8ecff', 1.1); }
+      for (let i = 0; i < n; i++) { const [px, pz] = R(); particle(px, 2 + Math.random(), pz, '#e8f8ff', { vx: (Math.random() - 0.5) * 0.6, vz: (Math.random() - 0.5) * 0.6, vy: -0.8, grav: 0.3, life: 1.2, size: 0.25 }); }
+      emo('❄️', big ? 4 : 2, { vy: -0.6, life: 1.3, size: 18 });
+      ring(x, z, r * 1.1, '#c8f4ff', { life: 0.7, width: 0.12 });
+      break;
+    case 'thunder':
+      if (k !== 'cast') for (let i = 0; i < 2 + 2 * sc; i++) { const [px, pz] = R(); const pts = []; let yy = 9, xx = px, zz = pz; while (yy > 0) { pts.push(new THREE.Vector3(xx, yy, zz)); yy -= 1.2; xx += (Math.random() - 0.5) * 0.9; zz += (Math.random() - 0.5) * 0.9; } pts.push(new THREE.Vector3(px, 0, pz)); const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#fff8a0', transparent: true, blending: THREE.AdditiveBlending })); S.dyn.add(l); S.beams.push({ obj: l, life: 0.25 + Math.random() * 0.15, t: 0 }); flash(px, 0.4, pz, '#fff4a0', 2.2, 0.25); }
+      for (let i = 0; i < n; i++) { const a = Math.random() * 6.28; particle(x, 0.6, z, '#fffbd0', { vx: Math.cos(a) * 7, vz: Math.sin(a) * 7, vy: 1, grav: 6, life: 0.25, size: 0.25 }); }
+      S.shake = Math.max(S.shake, big ? 0.25 : 0.12);
+      break;
+    case 'shadow':
+      emo(huge ? '💀' : '👻', big ? 3 : 1, { vy: 1.4, life: 1.2 });
+      for (let i = 0; i < n * 1.5; i++) { const [px, pz] = R(); particle(px, 0.2, pz, i % 2 ? '#8040c0' : '#c080ff', { vx: 0, vz: 0, vy: 1 + Math.random() * 2, grav: -0.5, life: 1 + Math.random() * 0.6, size: 0.7 }); }
+      ring(x, z, r, '#9050e0', { life: 0.8, width: 0.5, opacity: 0.6 });
+      break;
+    case 'holy':
+      if (k !== 'cast') for (let i = 0; i < 3 * sc; i++) { const [px, pz] = R(); pillar(px, pz, 0.35, 10, '#fff0b0', 0.6); }
+      for (let i = 0; i < n; i++) { const [px, pz] = R(); particle(px, 3 + Math.random() * 2, pz, '#fff4c0', { vy: -1.5, grav: 0, life: 1, size: 0.35 }); }
+      emo('🪶', big ? 3 : 1, { vy: -0.5, life: 1.4, size: 18 });
+      ring(x, z, r * 1.2, '#ffe890', { life: 0.8, width: 0.08 });
+      break;
+    case 'blood':
+      for (let i = 0; i < 3 * sc; i++) streak(x, z, (f.a || 0) + (Math.random() - 0.5) * 2, r * 1.4, 0.25, '#ff2020', 0.35);
+      for (let i = 0; i < n; i++) { const a = Math.random() * 6.28; particle(x, 0.9, z, '#d01010', { vx: Math.cos(a) * 4, vz: Math.sin(a) * 4, vy: 2, grav: 10, life: 0.5, size: 0.3 }); }
+      if (big) flash(x, 1, z, '#ff2020', r * 2.2, 0.25);
+      break;
+    case 'wind':
+      for (let j = 0; j < 2 + sc; j++) ring(x, z, r * (0.6 + j * 0.35), '#d8fff0', { life: 0.45 + j * 0.1, width: 0.06, y: 0.3 + j * 0.4 });
+      for (let i = 0; i < n * 1.5; i++) { const a = Math.random() * 6.28, d = r * (0.3 + Math.random() * 0.7); particle(x + Math.cos(a) * d, 0.3, z + Math.sin(a) * d, '#e0fff8', { vx: -Math.sin(a) * 6, vz: Math.cos(a) * 6, vy: 2, grav: 0, life: 0.4, size: 0.22 }); }
+      break;
+    case 'petal':
+      emo('🌸', big ? 6 : 3, { vy: -0.3, life: 1.3, size: 16 });
+      for (let i = 0; i < n; i++) { const a = Math.random() * 6.28; particle(x, 1, z, '#ffb0d8', { vx: Math.cos(a) * 3, vz: Math.sin(a) * 3, vy: 1, grav: 0.5, life: 0.8, size: 0.3 }); }
+      break;
+    case 'focus':
+      ring(x, z, 1.3 * sc, '#ffffff', { life: 0.5, width: 0.06, from: 2.5 }); ring(x, z, 0.6 * sc, '#ff6060', { life: 0.5, width: 0.2, from: 3 });
+      flash(x, 1, z, '#ffffff', 1.6 * sc, 0.15);
+      break;
+    case 'earth':
+      if (k !== 'cast') for (let i = 0; i < 6 * sc; i++) { const [px, pz] = R(); chunk(px, pz, i % 2 ? '#8a6a48' : '#6a8a48', 0.9); }
+      emo('🌿', big ? 3 : 1, { vy: 0.8, size: 16 });
+      ring(x, z, r, '#a08050', { life: 0.5, width: 0.4, opacity: 0.6 });
+      break;
+    case 'feather':
+      emo('🪶', big ? 5 : 2, { vy: -0.4, life: 1.4, size: 18 });
+      if (huge) emo('🦅', 1, { vy: 2, size: 30 });
+      for (let i = 0; i < n; i++) { const a = Math.random() * 6.28; particle(x, 1.2, z, '#fff0d0', { vx: Math.cos(a) * 3, vz: Math.sin(a) * 3, vy: 1.5, grav: 1, life: 0.6, size: 0.25 }); }
+      break;
+    case 'rain':
+      for (let i = 0; i < n * 2; i++) { const [px, pz] = R(); particle(px, 6 + Math.random() * 3, pz, '#a0e0ff', { vy: -16, grav: 0, life: 0.45, size: 0.18 }); }
+      ring(x, z, r, '#90d8f0', { life: 0.6, width: 0.1 });
+      break;
+    case 'chi':
+      for (let j = 0; j < 2 + (big ? 2 : 0); j++) ring(x, z, r * (0.5 + j * 0.4), '#ffb050', { life: 0.3 + j * 0.08, width: 0.18, y: 0.6 });
+      flash(x, 1, z, '#ffc060', r * 2, 0.2);
+      if (big) emo('👊', 1, { vy: 1.5, size: 26 });
+      S.shake = Math.max(S.shake, 0.15);
+      break;
+    case 'talisman':
+      emo('📜', big ? 4 : 2, { vy: 1, life: 1.1, size: 18 });
+      for (let i = 0; i < n; i++) { const a = (i / n) * 6.28; particle(x + Math.cos(a) * r, 0.5, z + Math.sin(a) * r, '#ff90b0', { vx: -Math.sin(a) * 3, vz: Math.cos(a) * 3, vy: 0.5, grav: 0, life: 0.6, size: 0.35 }); }
+      break;
+    case 'star':
+      emo('⭐', big ? 4 : 2, { vy: 0.8, size: 18 });
+      for (let i = 0; i < 3 + sc * 2; i++) { const [ax, az] = R(), [bx, bz] = R(); beamLine(ax, az, bx, bz, '#d8c8ff', { y: 0.3, life: 0.5, jag: 0 }); }
+      break;
+    case 'shield':
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.28; flash(x + Math.cos(a) * r * 0.8, 0.8, z + Math.sin(a) * r * 0.8, '#ffe8a0', 0.9, 0.4); }
+      ring(x, z, r * 0.9, '#ffe080', { life: 0.6, width: 0.12, y: 0.8 });
+      if (big) emo('🛡️', 1, { vy: 1.2, size: 24 });
+      break;
+  }
+}
 function fxObj(obj, life, upd) { S.dyn.add(obj); S.fxo.push({ obj, life, t: 0, upd }); upd(0, obj); return obj; }
 /** 타격 불꽃: 별 + 튀는 불티 */
 function hitSpark(x, y, z, color, big) {
@@ -1269,6 +1382,7 @@ function entPos(id) { const e = S.players.get(id); return e ? e.root.position : 
 
 function effect(f) {
   const Snd = window.Sound;
+  if (f.el && f.k !== 'dmg' && f.k !== 'combo') { try { elementFx(f); } catch { /* 효과만 빠짐 */ } }
   switch (f.k) {
     case 'dmg': {
       const mine = f.p === 0; // 몬스터가 맞음

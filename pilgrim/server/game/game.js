@@ -167,7 +167,19 @@ class World {
     }
     return z;
   }
-  fx(z, e) { z.fx.push(e); }
+  fx(z, e) { if (this._el && !e.el && e.k !== 'dmg') { e.el = this._el.el; e.rk = this._el.rk; } z.fx.push(e); }
+  /** (테스트용) 계보를 따라 그 클래스까지 바로 올림 */
+  debugClass(p, id) {
+    const C = D.CLASSES[id]; if (!C) return;
+    const line = C.line || id, chain = [p.char.base, ...(D.LINES[line] || [line])].slice(0, (C.rank || 2));
+    p.char.classes = chain.map((c) => ({ id: c, lv: D.CLASS_MAX, exp: 0 }));
+    for (const c of chain) learnClass(p.char, c);
+    p.char.hotbar = Array(8).fill(null); let i = 0;
+    for (const c of chain.slice(1)) for (const sk of D.CLASSES[c].skills) if (i < 8) p.char.hotbar[i++] = sk.id;
+    this.recalc(p);
+  }
+  /** 스킬 계열 (2랭크 이상): 이펙트 모양을 계열마다 다르게 */
+  elOf(s) { const C = D.CLASSES[s.cls]; return C && C.line ? { el: C.line, rk: C.rank } : null; }
   note(p, text, kind = 'info') { if (p) (p.notes || (p.notes = [])).push({ text, kind }); }
 
   // ───────── 교환 ─────────
@@ -697,9 +709,10 @@ class World {
       p.an++; p.ak = st.kind === 'dash' || st.kind === 'blink' ? 'dash' : st.kind === 'arc' || st.kind === 'nova' ? 'swing' : 'cast';
       p.lock = this.time + (st.kind === 'dash' || st.kind === 'blink' ? 0.15 : 0.28);
       p.combatUntil = this.time + 5;
+      this._el = this.elOf(st);
       this.fx(z, { k: 'cast', id: p.id, x: r1(p.x), y: r1(p.y), c: st.color || '#ffe0a0', r: 1 });
       this.fx(z, { k: 'combo', id: p.id, n: cb.stage - 1 + (p.combo ? 0 : 1), name: st.name });
-      this.cast(z, p, st, lv, ax, ay);
+      try { this.cast(z, p, st, lv, ax, ay); } finally { this._el = null; }
       p.dirty = true;
       return null;
     }
@@ -716,8 +729,9 @@ class World {
     p.an++; p.ak = s.kind === 'dash' ? 'dash' : s.kind === 'arc' || s.kind === 'nova' ? 'swing' : ['buff', 'heal', 'summon', 'revive', 'mark', 'zone'].includes(s.kind) ? 'raise' : 'cast';
     p.lock = this.time + (s.kind === 'dash' || s.kind === 'blink' ? 0.15 : 0.3);
     p.combatUntil = this.time + 5;
+    this._el = this.elOf(s);
     this.fx(z, { k: 'cast', id: p.id, x: r1(p.x), y: r1(p.y), c: s.color || D.CLASSES[s.cls]?.color || '#ffe0a0', r: s.kind === 'dash' || s.kind === 'blink' ? 0 : 1 });
-    this.cast(z, p, s, lv, ax, ay);
+    try { this.cast(z, p, s, lv, ax, ay); } finally { this._el = null; }
     p.combo = s.combo ? { id, stage: 1, until: this.time + 1.8 } : null;
     p.dirty = true;
     return null;
@@ -753,7 +767,7 @@ class World {
           this.later(z, (s.burst || 0) * i, () => {
             if (src.dead) return;
             const a = (s.burst ? Math.atan2(ay - src.y, ax - src.x) : ang) + spread;
-            z.projs.push({ id: this.uid(), team, x: src.x + Math.cos(a) * 0.6, y: src.y + Math.sin(a) * 0.6, a, spd: s.speed, left: s.range, r: s.radius || 0.5, hit, pierce: !!s.pierce, hitSet: new Set(), explode: s.explode || 0, c: s.color, kind: s.arrow ? 'arrow' : s.spear ? 'spear' : 'orb' });
+            z.projs.push({ id: this.uid(), team, x: src.x + Math.cos(a) * 0.6, y: src.y + Math.sin(a) * 0.6, a, spd: s.speed, left: s.range, r: s.radius || 0.5, hit, pierce: !!s.pierce, hitSet: new Set(), explode: s.explode || 0, c: s.color, kind: s.arrow ? 'arrow' : s.spear ? 'spear' : 'orb', el: this._el });
           });
         }
         break;
@@ -932,7 +946,11 @@ class World {
     t.buffs.push(b);
     if (t.S) { t.dirty = true; }
   }
-  later(z, delay, fn) { if (delay <= 0) fn(); else z.timers.push({ at: this.time + delay, fn }); }
+  later(z, delay, fn) {
+    if (delay <= 0) return fn();
+    const el = this._el;
+    z.timers.push({ at: this.time + delay, fn: el ? () => { const o = this._el; this._el = el; try { fn(); } finally { this._el = o; } } : fn });
+  }
   warn(z, w, delay) { if (delay > 0.05) z.warns.push({ id: this.uid(), ...w, t0: this.time, t1: this.time + delay }); }
 
   /** 적 목록 (team 입장에서) */
@@ -1362,7 +1380,7 @@ class World {
         if (pr.explode) boom = true; else pr.left = 0;
       }
       if (boom || (pr.explode && pr.left <= 0)) {
-        this.fx(z, { k: 'boom', x: r1(pr.x), y: r1(pr.y), r: pr.explode, c: pr.c });
+        this.fx(z, { k: 'boom', x: r1(pr.x), y: r1(pr.y), r: pr.explode, c: pr.c, ...(pr.el ? { el: pr.el.el, rk: pr.el.rk } : {}) });
         for (const t of this.foes(z, pr.team)) if (Math.hypot(t.x - pr.x, t.y - pr.y) < pr.explode + (t.size || 0.5) * 0.4) this.damage(z, t, pr.hit);
         pr.left = 0;
       }
