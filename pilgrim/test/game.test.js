@@ -376,6 +376,57 @@ test('보스 던전: 문으로 들어가고 나오며, 사냥터 쪽과 벽으�
   assert.ok(p.y > m.wallY, '사냥터로 나옴');
 });
 
+for (const zid of [1, 2, 3, 4]) test(`보스 던전 (${zid}장 지역): 방마다 몬스터 · 퍼즐을 풀어야 문이 열리고, 보스를 잡은 뒤 다시 들어오면 처음부터`, () => {
+  const { w, p } = setup('sw');
+  w.travel(p, zid, 'start');
+  run(w, 0.2);
+  const z = w.zone(zid), m = z.map, DG = m.dungeon;
+  assert.ok(DG.rooms.length >= 3 && DG.doors.length === DG.rooms.length);
+  p.S.mhp = p.hp = 1e12;
+  const gate = m.portals.find((x) => x.id === 'boss');
+  p.x = gate.x; p.y = gate.y + 1;
+  w.command('a', { t: 'portal', id: 'boss' });
+  assert.ok(p.x < DG.rooms[0].x1, '첫 방에서 시작');
+  // 닫힌 문은 지나갈 수 없음
+  assert.ok(w.blockedAt(z, DG.doors[0].x, DG.midY, 0.45), '닫힌 문');
+  const clearMobs = (rm) => { for (const mm of z.mobs.filter((x) => x.dgRoom === rm.id)) w.damage(z, mm, { flat: 1e13, src: 'a', team: 'ally' }); };
+  const solve = (rm) => {
+    const st = z.dg.pz[rm.id];
+    if (rm.pz === 'plates') for (const q of rm.parts) { p.x = q.x; p.y = q.y; run(w, 0.1); }
+    else if (rm.pz === 'torch') for (const q of rm.parts) { p.x = q.x; p.y = q.y + 1; w.command('a', { t: 'act', id: q.id }); }
+    else if (rm.pz === 'order') { run(w, 6); for (const j of st.seq) { const q = rm.parts[j]; p.x = q.x; p.y = q.y + 1; w.command('a', { t: 'act', id: q.id }); } }
+    else { // 룬: 가능한 레버 조합을 찾아 당김
+      for (let mask = 0; mask < 16; mask++) { const on = st.on.slice(); for (let j = 0; j < 4; j++) if (mask >> j & 1) for (const k of [j - 1, j, j + 1]) if (k >= 0 && k < 4) on[k] = !on[k]; if (on.every(Boolean)) { for (let j = 0; j < 4; j++) if (mask >> j & 1) { const q = rm.parts.find((x) => x.lever === j); p.x = q.x; p.y = q.y + 1; w.command('a', { t: 'act', id: q.id }); } break; } }
+    }
+    run(w, 0.1);
+  };
+  DG.rooms.forEach((rm, i) => {
+    p.x = (rm.x0 + rm.x1) / 2; p.y = DG.midY; run(w, 0.2);
+    if (rm.kind === 'puzzle') solve(rm);
+    else { assert.ok(z.mobs.some((x) => x.dgRoom === rm.id), '방에 몬스터가 나옴'); if (rm.guard) assert.ok(z.mobs.some((x) => x.dgRoom === rm.id && x.elite), '문지기'); clearMobs(rm); run(w, 0.2); }
+    assert.ok(z.dg.open['d' + i], `문 ${i} 열림`);
+    assert.ok(!w.blockedAt(z, DG.doors[i].x, DG.midY, 0.45));
+  });
+  // 한 번 잡은 방 몬스터는 다시 안 나옴
+  p.x = (DG.rooms[0].x0 + DG.rooms[0].x1) / 2; run(w, 1);
+  assert.ok(!z.mobs.some((x) => x.dgRoom === DG.rooms[0].id));
+  assert.ok(w.view('a').dg.c.length === DG.rooms.length);
+  // 보스 잡기
+  p.x = m.arena.x - m.arena.r - 1; p.y = m.arena.y; z.bossAt = w.time; run(w, 1);
+  assert.ok(z.boss, '보스 등장');
+  w.damage(z, z.boss, { flat: 1e15, src: 'a', team: 'ally' });
+  run(w, 0.1);
+  assert.ok(z.dg.done);
+  // 나갔다 다시 들어오면 처음부터
+  const out = m.portals.find((x) => x.id === 'leave2');
+  p.x = out.x; p.y = out.y; w.command('a', { t: 'portal', id: 'leave2' });
+  assert.ok(p.y > m.wallY);
+  p.x = gate.x; p.y = gate.y + 1; w.command('a', { t: 'portal', id: 'boss' });
+  assert.ok(!z.dg.done && !z.dg.open.d0, '던전 초기화');
+  run(w, 0.3);
+  assert.ok(z.mobs.some((x) => x.dgRoom === DG.rooms[0].id), '첫 방 몬스터가 다시');
+});
+
 test('필드 보스: 때가 되면 나타나고, 쓰러뜨리면 좋은 장비를 떨어뜨린다', () => {
   const { w, p } = setup('sw');
   w.travel(p, 1, 'start');

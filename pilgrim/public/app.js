@@ -435,7 +435,7 @@ function distToPath(path, x, y) {
 }
 function inWater(wt, x, y, pad = 0) {
   if (!wt || !wt.k) return false;
-  return (wt.seaX && x < wt.seaX + pad) || wt.circles.some((c) => Math.hypot(c.x - x, c.y - y) < c.r + pad) || (wt.river && distToPath(wt.river, x, y) < wt.rw + pad);
+  return (wt.seaX && x < wt.seaX + pad && y > (wt.sy || 0) - pad) || wt.circles.some((c) => Math.hypot(c.x - x, c.y - y) < c.r + pad) || (wt.river && distToPath(wt.river, x, y) < wt.rw + pad);
 }
 function blocked(x, y) {
   const map = app.cat.maps[app.zone];
@@ -443,8 +443,41 @@ function blocked(x, y) {
   if (x < 1.2 || y < 1.2 || x > map.w - 1.2 || y > map.h - 1.2) return true;
   for (const p of map.props) if (p.r && Math.abs(p.x - x) < p.r + 0.5 && Math.hypot(p.x - x, p.y - y) < p.r + 0.45) return true;
   if (map.water && inWater(map.water, x, y, 0.225)) return true;
+  if (map.dungeon && y < map.wallY && Math.abs(y - map.dungeon.midY) < 2.8) { const o = app.v?.dg?.o || []; for (const d of map.dungeon.doors) if (Math.abs(x - d.x) < 1.35 && !o.includes(d.id)) return true; }
   if (map.town) for (const n of npcsHere()) if (Math.hypot(n.x - x, n.y - y) < 1.15) return true;
   return false;
+}
+
+// ───────────── 보스 던전: 방마다 할 일 · 보스 등장 연출 ─────────────
+const PZ_GOAL = { plates: '🟡 세 발판을 동시에 빛내기 (밟으면 10초)', order: '💎 수정이 빛난 순서대로 만지기', torch: '🔥 화로 다섯 개를 모두 켜기 (20초)', rune: '🔷 레버로 룬 넷을 모두 밝히기' };
+function dungeonGoal(map, dg, me) {
+  const D = map.dungeon, rooms = D.rooms;
+  const total = rooms.length, done = rooms.filter((r) => dg.c.includes(r.id)).length;
+  const boss = app.cat.mobs[app.cat.zones[map.id].boss];
+  let line;
+  if (dg.d) line = '🏆 던전을 정복했어요! 나갔다가 다시 들어오면 처음부터 다시 도전해요.';
+  else {
+    const rm = rooms.find((r) => me.x >= r.x0 && me.x < r.x1);
+    if (!rm) line = done >= total ? `👑 ${esc(boss.name)}을(를) 쓰러뜨리세요!` : '➡ 오른쪽 방으로 나아가세요';
+    else if (dg.c.includes(rm.id)) line = '✔ 이 방은 끝났어요 — 열린 문으로 오른쪽으로!';
+    else if (rm.kind === 'puzzle') { const n = rm.parts.filter((q) => !q.lever).length, on = rm.parts.filter((q) => !q.lever && dg.l[q.id]).length; line = `🧩 ${PZ_GOAL[rm.pz]} <span class="prog">${on}/${n}</span>`; }
+    else line = `${rm.kind === 'guard' ? '🛡 문지기와 그 무리' : '⚔ 몬스터 무리'} 물리치기 ${dg.n[rm.id] != null ? `<span class="prog">남은 ${dg.n[rm.id]}</span>` : ''}`;
+  }
+  const pips = rooms.map((r) => `<i class="dgpip ${dg.c.includes(r.id) ? 'on' : ''}">${r.kind === 'puzzle' ? '🧩' : r.kind === 'guard' ? '🛡' : '⚔'}</i>`).join('') + `<i class="dgpip boss ${dg.d ? 'on' : ''}">👑</i>`;
+  return `<div class="dg-box"><b>🏰 보스 던전</b> <span class="hint">${done}/${total} 방</span><div class="dgpips">${pips}</div><div>${line}</div></div>`;
+}
+function bossIntroCheck(v, map, me) {
+  if (!map || !me || !map.wallY || me.y >= map.wallY) return;
+  app.bossSeen = app.bossSeen || new Set();
+  for (const a of v.ms) {
+    const [id, k, x, y, , , , , , lv, ally] = a; const M = app.cat.mobs[k];
+    if (!M || !M.boss || ally || app.bossSeen.has(id) || Math.hypot(x - me.x, y - me.y) > 15) continue;
+    app.bossSeen.add(id);
+    W3.bossIntro && W3.bossIntro(id);
+    let el = $('#bosscard'); if (!el) { el = document.createElement('div'); el.id = 'bosscard'; document.body.appendChild(el); }
+    el.innerHTML = `<div class="bc-sub">${esc(app.cat.zones[map.id].name)}의 주인</div><div class="bc-name">${esc(M.name)}</div><div class="bc-lv">Lv.${lv}${M.traits?.length ? ' · ' + M.traits.map((t) => app.cat.bossTraits[t]?.icon || '').join(' ') : ''}</div>`;
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+  }
 }
 
 // ───────────── 상호작용 (F) ─────────────
@@ -453,7 +486,15 @@ function interactable() {
   const me = app.local, map = app.cat.maps[app.zone];
   const cands = [];
   for (const p of app.v.ps) if (p.id !== app.you && p.dead) cands.push({ d: Math.hypot(p.x - me.x, p.y - me.y), max: 2.4, label: `${p.n} 일으켜 세우기 (3초)`, act: () => cmd({ t: 'revive', target: p.id }) });
-  for (const pt of map.portals) cands.push({ d: Math.hypot(pt.x - me.x, pt.y - me.y), max: 3, label: pt.id === 'boss' ? `⚔ ${pt.label} 입장` : pt.id === 'leave' ? '보스 던전에서 나가기' : `${pt.label}(으)로 이동`, act: () => cmd({ t: 'portal', id: pt.id }) });
+  for (const pt of map.portals) cands.push({ d: Math.hypot(pt.x - me.x, pt.y - me.y), max: 3, label: pt.id === 'boss' ? `⚔ ${pt.label} 입장` : pt.id === 'leave' || pt.id === 'leave2' ? '보스 던전에서 나가기' : `${pt.label}(으)로 이동`, act: () => cmd({ t: 'portal', id: pt.id }) });
+  if (map.dungeon && app.v.dg && me.y < map.wallY) {
+    const dg = app.v.dg;
+    for (const rm of map.dungeon.rooms) if (rm.parts && !dg.c.includes(rm.id)) for (const q of rm.parts) {
+      const lit = dg.l[q.id], d = Math.hypot(q.x - me.x, q.y - me.y);
+      const label = rm.pz === 'torch' ? (lit ? `🔥 타오르는 중 (${lit}초)` : '🔥 화로에 불 붙이기') : rm.pz === 'order' ? (lit ? '💎 맞췄어요' : '💎 수정 만지기') : rm.pz === 'rune' ? (q.lever != null ? '🔧 레버 당기기' : null) : '🟡 발판을 밟아 빛내세요';
+      if (label) cands.push({ d, max: 2.4, label, act: () => { if (rm.pz !== 'plates') cmd({ t: 'act', id: q.id }); } });
+    }
+  }
   if (map.warp) cands.push({ d: Math.hypot(map.warp.x - me.x, map.warp.y - me.y), max: 3, label: '별의 석상 — 순간이동', act: () => openWin('warp') });
   const ac = new Set(app.v.ac || []);
   if (!map.town) {
@@ -542,6 +583,9 @@ function renderHud() {
   $('#tracker').innerHTML = q
     ? `<b>📜 ${esc(q.title)}</b><div class="hint">${esc(app.cat.zones[q.zone].name)}</div><div>${q.type === 'kill' ? '몬스터 처치' : '보스 처치'} <span class="prog">${s.qprog} / ${q.n}</span></div>${v.bossIn && q.type === 'boss' && q.zone === v.z ? `<div class="hint">보스가 ${v.bossIn}초 뒤 다시 나타나요</div>` : ''}`
     : `<b>👑 모든 장을 끝냈어요!</b><div class="hint">이벤트·강화·보물 꾸미기를 모아 보세요.</div>`;
+  { const map = app.cat.maps[v.z], me2 = app.local;
+    if (map?.dungeon && v.dg && me2 && me2.y < map.wallY) $('#tracker').innerHTML += dungeonGoal(map, v.dg, me2);
+    bossIntroCheck(v, map, me2); }
   if (v.ev) $('#tracker').innerHTML += `<div class="ev-box"><b>🎪 ${esc(v.ev.n)}</b> <span class="hint">${v.ev.l}초</span><div class="hint">${esc(v.ev.d)}</div>${gbar('', v.ev.p, v.ev.need, false)}<div class="prog">${v.ev.p} / ${v.ev.need}</div></div>`;
   if (v.fb) $('#tracker').innerHTML += `<div style="margin-top:6px;color:#ffd040">👑 필드 보스 「${esc(v.fb.n)}」 출현! <span class="hint">(지도에 ⭐)</span>${gbar('', v.fb.hp, v.fb.mhp, false)}</div>`;
   else if (v.fbIn) $('#tracker').innerHTML += `<div class="hint" style="margin-top:6px">👑 필드 보스까지 ${Math.floor(v.fbIn / 60)}:${String(v.fbIn % 60).padStart(2, '0')}</div>`;
@@ -627,6 +671,7 @@ function drawMinimap() {
   if (!map.town) {
     const ac = new Set(app.v.ac || []); g.font = '10px sans-serif';
     for (const q of map.chests || []) if (!ac.has(q.id)) { const [x, y] = P(q.x, q.y); g.fillText('🎁', x, y); }
+    if (map.dungeon && app.v.dg) for (const d of map.dungeon.doors) { const [x, y] = P(d.x, d.y); g.fillStyle = app.v.dg.o.includes(d.id) ? '#70ff90' : '#ff5060'; g.fillRect(x - 2, y - 6, 4, 12); }
     for (const q of map.shrines || []) { const [x, y] = P(q.x, q.y); g.globalAlpha = ac.has(q.id) ? 0.35 : 1; g.fillText(app.cat.shrines[q.k].icon, x, y); g.globalAlpha = 1; }
     const gc = new Set(app.v.gc || []);
     for (const q of map.gathers || []) if (!gc.has(q.id)) { const [x, y] = P(q.x, q.y); g.fillStyle = { herb: '#90e070', ore: '#ffb860', fish: '#70c8ff', wood: '#c89060' }[q.k]; g.beginPath(); g.arc(x, y, 1.6, 0, 7); g.fill(); }

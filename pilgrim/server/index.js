@@ -377,6 +377,7 @@ wss.on('connection', (ws) => {
         if (msg.medals) wp.char.medals = (wp.char.medals || 0) + msg.medals;
         if (msg.mount) { wp.char.mounts = [...new Set([...(wp.char.mounts || []), msg.mount])]; wp.char.mount = msg.mount; }
         if (msg.wb) { const W = room.world.wb; if (W) { W.next = room.world.time + msg.wb; W.warned = {}; } }
+        if (msg.dgopen) { const z = room.world.zone(wp.zone); if (z.map.dungeon) { const g = room.world.dg(z); for (const d of z.map.dungeon.doors) g.open[d.id] = 1; } }
         if (msg.bossz) { const z = room.world.zone(wp.zone); z.bossAt = room.world.time; }
         wp.dirty = true;
         break;

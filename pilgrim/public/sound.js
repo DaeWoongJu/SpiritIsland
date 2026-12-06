@@ -26,6 +26,9 @@ const Sound = (() => {
   }
   const SFX = {
     click: () => tone(660, 0.05, 'triangle', 0.4),
+    chime: () => { tone(990, 0.12, 'triangle', 0.35, 200); tone(1480, 0.18, 'sine', 0.25, 0, 0.06); },
+    gate: () => { noise(0.6, 0.5, 0, 400); tone(110, 0.5, 'sawtooth', 0.25, -40); [523, 659, 784].forEach((f, i) => tone(f, 0.2, 'triangle', 0.3, 0, 0.3 + i * 0.08)); },
+    roar: () => { noise(1.0, 0.9, 0, 300); tone(60, 1.0, 'sawtooth', 0.6, -20); tone(90, 0.8, 'square', 0.3, -30, 0.1); },
     swing: () => noise(0.12, 0.5, 1800),
     hit: () => { noise(0.07, 0.6, 600); tone(180, 0.06, 'square', 0.25, -60); },
     crit: () => { noise(0.1, 0.8, 500); tone(880, 0.12, 'triangle', 0.4, 400); },

@@ -98,16 +98,19 @@ function buildField(z) {
   const theme = D.THEMES[z.theme];
   const warp = { x: cx + 4, y: h - 8 };
   const edge = theme.prop.filter((k) => PROP_R[k] >= 0.8);
+  const edgeQ = [];
   // 테두리: 빽빽한 큰 소품 (그림일 뿐, 맵 끝은 원래 막혀 있음)
   for (let i = 0; i < (w + h) * 1.3; i++) {
     const side = i % 4, t = r();
     const x = side < 2 ? t * w : (side === 2 ? r() * 1.8 : w - r() * 1.8);
     const y = side >= 2 ? t * h : (side === 0 ? r() * 1.8 : h - r() * 1.8);
     if (Math.abs(x - cx) < 3.5 && (y < 4 || y > h - 4)) continue;
-    props.push({ k: edge[Math.floor(r() * edge.length)], x, y, r: 0, s: 1 + r() * 0.7, rot: r() * 6 });
+    edgeQ.push({ k: edge[Math.floor(r() * edge.length)], x, y, s: 1 + r() * 0.7, rot: r() * 6 });
   }
   // 보스 방 벽: 끊김 없이 막힘 (문은 차원문으로)
   const wallK = { cave: 'crystal', snow: 'icerock', dream: 'crystal', volcano: 'stalag', sky: 'crystal', swamp: 'pillar', deep: 'crystal', abyss: 'crystal', aurora: 'icerock', nebula: 'crystal', bone: 'stalag', beach: 'rock' }[z.theme] || 'pillar';
+  // 던전 안쪽 테두리는 그 지역의 바위벽으로 (나무 대신)
+  for (const q of edgeQ) props.push({ k: q.y < wallY - 0.5 ? wallK : q.k, x: q.x, y: q.y, r: 0, s: q.y < wallY - 0.5 ? 1.2 + q.s * 0.3 : q.s, rot: q.rot });
   for (let x = 0.6; x < w; x += 1.25) props.push({ k: wallK, x, y: wallY + (r() - 0.5) * 0.3, r: 0.85, s: 1.05 + r() * 0.2, rot: r() * 6 });
   // 사냥터 안쪽: 길을 막지 않는 장식만 (풀·꽃·덤불 등)
   const deco = theme.prop.filter((k) => !PROP_R[k]);
@@ -127,6 +130,43 @@ function buildField(z) {
     const s = 0.8 + r() * 0.5;
     props.push({ k, x, y, r: (PROP_R[k] || 0) * s, s, rot: r() * 6 });
   }
+  // ───── 보스 던전: 왼쪽 입구 → 몬스터 방 · 퍼즐 방을 차례로 지나 → 가운데 보스 방 ─────
+  // 방 사이 벽에는 문이 있고, 방을 정리하거나 퍼즐을 풀면 열려요
+  const midY = Math.round(wallY / 2);
+  const dEnd = arena.x - arena.r - 3; // 마지막 문 (보스 방 앞)
+  const nRooms = Math.max(3, Math.min(5, Math.floor((dEnd - 6) / 17)));
+  const roomW = (dEnd - 3) / nRooms;
+  const PZ = ['plates', 'order', 'torch', 'rune'];
+  const rooms = [], doors = [];
+  const wallLine = (x, gap) => { for (let y = 0.8; y < wallY; y += 1.2) if (!gap || Math.abs(y - midY) > 2.6) props.push({ k: wallK, x: x + (r() - 0.5) * 0.2, y, r: 0.8, s: 1.0 + r() * 0.2, rot: r() * 6 }); };
+  for (let i = 0; i < nRooms; i++) {
+    const x0 = 3 + i * roomW, x1 = x0 + roomW, last = i === nRooms - 1;
+    const kind = last ? 'guard' : i % 2 === 0 ? 'mob' : 'puzzle';
+    const room = { id: 'r' + i, x0, x1, kind };
+    const rx = (x0 + x1) / 2;
+    if (kind === 'puzzle') {
+      const pz = PZ[(z.id + i) % PZ.length];
+      room.pz = pz;
+      if (pz === 'plates') room.parts = [[rx - roomW * 0.3, midY - 7], [rx + roomW * 0.3, midY - 7], [rx, midY + 7.5]].map(([x, y], j) => ({ id: `dg_${room.id}_${j}`, x, y }));
+      else if (pz === 'order') room.parts = [0, 1, 2, 3].map((j) => { const a = (j / 4) * Math.PI * 2 + Math.PI / 4; return { id: `dg_${room.id}_${j}`, x: rx + Math.cos(a) * roomW * 0.3, y: midY + Math.sin(a) * 7.5 }; });
+      else if (pz === 'torch') room.parts = [0, 1, 2, 3, 4].map((j) => { const a = (j / 5) * Math.PI * 2 - Math.PI / 2; return { id: `dg_${room.id}_${j}`, x: rx + Math.cos(a) * roomW * 0.34, y: midY + Math.sin(a) * 8.5 }; });
+      else room.parts = [0, 1, 2, 3].flatMap((j) => [{ id: `dg_${room.id}_${j}`, x: x0 + roomW * (0.2 + j * 0.2), y: midY - 6, rune: 1 }, { id: `dg_${room.id}_L${j}`, x: x0 + roomW * (0.2 + j * 0.2), y: midY + 6, lever: j }]);
+    } else {
+      // 몬스터 무리 (한 번 잡으면 다시 안 나와요)
+      const n = kind === 'guard' ? 4 : 6 + Math.min(4, Math.floor(z.id / 6));
+      room.mobs = Array.from({ length: n }, (_, j) => ({ x: x0 + 3 + r() * (roomW - 6), y: 4 + r() * (wallY - 8), k: z.mobs[j % z.mobs.length] }));
+      if (kind === 'guard') room.guard = { x: rx, y: midY, k: z.mobs[z.mobs.length - 1] };
+    }
+    rooms.push(room);
+    // 방 오른쪽 벽 + 문
+    wallLine(x1, true);
+    doors.push({ id: 'd' + i, x: x1, y: midY });
+  }
+  // 보스 방 오른쪽은 막힘 (보스 방이 끝)
+  wallLine(arena.x + arena.r + 3, false);
+  // 던전 장식: 방마다 횃불 기둥
+  for (const rm of rooms) for (const [x, y] of [[rm.x0 + 1.6, 2], [rm.x1 - 1.6, 2], [rm.x0 + 1.6, wallY - 2], [rm.x1 - 1.6, wallY - 2]]) props.push({ k: 'lamp', x, y, r: 0, s: 1, rot: 0 });
+  const dungeon = { midY, rooms, doors, entry: [3.8, midY] };
   // 보스 방 안 장식: 둘레 기둥 (그림만)
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * Math.PI * 2;
@@ -162,8 +202,8 @@ function buildField(z) {
       const left = i % 2 === 0, rr = 4 + r() * 3.5;
       water.circles.push({ x: left ? 4 + rr + r() * Math.max(1, mx0 - 8 - rr * 2) : mx1 + 4 + rr + r() * Math.max(1, w - mx1 - 8 - rr * 2), y: wallY + 10 + r() * (h - wallY - 22), r: rr });
     }
-  } else if (z.water === 'sea') water.seaX = Math.round(mx0 * 0.42);
-  const inWater = (x, y, pad = 0) => (water.seaX && x < water.seaX + pad) || water.circles.some((c) => Math.hypot(c.x - x, c.y - y) < c.r + pad) || (water.river && distToPath(water.river, x, y) < water.rw + pad);
+  } else if (z.water === 'sea') { water.seaX = Math.round(mx0 * 0.42); water.sy = wallY + 1; }
+  const inWater = (x, y, pad = 0) => (water.seaX && x < water.seaX + pad && y > (water.sy || 0) - pad) || water.circles.some((c) => Math.hypot(c.x - x, c.y - y) < c.r + pad) || (water.river && distToPath(water.river, x, y) < water.rw + pad);
   // 물 위의 소품은 치움
   for (let i = props.length - 1; i >= 0; i--) if (props[i].y > wallY + 1 && inWater(props[i].x, props[i].y, props[i].r ? props[i].r + 0.6 : 0.2)) props.splice(i, 1);
   // 채집터: 양옆 들판, 몬스터 무리에서 멀리 (낚시는 물가에서만)
@@ -192,14 +232,15 @@ function buildField(z) {
   }
   const bossName = D.MOBS[z.boss].name;
   return {
-    id: z.id, name: z.name, theme: z.theme, w, h, path, props, spawns, arena, wallY, chests, shrines, nodes, gathers, meadow: [mx0, mx1], water,
+    id: z.id, name: z.name, theme: z.theme, w, h, path, props, spawns, arena, wallY, dungeon, chests, shrines, nodes, gathers, meadow: [mx0, mx1], water,
     portals: [
       { id: 'back', x: cx, y: h - 2.2, to: z.id - 1, label: D.ZONES[z.id - 1].name },
       { id: 'boss', x: gate.x, y: gate.y, to: z.id, label: `보스 던전 · ${bossName}`, dungeon: true },
-      { id: 'leave', x: cx, y: wallY - 2.4, to: z.id, label: '사냥터로 나가기' },
+      { id: 'leave', x: 2.6, y: midY - 4, to: z.id, label: '던전에서 나가기' },
+      { id: 'leave2', x: arena.x, y: arena.y + arena.r - 1.5, to: z.id, label: '던전에서 나가기' },
       ...(z.id < D.ZONES.length - 1 ? [{ id: 'next', x: cx, y: 2.6, to: z.id + 1, label: D.ZONES[z.id + 1].name }] : []),
     ],
-    arrive: { start: [cx, h - 6], fromNext: [cx + 3, 5.5], boss: [cx, wallY - 5], gate: [cx, gate.y + 3] },
+    arrive: { start: [cx, h - 6], fromNext: [cx + 3, 5.5], boss: [5.5, midY], gate: [cx, gate.y + 3] },
     warp,
   };
 }
@@ -209,6 +250,6 @@ const MAPS = D.ZONES.map((z) => (z.town ? buildTown(z) : buildField(z)));
 /** 물 위인가 (강 · 호수 · 바다) — 걸어서는 못 들어가요 */
 function inWater(wt, x, y, pad = 0) {
   if (!wt || !wt.k) return false;
-  return (wt.seaX && x < wt.seaX + pad) || wt.circles.some((c) => Math.hypot(c.x - x, c.y - y) < c.r + pad) || (wt.river && distToPath(wt.river, x, y) < wt.rw + pad);
+  return (wt.seaX && x < wt.seaX + pad && y > (wt.sy || 0) - pad) || wt.circles.some((c) => Math.hypot(c.x - x, c.y - y) < c.r + pad) || (wt.river && distToPath(wt.river, x, y) < wt.rw + pad);
 }
 module.exports = { MAPS, rng, distToPath, PROP_R, inWater };

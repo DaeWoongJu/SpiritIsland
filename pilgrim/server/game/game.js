@@ -420,6 +420,7 @@ class World {
     if (x < 1.2 || y < 1.2 || x > m.w - 1.2 || y > m.h - 1.2) return true;
     for (const p of m.props) if (p.r && Math.hypot(p.x - x, p.y - y) < p.r + r) return true;
     if (r >= 0.3 && m.water && inWater(m.water, x, y, r * 0.5)) return true;
+    if (m.dungeon && y < m.wallY && Math.abs(y - m.dungeon.midY) < 2.8) { const o = z.dg ? z.dg.open : null; for (const d of m.dungeon.doors) if (Math.abs(x - d.x) < 0.9 + r && !(o && o[d.id])) return true; }
     if (m.town) for (const n of D.NPCS) if (n.z === m.id && Math.hypot(n.x - x, n.y - y) < 0.7 + r) return true;
     return false;
   }
@@ -787,11 +788,14 @@ class World {
         const pt = z.map.portals.find((x) => x.id === c.id);
         if (!pt || Math.hypot(pt.x - p.x, pt.y - p.y) > 3.2) return null;
         if (pt.id === 'next' && !this.unlocked(pt.to)) return `🔒 ${D.ZONES[pt.to - 1].name}의 보스를 쓰러뜨려야 열려요.`;
-        if (pt.id === 'boss' || pt.id === 'leave') { // 같은 지역 안: 보스 던전 들어가기 / 나오기
-          const [x, y] = z.map.arrive[pt.id === 'boss' ? 'boss' : 'gate'];
-          p.x = x + rnd(-0.8, 0.8); p.y = y; p.f = pt.id === 'boss' ? -Math.PI / 2 : Math.PI / 2; p.reviving = null;
+        if (pt.id === 'boss' || pt.id === 'leave' || pt.id === 'leave2') { // 같은 지역 안: 보스 던전 들어가기 / 나오기
+          const inside = pt.id === 'boss';
+          // 보스를 잡은 뒤 다시 들어오면 던전이 처음부터 (몬스터 · 퍼즐 · 보스가 다시)
+          if (inside && z.dg && z.dg.done && !this.players.some((q) => q.zone === z.id && q !== p && !q.bot && q.y < z.map.wallY)) this.dgReset(z);
+          const [x, y] = z.map.arrive[inside ? 'boss' : 'gate'];
+          p.x = x + rnd(-0.6, 0.6); p.y = y + rnd(-0.8, 0.8); p.f = inside ? 0 : Math.PI / 2; p.reviving = null;
           this.fx(z, { k: 'revive', id: p.id });
-          if (pt.id === 'boss') this.note(p, `⚔ 보스 던전에 들어왔어요. ${z.boss ? '' : '보스가 곧 나타나요.'}`);
+          if (inside) this.note(p, `⚔ 보스 던전에 들어왔어요! 방마다 몬스터를 물리치고 퍼즐을 풀어 문을 열고, 끝의 ${D.MOBS[z.def.boss].name}에게 가세요.`);
           // AI 동료도 같이
           for (const b of this.players) if (b.bot && b.leader === p.id && b.zone === p.zone && !b.dead) { b.x = p.x + 1; b.y = p.y + 0.5; }
           return null;
@@ -1382,6 +1386,7 @@ class World {
         this.setDrop(p, z.id);
       }
       z.boss = null; z.bossAt = this.time + 90;
+      if (z.map.dungeon) { const g = this.dg(z); g.done = true; for (const d of z.map.dungeon.doors) g.open[d.id] = 1; }
       this.msgs.push({ text: `🏆 ${D.MOBS[m.k].name}을(를) 쓰러뜨렸어요!`, kind: 'good' });
     } else if (m.wb) {
       this.worldBossReward(z, m);
@@ -1584,6 +1589,7 @@ class World {
   }
 
   tickZone(z) {
+    if (z.map.dungeon) this.dgTick(z);
     // 예약된 효과
     if (z.timers.length) {
       const due = z.timers.filter((t) => t.at <= this.time);
@@ -2330,7 +2336,7 @@ class World {
     if (b.sp < b.S.msp * 0.2) this.command(b.id, { t: 'potion', k: 'sp' });
     if (!leader) { b.inp.mx = b.inp.my = 0; b.inp.atk = false; return; }
     if (leader.zone !== b.zone) this.place(b, leader.zone, leader.x + 1, leader.y + 1);
-    else { const wy = this.zone(b.zone).map.wallY; if (wy && (b.y < wy) !== (leader.y < wy)) { b.x = leader.x + 1; b.y = leader.y + 0.5; } } // 보스 방 벽 너머면 따라 들어감
+    else { const wy = this.zone(b.zone).map.wallY; if (wy && ((b.y < wy) !== (leader.y < wy) || (leader.y < wy && dist(b, leader) > 11))) { b.x = leader.x + 1; b.y = leader.y + 0.5; } } // 보스 던전 벽 · 문 너머면 따라 들어감
     const z = this.zone(b.zone);
     // 쓰러진 동료 일으키기
     if (leader.dead) {
@@ -2446,6 +2452,7 @@ class World {
     // 필드 보스: 살아 있으면 위치, 아니면 다시 나오기까지 남은 시간
     if (!z.map.town) { if (z.fb) v.fb = { n: '거대한 ' + D.MOBS[z.fb.k].name, x: r1(z.fb.x), y: r1(z.fb.y), hp: Math.round(z.fb.hp), mhp: z.fb.mhp }; else if (z.fbAt > t) v.fbIn = Math.ceil(z.fbAt - t); }
     if (this.wb && (this.wb.mob || this.wb.zone)) { const W = this.wb; v.wb = W.mob ? { n: D.MOBS[WB_KIND].name, z: W.zone, hp: Math.round(W.mob.hp), mhp: W.mob.mhp, l: Math.ceil(W.until - t), sh: W.mob.shield ? Math.round(W.mob.shield) : 0, fr: W.mob.frenzy || 0 } : { n: D.MOBS[WB_KIND].name, z: W.zone, in: Math.max(0, Math.ceil(W.next - t)) }; }
+    if (z.map.dungeon) v.dg = this.dgView(z);
     if (p.notes.length) { v.notes = p.notes; p.notes = []; }
     if (this.msgs.length) v.msgs = this.msgs;
     return v;
@@ -2472,9 +2479,131 @@ class World {
     return p.shop.list;
   }
   /** 맵 즐길거리: 보물상자 · 축복의 제단 · 별조각 광맥 */
+  // ───────── 보스 던전: 방 · 문 · 퍼즐 ─────────
+  dg(z) {
+    if (!z.dg) {
+      const g = z.dg = { open: {}, cleared: {}, started: {}, pz: {}, done: false };
+      for (const rm of z.map.dungeon.rooms) if (rm.kind === 'puzzle') {
+        const n = rm.parts.filter((q) => !q.lever).length;
+        if (rm.pz === 'order') { const seq = [0, 1, 2, 3]; for (let i = 3; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [seq[i], seq[j]] = [seq[j], seq[i]]; } g.pz[rm.id] = { seq, idx: 0 }; }
+        else if (rm.pz === 'rune') { let on; do { on = [0, 1, 2, 3].map(() => Math.random() < 0.5); } while (on.every(Boolean)); g.pz[rm.id] = { on }; }
+        else g.pz[rm.id] = { lit: Array(n).fill(0) };
+      }
+    }
+    return z.dg;
+  }
+  dgReset(z) {
+    z.mobs = z.mobs.filter((m) => !m.dgRoom);
+    z.dg = null; this.dg(z);
+    z.bossAt = Math.min(z.bossAt || 0, this.time);
+  }
+  roomAt(z, x, y) { const D2 = z.map.dungeon; if (!D2 || y >= z.map.wallY) return null; return D2.rooms.find((r) => x >= r.x0 && x < r.x1) || null; }
+  dgOpen(z, i, why) {
+    const g = this.dg(z), d = z.map.dungeon.doors[i];
+    if (!d || g.open[d.id]) return;
+    g.open[d.id] = 1;
+    this.fx(z, { k: 'dgdoor', x: r1(d.x), y: r1(d.y) });
+    const last = i === z.map.dungeon.doors.length - 1;
+    this.msgs.push({ text: last ? `🚪 ${why} 보스 방 문이 열렸어요! ${D.MOBS[z.def.boss].name}이(가) 기다리고 있어요…` : `🚪 ${why} 다음 문이 열렸어요!`, kind: 'good' });
+  }
+  /** 던전 진행 (사람이 던전 안에 있을 때만) */
+  dgTick(z) {
+    const D2 = z.map.dungeon; if (!D2) return;
+    const inside = this.players.filter((p) => p.zone === z.id && !p.dead && p.y < z.map.wallY);
+    if (!inside.length) return;
+    const g = this.dg(z), t = this.time, zd = z.def;
+    D2.rooms.forEach((rm, i) => {
+      const here = inside.filter((p) => p.x >= rm.x0 && p.x < rm.x1);
+      if (rm.kind !== 'puzzle') {
+        if (!g.started[rm.id] && here.length && !g.done) {
+          g.started[rm.id] = 1;
+          const lv = Math.max(zd.lv[0], zd.bossLv - 3);
+          for (const q of rm.mobs) { const m = this.spawnMob(z, q.k, lv, q.x, q.y); m.dgRoom = rm.id; m.sx = q.x; m.sy = q.y; }
+          if (rm.guard) {
+            const m = this.spawnMob(z, rm.guard.k, zd.bossLv, rm.guard.x, rm.guard.y, { elite: true });
+            m.dgRoom = rm.id; m.mhp = m.hp = Math.round(m.hp * 6); m.atk = Math.round(m.atk * 1.4); m.size *= 1.6; m.exp *= 8; m.silver *= 6;
+            this.msgs.push({ text: `🛡 던전의 문지기 「${D.MOBS[rm.guard.k].name}」이(가) 앞을 막아요!`, kind: 'bad' });
+          } else this.msgs.push({ text: '⚔ 몬스터가 몰려와요! 모두 물리치면 문이 열려요.', kind: 'bad' });
+        }
+        if (g.started[rm.id] && !g.cleared[rm.id] && !z.mobs.some((m) => m.dgRoom === rm.id && m.hp > 0)) { g.cleared[rm.id] = 1; this.dgOpen(z, i, '방을 정리했어요!'); }
+        return;
+      }
+      if (g.cleared[rm.id]) return;
+      const st = g.pz[rm.id];
+      if (here.length && !g.started[rm.id]) {
+        g.started[rm.id] = 1;
+        const hint = { plates: '🟡 세 발판을 모두 밟아 빛나게 하세요 (밟은 발판은 10초 동안 빛나요)', order: '💎 수정이 빛나는 순서를 잘 보고, 같은 순서로 [F]를 누르세요', torch: '🔥 화로 다섯 개를 모두 켜세요 (켠 불은 20초 뒤 꺼져요)', rune: '🔷 레버를 당기면 위의 룬과 그 양옆 룬이 뒤집혀요. 룬 넷을 모두 밝히세요' }[rm.pz];
+        for (const p of here) this.note(p, `🧩 퍼즐 방! ${hint}`, 'info');
+        if (rm.pz === 'order') this.dgShow(z, rm);
+      }
+      if (rm.pz === 'plates') {
+        rm.parts.forEach((q, j) => { if (inside.some((p) => Math.hypot(p.x - q.x, p.y - q.y) < 1.4)) { if (st.lit[j] < t) this.fx(z, { k: 'dglit', id: q.id, x: r1(q.x), y: r1(q.y) }); st.lit[j] = t + 10; } });
+        if (st.lit.every((u) => u > t)) this.dgSolve(z, rm, i);
+      } else if (rm.pz === 'torch' && st.lit.every((u) => u > t)) this.dgSolve(z, rm, i);
+    });
+  }
+  /** 순서 퍼즐: 빛나는 순서 보여 주기 */
+  dgShow(z, rm) {
+    const st = this.dg(z).pz[rm.id];
+    st.idx = 0; st.showUntil = this.time + 1 + st.seq.length * 0.9;
+    st.seq.forEach((j, k) => z.timers.push({ at: this.time + 1 + k * 0.9, fn: () => this.fx(z, { k: 'dgflash', id: rm.parts[j].id, x: r1(rm.parts[j].x), y: r1(rm.parts[j].y), n: k + 1 }) }));
+  }
+  dgSolve(z, rm, i) {
+    const g = this.dg(z); if (g.cleared[rm.id]) return;
+    g.cleared[rm.id] = 1;
+    // 퍼즐 보상: 실버 · 물약
+    const cx = (rm.x0 + rm.x1) / 2, ch = z.def.chapter || 1;
+    this.dropPot(z, cx, z.map.dungeon.midY, D.potKey('hp', ch), 2); this.dropPot(z, cx + 1, z.map.dungeon.midY, D.potKey('sp', ch), 2);
+    for (const p of this.players.filter((q) => q.zone === z.id && !q.bot && q.y < z.map.wallY)) { const sv = 40 + z.id * 25; p.char.silver += sv; this.note(p, `🧩 퍼즐을 풀었어요! 🪙 +${sv}`, 'loot2'); p.dirty = true; }
+    this.dgOpen(z, i, '퍼즐을 풀었어요!');
+  }
+  dgAct(p, z, id) {
+    const D2 = z.map.dungeon; if (!D2) return null;
+    const rm = D2.rooms.find((r) => r.parts && r.parts.some((q) => q.id === id)); if (!rm) return null;
+    const g = this.dg(z), st = g.pz[rm.id], part = rm.parts.find((q) => q.id === id);
+    if (Math.hypot(part.x - p.x, part.y - p.y) > 2.6 || g.cleared[rm.id]) return null;
+    const i = D2.rooms.indexOf(rm), j = rm.parts.indexOf(part);
+    if (rm.pz === 'torch') { st.lit[j] = this.time + 20; this.fx(z, { k: 'dglit', id, x: r1(part.x), y: r1(part.y) }); }
+    else if (rm.pz === 'order') {
+      if (st.showUntil > this.time) return '수정이 빛나는 순서를 끝까지 보세요!';
+      if (st.seq[st.idx] === j) { st.idx++; this.fx(z, { k: 'dglit', id, x: r1(part.x), y: r1(part.y) }); if (st.idx >= st.seq.length) this.dgSolve(z, rm, i); }
+      else {
+        this.fx(z, { k: 'dgfail', x: r1(part.x), y: r1(part.y) });
+        this.msgs.push({ text: '💥 순서가 틀렸어요! 수정을 지키는 몬스터가 나타나요. 순서를 다시 보여 줄게요.', kind: 'bad' });
+        const lv = Math.max(z.def.lv[0], z.def.bossLv - 4);
+        for (let k = 0; k < 2; k++) { const m = this.spawnMob(z, z.def.mobs[k % z.def.mobs.length], lv, part.x + rnd(-2, 2), part.y + rnd(-2, 2)); m.dgRoom = 'x'; }
+        this.dgShow(z, rm);
+      }
+    } else if (rm.pz === 'rune' && part.lever != null) {
+      for (const k of [part.lever - 1, part.lever, part.lever + 1]) if (k >= 0 && k < 4) st.on[k] = !st.on[k];
+      this.fx(z, { k: 'dglever', id, x: r1(part.x), y: r1(part.y) });
+      if (st.on.every(Boolean)) this.dgSolve(z, rm, i);
+    }
+    return null;
+  }
+  dgView(z) {
+    const D2 = z.map.dungeon; if (!D2) return null;
+    const g = this.dg(z), t = this.time, lit = {};
+    for (const rm of D2.rooms) {
+      if (rm.kind !== 'puzzle') continue;
+      const st = g.pz[rm.id], done = g.cleared[rm.id];
+      rm.parts.forEach((q, j) => {
+        let on = 0;
+        if (done) on = 1;
+        else if (rm.pz === 'plates' || rm.pz === 'torch') on = st.lit[j] > t ? Math.ceil(st.lit[j] - t) : 0;
+        else if (rm.pz === 'order') on = st.seq.indexOf(j) < st.idx ? 1 : 0;
+        else if (q.rune) on = st.on[j] ? 1 : 0;
+        if (on) lit[q.id] = on;
+      });
+    }
+    const left = {};
+    for (const rm of D2.rooms) if (rm.kind !== 'puzzle' && g.started[rm.id] && !g.cleared[rm.id]) left[rm.id] = z.mobs.filter((m) => m.dgRoom === rm.id).length;
+    return { o: Object.keys(g.open), c: Object.keys(g.cleared), l: lit, n: left, d: g.done ? 1 : 0 };
+  }
   activity(p, z, id) {
     const m = z.map;
     if (m.town || p.dead) return null;
+    if (id.startsWith('dg_')) return this.dgAct(p, z, id);
     const spot = (m.chests || []).find((q) => q.id === id) || (m.shrines || []).find((q) => q.id === id) || (m.nodes || []).find((q) => q.id === id);
     if (!spot || Math.hypot(spot.x - p.x, spot.y - p.y) > 2.8) return null;
     z.act = z.act || {};
