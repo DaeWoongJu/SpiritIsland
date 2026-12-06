@@ -231,6 +231,19 @@ function paintGround(map, theme) {
       g.globalAlpha = 1;
     }
   }
+  // 물 (강 · 호수 · 바다): 모래 기슭 + 물빛
+  const wt = map.water;
+  const waterShape = (pad) => {
+    g.beginPath();
+    if (wt.seaX) g.rect(0, 0, (wt.seaX + pad) * PX, ch);
+    for (const c of wt.circles) { g.moveTo((c.x + c.r + pad) * PX, c.y * PX); g.arc(c.x * PX, c.y * PX, (c.r + pad) * PX, 0, 7); }
+  };
+  if (wt && wt.k) {
+    for (const [pad, col] of [[1.1, '#e8d8a8'], [0.35, '#9ad0d8']]) {
+      g.fillStyle = col; waterShape(pad); g.fill();
+      if (wt.river) { g.strokeStyle = col; g.lineWidth = (wt.rw + pad) * 2 * PX; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); wt.river.forEach(([x, y], i) => (i ? g.lineTo(x * PX, y * PX) : g.moveTo(x * PX, y * PX))); g.stroke(); }
+    }
+  }
   // 길
   const drawPath = (pts, width, col, alpha) => {
     g.strokeStyle = col; g.globalAlpha = alpha; g.lineWidth = width * PX; g.lineCap = 'round'; g.lineJoin = 'round';
@@ -282,6 +295,15 @@ const VTOON = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: GRAD
 const SHADOW_MAT = new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.22, depthWrite: false });
 function shadowDisc(r) { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 16), SHADOW_MAT); m.rotation.x = -Math.PI / 2; m.position.y = 0.02; return m; }
 
+/** 물 위인가 (서버 maps.js 의 inWater 와 같은 계산) */
+function wet(wt, x, y, pad = 0) {
+  if (!wt || !wt.k) return false;
+  if (wt.seaX && x < wt.seaX + pad) return true;
+  if (wt.circles.some((c) => Math.hypot(c.x - x, c.y - y) < c.r + pad)) return true;
+  const P = wt.river; if (!P) return false;
+  for (let i = 1; i < P.length; i++) { const [ax, ay] = P[i - 1], [bx, by] = P[i], dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy; const t = L ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)) : 0; if (Math.hypot(x - ax - dx * t, y - ay - dy * t) < wt.rw + pad) return true; }
+  return false;
+}
 /** 바닥에 풀포기 흩뿌리기 (길 · 소품 자리는 피함) */
 const GRASS = { beach: ['#a8c870', '#d0e090'], beachtown: ['#a8c870', '#d0e090'], sunken: ['#40a090', '#70c0b0'], bone: ['#a0a088', '#c0c0a0'], wind: ['#80c070', '#b0e090'], clock: ['#8a7048', '#a88a60'], nebula: ['#7060c8', '#a090f0'], genesis: ['#e8d898', '#fff0b0'], skytown: ['#a8d8a8', '#d0f0c8'], harbor: ['#a8b868', '#c8d088'], swamp: ['#4a7040', '#6a8850'], desert: ['#c8a860', '#e0c078'], sky: ['#a8d8a8', '#d0f0c8'], dream: ['#e0a0e8', '#f8c8ff'], volcano: ['#6a3a28', '#a04828'], town: ['#78b048', '#a8d068'], forest: ['#5a9838', '#90c058'], hill: ['#90a848', '#c8c870'], abbey: ['#788860', '#a0a880'], canyon: ['#a87048', '#c89060'], star: ['#8068c8', '#b8a0f0'] };
 function addGrass(grp, map, theme, rnd) {
@@ -298,6 +320,7 @@ function addGrass(grp, map, theme, rnd) {
     const x = rnd() * map.w, y = rnd() * map.h;
     if (distPath(x, y) < (map.town ? 2.2 : 2.6)) continue;
     if (map.props.some((p) => p.r > 0.4 && Math.hypot(p.x - x, p.y - y) < p.r * 0.9)) continue;
+    if (wet(map.water, x, y, 0.9)) continue;
     const s = 0.6 + rnd() * 0.8;
     m4.compose(new THREE.Vector3(x, 0, y), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28), new THREE.Vector3(s, s * (0.8 + rnd() * 0.6), s));
     mesh.setMatrixAt(k, m4); mesh.setColorAt(k, c.copy(c0).lerp(c1, rnd()));
@@ -696,6 +719,34 @@ function setZone(zid) {
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(map.w, map.h), new THREE.MeshLambertMaterial({ map: paintGround(map, theme) }));
   ground.rotation.x = -Math.PI / 2; ground.position.set(map.w / 2, 0, map.h / 2); ground.receiveShadow = true; grp.add(ground);
   S.ground = ground;
+  // 물 (반짝이는 물결이 흘러요)
+  S.waterTex = null;
+  const wt = map.water;
+  if (wt && wt.k) {
+    const c = document.createElement('canvas'); c.width = c.height = 128; const wg = c.getContext('2d');
+    wg.fillStyle = '#66c0e8'; wg.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 26; i++) { wg.strokeStyle = `rgba(255,255,255,${0.25 + Math.random() * 0.35})`; wg.lineWidth = 1.5 + Math.random() * 1.5; const x = Math.random() * 128, y = Math.random() * 128, L = 8 + Math.random() * 14; wg.beginPath(); wg.moveTo(x, y); wg.quadraticCurveTo(x + L / 2, y - 3, x + L, y); wg.stroke(); }
+    const tex = new THREE.CanvasTexture(c); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(0.25, 0.25); if ('colorSpace' in tex) tex.colorSpace = THREE.SRGBColorSpace;
+    S.waterTex = tex;
+    const wm = new THREE.MeshLambertMaterial({ map: tex, transparent: true, opacity: 0.88, emissive: '#2a6080', emissiveIntensity: 0.25, depthWrite: false });
+    const put = (geo) => { const m = new THREE.Mesh(geo, wm); m.rotation.x = -Math.PI / 2; m.position.y = 0.04; m.renderOrder = 1; grp.add(m); return m; };
+    // 월드 좌표를 UV로 (물결이 이어지게)
+    const worldUV = (geo, ox, oy) => { const pa = geo.attributes.position, uv = geo.attributes.uv; for (let i = 0; i < pa.count; i++) uv.setXY(i, pa.getX(i) + ox, -pa.getY(i) + oy); };
+    if (wt.seaX) { const W = wt.seaX + 60, geo = new THREE.PlaneGeometry(W, map.h + 120); worldUV(geo, wt.seaX - W / 2, map.h / 2); const m = put(geo); m.position.x = wt.seaX - W / 2; m.position.z = map.h / 2; }
+    for (const cc of wt.circles) { const geo = new THREE.CircleGeometry(cc.r + 0.2, 40); worldUV(geo, cc.x, cc.y); const m = put(geo); m.position.x = cc.x; m.position.z = cc.y; }
+    if (wt.river) {
+      const pts = wt.river, pos = [], uvs = [], idx = [], hw = wt.rw + 0.2;
+      pts.forEach(([x, y], i) => {
+        const [ax, ay] = pts[Math.max(0, i - 1)], [bx, by] = pts[Math.min(pts.length - 1, i + 1)], L = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / L, ny = (bx - ax) / L;
+        for (const sd of [-1, 1]) { const px = x + nx * hw * sd, py = y + ny * hw * sd; pos.push(px, 0.04, py); uvs.push(px, py); }
+        if (i) { const k = i * 2; idx.push(k - 2, k, k - 1, k - 1, k, k + 1); }
+      });
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+      const m = new THREE.Mesh(geo, wm); m.renderOrder = 1; grp.add(m);
+      // 둥근 끝을 원으로 메움
+      for (const [x, y] of pts) { const cg = new THREE.CircleGeometry(hw, 16); worldUV(cg, x, y); const cm = put(cg); cm.position.x = x; cm.position.z = y; cm.position.y = 0.039; }
+    }
+  }
   // 소품 (하나로 합치기)
   let seed = zid * 7919 + 17;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -832,7 +883,7 @@ function setZone(zid) {
   }
   // 채집터: 약초 덤불 · 광석 바위 · 낚시터 · 나무 그루터기
   for (const q of map.gathers || []) {
-    const g = new THREE.Group(); g.position.set(q.x, 0, q.y); g.rotation.y = rnd() * 6;
+    const g = new THREE.Group(); g.position.set(q.x, 0, q.y); g.rotation.y = q.f != null ? -q.f : rnd() * 6;
     let bob = null;
     if (q.k === 'herb') {
       for (let i = 0; i < 5; i++) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), lam(['#6ab858', '#82c860', '#58a050'][i % 3])); l.position.set((rnd() - 0.5) * 0.7, 0.22 + rnd() * 0.15, (rnd() - 0.5) * 0.7); l.scale.set(1, 0.7, 1); g.add(l); }
@@ -840,6 +891,12 @@ function setZone(zid) {
     } else if (q.k === 'ore') {
       const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55), lam('#9a9088')); rock.position.y = 0.3; rock.scale.set(1.2, 0.8, 1); g.add(rock);
       for (let i = 0; i < 3; i++) { const c = new THREE.Mesh(Oct(0.13), lam('#ffb860', { emissive: '#804010', emissiveIntensity: 0.5 })); const a = rnd() * 6; c.position.set(Math.cos(a) * 0.45, 0.45 + rnd() * 0.2, Math.sin(a) * 0.45); c.scale.set(0.8, 1.6, 0.8); g.add(c); }
+    } else if (q.k === 'fish' && map.water && map.water.k) {
+      // 물가의 작은 나무 발판 + 찌
+      for (let i = 0; i < 3; i++) { const pl = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.26), lam(['#b88a58', '#a87a48', '#c09060'][i])); pl.position.set(0, 0.12, (i - 1) * 0.3); g.add(pl); }
+      const post = new THREE.Mesh(Cyl(0.05, 0.05, 0.5, 6), lam('#8a5a34')); post.position.set(0.4, 0.2, 0.4); g.add(post);
+      const rod = new THREE.Mesh(Cyl(0.02, 0.02, 1.2, 5), lam('#c8a070')); rod.position.set(0.35, 0.55, 0); rod.rotation.z = -0.9; g.add(rod);
+      bob = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), lam('#ff5050')); bob.position.set(1.1, 0.08, 0); g.add(bob);
     } else if (q.k === 'fish') {
       const pond = new THREE.Mesh(new THREE.CircleGeometry(1.25, 20), new THREE.MeshLambertMaterial({ color: '#5ab0d8', transparent: true, opacity: 0.85 })); pond.rotation.x = -Math.PI / 2; pond.position.y = 0.03; g.add(pond);
       const rim = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.45, 20), lam('#c8b890')); rim.rotation.x = -Math.PI / 2; rim.position.y = 0.025; g.add(rim);
@@ -853,7 +910,8 @@ function setZone(zid) {
     }
     for (const o of g.children) if (o.isMesh) o.castShadow = true;
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#fff0b0', transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false })); sp.position.y = 0.5; sp.scale.setScalar(1.8); g.add(sp);
-    grp.add(g); S.acts.set(q.id, { g, kind: 'g', sp, bob, gk: q.k });
+    if (q.rare) { const st = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#ffe060', transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false })); st.position.y = 1; st.scale.setScalar(1.1); g.add(st); }
+    grp.add(g); S.acts.set(q.id, { g, kind: 'g', sp, bob, gk: q.k, q });
   }
   // 공중에 떠다니는 빛 (분위기)
   const motes = new THREE.BufferGeometry();
@@ -1493,6 +1551,7 @@ function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, S.clock.getDelta());
   const now = performance.now() / 1000;
+  if (S.waterTex) { S.waterTex.offset.x = now * 0.012; S.waterTex.offset.y = Math.sin(now * 0.4) * 0.02; }
   if (S.hooks.onFrame) S.hooks.onFrame(dt);
   if (S.zoneId < 0) { S.renderer.shadowMap.needsUpdate = true; S.renderer.render(S.scene, S.camera); return; }
   const k = 1 - Math.exp(-dt * 14);
@@ -1721,6 +1780,18 @@ function drawOverlay(dt) {
     g.font = '15px Jua, sans-serif'; g.lineWidth = 4; g.strokeStyle = '#1a1030'; g.strokeText((locked ? '🔒 ' : '➜ ') + p.pt.label, sx, sy); g.fillStyle = locked ? '#c0b0c0' : '#e0d8ff'; g.fillText((locked ? '🔒 ' : '➜ ') + p.pt.label, sx, sy);
   }
   if (S.map && S.map.warp) { const [sx, sy] = project(S.map.warp.x, 3.2, S.map.warp.y); g.font = '14px Jua, sans-serif'; g.lineWidth = 4; g.strokeStyle = '#2a2010'; g.strokeText('별의 석상', sx, sy); g.fillStyle = '#ffe8a0'; g.fillText('별의 석상', sx, sy); }
+  // 채집물 이름 (가까운 것만, 숙련도가 모자라면 회색 + 자물쇠)
+  if (S.acts) for (const e of S.acts.values()) {
+    if (e.kind !== 'g' || !e.g.visible) continue;
+    const q = e.q; if (Math.hypot(q.x - S.camTarget.x, q.y - S.camTarget.z) > 16) continue;
+    const [sx, sy, sz] = project(q.x, q.k === 'fish' ? 1.1 : 1.5, q.y); if (sz > 1) continue;
+    const M = cat.mats[q.mat]; if (!M) continue;
+    const lv = S.hooks.gatherLv ? S.hooks.gatherLv(q.k) : 1, lock = q.need > lv, grown = e.g.scale.x > 0.9;
+    const txt = `${lock ? '🔒' : M.icon} ${M.name}${q.rare ? ' ✨' : ''}`, sub = lock ? `숙련도 ${q.need}` : grown ? `Lv.${q.need}` : '다시 자라는 중';
+    g.font = '12px Jua, sans-serif'; g.lineWidth = 3; g.strokeStyle = '#1a1408';
+    g.strokeText(txt, sx, sy); g.fillStyle = lock ? '#a8a0a0' : !grown ? '#c8c0a8' : q.rare ? '#ffe070' : '#f0ffe0'; g.fillText(txt, sx, sy);
+    g.font = '10px Jua, sans-serif'; g.strokeText(sub, sx, sy + 12); g.fillStyle = lock ? '#ff9090' : '#c8e0c0'; g.fillText(sub, sx, sy + 12);
+  }
   for (const n of S.npcs) {
     const [sx, sy, sz] = project(n.n.x, n.y + 0.5, n.n.y); if (sz > 1) continue;
     g.font = '15px Jua, sans-serif'; g.lineWidth = 4; g.strokeStyle = '#2a1810';

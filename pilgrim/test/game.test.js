@@ -138,7 +138,7 @@ test('쓰러짐 · 동료가 일으키기 · 다시 일어나기', () => {
   w.damage(z, p, { flat: 1e9, src: 0, team: 'mob' });
   assert.ok(p.dead);
   // AI 동료가 와서 일으켜 줌
-  for (let i = 0; i < 20 * 10 && p.dead; i++) { w.tick(); w.flush(); }
+  for (let i = 0; i < 20 * 20 && p.dead; i++) { w.tick(); w.flush(); }
   assert.ok(!p.dead, 'AI 동료가 일으켜 줌');
   w.damage(z, p, { flat: 1e9, src: 0, team: 'mob' });
   w.removePlayer('b'); void b;
@@ -632,12 +632,17 @@ test('채집 · 제작: 들판에서 캐고, 마을에서 기술을 배워 만�
   // 채집터는 양옆 들판에 있고 몬스터 무리와 멀다
   assert.ok(m.gathers.length >= 10);
   for (const g of m.gathers) { assert.ok(g.x < m.meadow[0] || g.x > m.meadow[1]); for (const s of m.spawns) assert.ok(Math.hypot(s.x - g.x, s.y - g.y) >= 12); }
-  const herb = m.gathers.find((g) => g.k === 'herb');
+  const herb = m.gathers.find((g) => g.k === 'herb' && !g.rare);
+  // 희귀 채집물은 숙련도가 모자라면 못 캔다
+  const rare = m.gathers.find((g) => g.rare && g.need > 1);
+  p.x = rare.x; p.y = rare.y + 1;
+  assert.match(w.command('a', { t: 'gather', id: rare.id }), /숙련도/);
   p.x = herb.x; p.y = herb.y + 1;
   assert.strictEqual(w.command('a', { t: 'gather', id: herb.id }), null);
   assert.ok(p.gather);
   run(w, 3);
-  assert.ok(!p.gather && c.mats.herb1 >= 1, '약초를 캤다');
+  assert.ok(!p.gather && c.mats.herb_z1 >= 1, '이 지역의 약초를 캤다');
+  assert.ok(c.glv.herb > 0, '숙련 경험이 쌓였다');
   assert.match(w.command('a', { t: 'gather', id: herb.id }) || '', /자라는/);
   // 움직이면 멈춤
   const ore = m.gathers.find((g) => g.k === 'ore'); p.x = ore.x; p.y = ore.y + 1;
@@ -649,7 +654,7 @@ test('채집 · 제작: 들판에서 캐고, 마을에서 기술을 배워 만�
   for (const k of ['cook', 'scroll']) assert.strictEqual(w.command('a', { t: 'learnProf', k }), null);
   assert.match(w.command('a', { t: 'learnProf', k: 'alch' }), /둘까지/);
   // 요리 → 먹기 → 버프
-  Object.assign(c.mats, { fish1: 10, herb1: 10, ess1: 10, wood1: 5 });
+  c.mats = { fish1: 10, herb1: 10, ess1: 10, wood1: 5 };
   assert.match(w.command('a', { t: 'craft', id: 'c_atk2' }), /레벨/);
   assert.strictEqual(w.command('a', { t: 'craft', id: 'c_atk1', n: 2 }), null);
   assert.strictEqual(c.cons.food_atk1, 4);
@@ -674,6 +679,46 @@ test('채집 · 제작: 들판에서 캐고, 마을에서 기술을 배워 만�
   assert.strictEqual(w.command('a', { t: 'craft', id: 's_wep1' }), null);
   assert.strictEqual(c.inv.length, n0 + 1);
   assert.ok(c.inv[c.inv.length - 1].rarity >= 2 && c.inv[c.inv.length - 1].slot === 'weapon');
+  // 지역 재료도 "그 장의 같은 종류 아무거나"로 쓰이고, 희귀는 2개 몫
+  c.mats = { ore_z1: 2, ore_z2r: 2, wood_z3: 2, ess1: 2 };
+  assert.strictEqual(w.command('a', { t: 'craft', id: 's_wep1' }), null);
+  assert.ok(!c.mats.ore_z1 && !c.mats.ore_z2r && !c.mats.wood_z3, '보통부터 쓰고 희귀로 채움');
+});
+
+test('지역마다 채집물이 다르고, 물이 있는 곳에서만 물가에서 낚시를 한다. 숙련도가 오르면 깊은 곳도 캔다', () => {
+  const { MAPS, inWater } = require('../server/game/maps');
+  const names = new Set();
+  for (const z of D.ZONES.filter((q) => !q.town && q.gather)) {
+    const m = MAPS[z.id];
+    const mats = new Set(m.gathers.map((g) => g.mat));
+    for (const k of mats) { assert.strictEqual(D.MATS[k].zone, z.id); names.add(D.MATS[k].name); }
+    const fish = m.gathers.filter((g) => g.k === 'fish');
+    if (!z.water) assert.strictEqual(fish.length, 0, `${z.name}: 물이 없으면 낚시터도 없음`);
+    else {
+      assert.ok(fish.length >= 6, `${z.name}: 물가 낚시터`);
+      for (const f of fish) { assert.ok(!inWater(m.water, f.x, f.y, 0.2)); assert.ok(inWater(m.water, f.x + Math.cos(f.f) * 1.6, f.y + Math.sin(f.f) * 1.6), '물 쪽을 봄'); }
+    }
+    for (const g of m.gathers.filter((q) => q.k !== 'fish')) assert.ok(!inWater(m.water, g.x, g.y, 0.5));
+  }
+  assert.ok(names.size > 150, '지역마다 이름이 다른 채집물');
+  // 물에는 못 들어감 (투사체는 지나감)
+  const { w, p } = setup('sw');
+  const z = w.zone(1), m = z.map;
+  assert.ok(m.water && m.water.k);
+  const f = m.gathers.find((g) => g.k === 'fish');
+  const wx = f.x + Math.cos(f.f) * 2, wy = f.y + Math.sin(f.f) * 2;
+  assert.ok(w.blockedAt(z, wx, wy, 0.45));
+  assert.ok(!w.blockedAt(z, wx, wy, 0.05));
+  // 숙련도: 깊은 지역 채집물은 경험을 더 줌
+  const c = p.char; c.glv = {};
+  c.glv.ore = 2 * 46 * 46; // Lv.47
+  const deep = MAPS[25].gathers.find((g) => g.k === 'ore' && g.rare);
+  assert.ok(deep.need <= 47);
+  c.maxZone = 25; w.travel(p, 25, 'start');
+  p.x = deep.x; p.y = deep.y + 1;
+  assert.strictEqual(w.command('a', { t: 'gather', id: deep.id }), null);
+  run(w, 4);
+  assert.ok(c.mats[deep.mat] >= 1 && c.glv.ore > 2 * 46 * 46 + 20);
 });
 
 test('순한 몬스터는 먼저 때리기 전엔 덤비지 않고, 선공 몬스터는 다가온다. 채집 중엔 노리지 않는다', () => {

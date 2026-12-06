@@ -1,7 +1,7 @@
 'use strict';
 // 별빛 순례자 — 실시간 월드 시뮬레이션 (서버가 모든 계산, 화면은 결과만 그림)
 const D = require('./data');
-const { MAPS } = require('./maps');
+const { MAPS, inWater } = require('./maps');
 
 const DT = 0.05; // 1틱 = 0.05초
 /** 구르기(회피): 거리, 걸리는 시간, 무적 시간, 재사용 대기 */
@@ -69,7 +69,32 @@ function segCircle(ax, ay, bx, by, cx, cy, r) {
   return Math.hypot(ax + t * dx - cx, ay + t * dy - cy) < r && t > 0.05 && t < 0.98;
 }
 /** 채집 숙련도 (캔 횟수로 오름) */
-function gatherLv(ch, k) { return Math.min(20, 1 + Math.floor(Math.sqrt((ch.glv?.[k] || 0) / 3))); }
+/** 채집 숙련도: 쓸수록 오름 (깊은 지역 · 희귀 채집일수록 숙련 경험이 많아요) */
+const GLV_MAX = 50;
+function gatherLv(ch, k) { return Math.min(GLV_MAX, 1 + Math.floor(Math.sqrt((ch.glv?.[k] || 0) / 2))); }
+function glvNext(lv) { return 2 * lv * lv; }
+/** 제작 재료 묶음: 'herb2' = 2장 약초 아무거나 (지역 약초 · 옛 약초, 희귀는 2개 몫) */
+function poolOf(key) {
+  const m = /^(herb|ore|fish|wood)(\d)$/.exec(key);
+  if (!m) return null;
+  const out = [[key, 1]];
+  for (const [id, M] of Object.entries(D.MATS)) if (M.zone && M.kind === m[1] && M.g === +m[2]) out.push([id, M.rare ? 2 : 1]);
+  return out.sort((a, b) => a[1] - b[1]);
+}
+const POOLS = {};
+function matHave(ch, key) {
+  const P = POOLS[key] !== undefined ? POOLS[key] : (POOLS[key] = poolOf(key));
+  if (!P) return ch.mats[key] || 0;
+  return P.reduce((s, [id, w]) => s + (ch.mats[id] || 0) * w, 0);
+}
+function matTake(ch, key, v) {
+  const P = POOLS[key] !== undefined ? POOLS[key] : (POOLS[key] = poolOf(key));
+  if (!P) { ch.mats[key] -= v; return; }
+  for (const [id, w] of P) {
+    while (v > 0 && (ch.mats[id] || 0) > 0) { ch.mats[id]--; v -= w; }
+    if (v <= 0) break;
+  }
+}
 /** 강화 비용 */
 function enhanceCost(it) { const en = it.en || 0; return { silver: Math.round((it.price || 100) * (1 + en) * 1.5), shards: 1 + en * 2 }; }
 let itemSeq = Date.now() % 100000;
@@ -353,6 +378,7 @@ class World {
     const m = z.map;
     if (x < 1.2 || y < 1.2 || x > m.w - 1.2 || y > m.h - 1.2) return true;
     for (const p of m.props) if (p.r && Math.hypot(p.x - x, p.y - y) < p.r + r) return true;
+    if (r >= 0.3 && m.water && inWater(m.water, x, y, r * 0.5)) return true;
     if (m.town) for (const n of D.NPCS) if (n.z === m.id && Math.hypot(n.x - x, n.y - y) < 0.7 + r) return true;
     return false;
   }
@@ -2186,7 +2212,7 @@ class World {
     return {
       id: c.id, name: c.name, base: c.base, look: c.look, owned: c.owned || [], lv: c.lv, exp: c.exp, need: D.expNeed(c.lv), statPts: c.statPts, alloc: c.alloc,
       classes: c.classes.map((x) => ({ ...x, need: x.lv < D.CLASS_MAX ? D.classNeed(c.classes.indexOf(x) + 1, x.lv) : 0 })),
-      skills: c.skills, skillPts: c.skillPts, carry: c.carry || 0, inv: c.inv, equip: c.equip, silver: c.silver, shards: c.shards || 0, evc: c.evc || 0, mats: c.mats, profs: c.profs, cons: c.cons, glv: Object.fromEntries(Object.keys(D.GATHER).map((k) => [k, gatherLv(c, k)])), pots: c.pots, quest: c.quest, qprog: c.qprog, maxZone: c.maxZone,
+      skills: c.skills, skillPts: c.skillPts, carry: c.carry || 0, inv: c.inv, equip: c.equip, silver: c.silver, shards: c.shards || 0, evc: c.evc || 0, mats: c.mats, profs: c.profs, cons: c.cons, glv: Object.fromEntries(Object.keys(D.GATHER).map((k) => [k, gatherLv(c, k)])), gxp: Object.fromEntries(Object.keys(D.GATHER).map((k) => { const l = gatherLv(c, k); return [k, [(c.glv[k] || 0) - glvNext(l - 1), l >= GLV_MAX ? 0 : glvNext(l) - glvNext(l - 1)]]; })), pools: Object.fromEntries(Object.values(D.RECIPES).flatMap((r) => Object.keys(r.mats)).filter((k, i, a) => a.indexOf(k) === i).map((k) => [k, matHave(c, k)])), pots: c.pots, quest: c.quest, qprog: c.qprog, maxZone: c.maxZone,
       trade: this.tradeView(p), hotbar: c.hotbar, S: p.S, canAdvance: top.lv >= D.CLASS_MAX && c.classes.length < D.MAX_RANK && c.lv >= (D.RANK_LV[c.classes.length + 1] || 0),
       advOpts: D.advOptions(c), cleared: !!c.cleared, cleared2: !!c.cleared2, chapters: c.chapters || (c.cleared ? 1 : 0), kills: c.kills, playTime: Math.round(c.playTime || 0),
       shop: this.zone(p.zone).map.town ? this.shopStockCached(p) : null,
@@ -2245,6 +2271,7 @@ class World {
     if (z.gat[key] > this.time) return `아직 다시 자라는 중이에요. ${Math.ceil(z.gat[key] - this.time)}초 뒤에 다시 캘 수 있어요.`;
     const G = D.GATHER[spot.k];
     const lv = gatherLv(p.char, spot.k);
+    if (spot.need && lv < spot.need) return `${G.name} 숙련도 ${spot.need}이(가) 필요해요. (지금 ${lv}) 더 쉬운 곳에서 숙련도를 올려 보세요.`;
     const T = G.time * Math.max(0.55, 1 - (lv - 1) * 0.03);
     p.gather = { id, k: spot.k, x0: p.x, y0: p.y, start: this.time, until: this.time + T, dur: T };
     p.f = Math.atan2(spot.y - p.y, spot.x - p.x);
@@ -2255,12 +2282,16 @@ class World {
     const ch = p.char, G = D.GATHER[g.k], gr = clamp(z.def.chapter || 1, 1, 4);
     z.gat[p.id + ':' + g.id] = this.time + 50;
     const lv = gatherLv(ch, g.k);
-    const n = 1 + (Math.random() < 0.5 ? 1 : 0) + (Math.random() < lv * 0.04 ? 1 : 0);
-    const mk = g.k + gr;
+    const spot = (z.map.gathers || []).find((q) => q.id === g.id) || {};
+    const n = 1 + (Math.random() < 0.5 ? 1 : 0) + (Math.random() < Math.min(0.5, (lv - (spot.need || 1)) * 0.03) ? 1 : 0);
+    const mk = spot.mat && D.MATS[spot.mat] ? spot.mat : g.k + gr;
     ch.mats[mk] = (ch.mats[mk] || 0) + n;
     let msg = `${G.icon} ${D.MATS[mk].name} +${n}`;
     if (G.rare[1] && Math.random() < G.rare[1] * (1 + lv * 0.03)) { ch.mats[G.rare[0]] = (ch.mats[G.rare[0]] || 0) + 1; msg += ` · ${D.MATS[G.rare[0]].icon} ${D.MATS[G.rare[0]].name}!`; }
-    ch.glv[g.k] = (ch.glv[g.k] || 0) + 1;
+    // 숙련 경험: 내 숙련도에 가까운 곳일수록 많이 (너무 쉬운 곳은 조금만)
+    const need = spot.need || 1, gap = lv - need;
+    const xp = Math.max(1, Math.round((4 + need * 0.8) * (spot.rare ? 1.6 : 1) * (gap > 12 ? 0.25 : gap > 6 ? 0.6 : 1)));
+    ch.glv[g.k] = (ch.glv[g.k] || 0) + xp;
     const nl = gatherLv(ch, g.k);
     if (nl > lv) msg += ` · ${G.name} 숙련도 ${nl}!`;
     this.fx(z, { k: 'gath', id: p.id, g: g.k, x: r1(p.x), y: r1(p.y) });
@@ -2277,9 +2308,9 @@ class World {
     if (R.out.gear) n = 1;
     let made = 0;
     for (let i = 0; i < n; i++) {
-      if (Object.entries(R.mats).some(([k, v]) => (ch.mats[k] || 0) < v) || ch.silver < (R.silver || 0)) break;
+      if (Object.entries(R.mats).some(([k, v]) => matHave(ch, k) < v) || ch.silver < (R.silver || 0)) break;
       if (R.out.gear && ch.inv.length >= 40) return '가방이 가득 찼어요.';
-      for (const [k, v] of Object.entries(R.mats)) ch.mats[k] -= v;
+      for (const [k, v] of Object.entries(R.mats)) matTake(ch, k, v);
       ch.silver -= R.silver || 0;
       const o = R.out;
       if (o.cons) ch.cons[o.cons] = (ch.cons[o.cons] || 0) + o.n;

@@ -211,6 +211,7 @@ function startGame() {
     W3.init($('#view'), $('#overlay'), app.cat, {
       onFrame, colorOf: (id) => (id === app.you ? '#ffe890' : '#a8e0ff'),
       portalLocked: (pt) => pt.id === 'next' && !unlocked(pt.to),
+      gatherLv: (k) => app.sheet?.glv?.[k] || 1,
     });
   }
   renderHotbar();
@@ -423,11 +424,25 @@ function autoTarget(range) {
   if (best) { app.target = best[0]; return { x: best[2], y: best[3], id: best[0] }; }
   return lk; // 사거리 밖이어도 잡아 둔 대상 쪽을 바라봄
 }
+function distToPath(path, x, y) {
+  let best = 1e9;
+  for (let i = 0; i < path.length - 1; i++) {
+    const [ax, ay] = path[i], [bx, by] = path[i + 1], dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L));
+    best = Math.min(best, Math.hypot(ax + dx * t - x, ay + dy * t - y));
+  }
+  return best;
+}
+function inWater(wt, x, y, pad = 0) {
+  if (!wt || !wt.k) return false;
+  return (wt.seaX && x < wt.seaX + pad) || wt.circles.some((c) => Math.hypot(c.x - x, c.y - y) < c.r + pad) || (wt.river && distToPath(wt.river, x, y) < wt.rw + pad);
+}
 function blocked(x, y) {
   const map = app.cat.maps[app.zone];
   if (!map) return false;
   if (x < 1.2 || y < 1.2 || x > map.w - 1.2 || y > map.h - 1.2) return true;
   for (const p of map.props) if (p.r && Math.abs(p.x - x) < p.r + 0.5 && Math.hypot(p.x - x, p.y - y) < p.r + 0.45) return true;
+  if (map.water && inWater(map.water, x, y, 0.225)) return true;
   if (map.town) for (const n of npcsHere()) if (Math.hypot(n.x - x, n.y - y) < 1.15) return true;
   return false;
 }
@@ -446,7 +461,7 @@ function interactable() {
     for (const q of map.shrines || []) cands.push({ d: Math.hypot(q.x - me.x, q.y - me.y), max: 2.6, label: ac.has(q.id) ? `${app.cat.shrines[q.k].name} (다시 차오르는 중)` : `${app.cat.shrines[q.k].icon} ${app.cat.shrines[q.k].name} — ${app.cat.shrines[q.k].desc}`, act: () => cmd({ t: 'act', id: q.id }) });
     for (const q of map.nodes || []) if (!ac.has(q.id)) cands.push({ d: Math.hypot(q.x - me.x, q.y - me.y), max: 2.6, label: '💠 별조각 캐기', act: () => cmd({ t: 'act', id: q.id }) });
     const gc = new Set(app.v.gc || []);
-    for (const q of map.gathers || []) { const G = app.cat.gather[q.k]; cands.push({ d: Math.hypot(q.x - me.x, q.y - me.y), max: 2.4, label: gc.has(q.id) ? `${G.icon} 다시 자라는 중…` : app.v.me.ga ? `${G.icon} ${G.verb}… (움직이면 멈춰요)` : `${G.icon} ${G.name} (가만히 서 있어야 해요)`, act: () => { if (!gc.has(q.id) && !app.v.me.ga) cmd({ t: 'gather', id: q.id }); } }); }
+    for (const q of map.gathers || []) { const G = app.cat.gather[q.k], M = app.cat.mats[q.mat] || {}, mylv = app.sheet?.glv?.[q.k] || 1; cands.push({ d: Math.hypot(q.x - me.x, q.y - me.y), max: 2.4, label: gc.has(q.id) ? `${G.icon} ${M.name || ''} 다시 자라는 중…` : app.v.me.ga ? `${G.icon} ${G.verb}… (움직이면 멈춰요)` : q.need > mylv ? `🔒 ${M.name} — ${G.name} 숙련도 ${q.need} 필요 (지금 ${mylv})` : `${M.icon || G.icon} ${M.name || G.name} ${q.k === 'fish' ? '낚기' : G.name.split(' ')[1] || ''} (가만히 서 있어야 해요)`, act: () => { if (!gc.has(q.id) && !app.v.me.ga) cmd({ t: 'gather', id: q.id }); } }); }
   }
   if (map.town) for (const n of npcsHere()) cands.push({ d: Math.hypot(n.x - me.x, n.y - me.y), max: 3.4, label: `${n.name}와(과) 이야기하기`, act: () => talk(n) });
   const best = cands.filter((c) => c.d < c.max).sort((a, b) => a.d - b.d)[0];
@@ -875,13 +890,15 @@ function winCraft() {
   const s = app.sheet, C = app.cat, town = app.cat.maps[app.v.z]?.town;
   const tab = app.craftTab || 'mats';
   const mats = s.mats || {}, cons = s.cons || {};
-  const matCell = (k, need) => { const M = C.mats[k], have = mats[k] || 0; return `<span class="mat ${need != null && have < need ? 'lack' : ''}" title="${esc(M.name)}">${M.icon}<small>${esc(M.name)}</small> ${need != null ? `${have}/${need}` : have}</span>`; };
+  const POOLN = { herb: '약초', ore: '광석', fish: '물고기', wood: '나무' };
+  const matCell = (k, need) => { const pm = need != null && /^(herb|ore|fish|wood)(\d)$/.exec(k); const M = pm ? { icon: C.mats[k].icon, name: `${pm[2]}장 ${POOLN[pm[1]]} 아무거나` } : C.mats[k], have = pm ? s.pools?.[k] ?? mats[k] ?? 0 : mats[k] || 0; return `<span class="mat ${need != null && have < need ? 'lack' : ''}" title="${esc(M.name)}">${M.icon}<small>${esc(M.name)}</small> ${need != null ? `${have}/${need}` : have}</span>`; };
   const tabs = `<div class="tabs">${[['mats', '🧺 재료'], ['prof', '📚 제작 기술'], ['cons', '🍱 먹을 것 · 주문서'], ...Object.keys(s.profs || {}).map((k) => [k, `${C.profs[k].icon} ${C.profs[k].name}`])].map(([k, n]) => `<button class="small ${tab === k ? 'primary' : ''}" data-ctab="${k}">${n}</button>`).join('')}</div>`;
   let body = '';
   if (tab === 'mats') {
     const have = Object.keys(mats).filter((k) => mats[k] > 0 && C.mats[k]);
-    body = `<p class="hint">사냥터 양옆의 꽃 들판(몬스터가 오지 않는 곳)에서 약초 🌿 · 광석 ⛏️ · 낚시 🎣 · 나무 🪓 를 [F]로 모아요. 🔮 정수는 몬스터가 가끔 떨어뜨려요. 맞거나 움직이면 멈춰요.</p>
-      <h3>채집 숙련도</h3><div class="mats">${Object.entries(C.gather).map(([k, G]) => `<span class="mat">${G.icon} ${G.name} <b>Lv.${s.glv?.[k] || 1}</b></span>`).join('')}</div>
+    body = `<p class="hint">사냥터 양옆의 꽃 들판(몬스터가 오지 않는 곳)에서 약초 🌿 · 광석 ⛏️ · 나무 🪓 를, 물가에서 낚시 🎣 를 [F]로 해요. 🔮 정수는 몬스터가 가끔 떨어뜨려요. 맞거나 움직이면 멈춰요.</p>
+      <h3>채집 숙련도</h3><div class="mats">${Object.entries(C.gather).map(([k, G]) => `<span class="mat">${G.icon} ${G.name} <b>Lv.${s.glv?.[k] || 1}</b>${s.gxp?.[k]?.[1] ? ` <small>${s.gxp[k][0]}/${s.gxp[k][1]}</small>` : ''}</span>`).join('')}</div>
+      <p class="hint">숙련도가 오를수록 더 깊은 지역의 채집물 · 희귀 채집물(✨)을 캘 수 있어요. 지역마다 나는 약초 · 광석 · 물고기 · 나무가 달라요. 🎣 낚시는 강 · 호수 · 바다가 있는 지역의 물가에서만 돼요. 제작 재료는 "그 장의 같은 종류 아무거나"로 쓸 수 있고, 희귀 채집물은 2개 몫이에요.</p>
       <h3>가진 재료</h3><div class="mats">${have.length ? have.map((k) => matCell(k)).join('') : '<span class="hint">아직 없어요.</span>'}</div>`;
   } else if (tab === 'prof') {
     const mine = Object.keys(s.profs || {});
@@ -897,7 +914,7 @@ function winCraft() {
       const o = r.out, nm = o.cons ? C.cons[o.cons].name : o.pot ? C.potions[o.pot].name : o.mat ? C.mats[o.mat].name : `✦ ${r.g}장 ${{ weapon: '무기', armor: '갑옷', ring: '반지', amulet: '목걸이' }[o.gear]} (희귀~영웅)`;
       const ic = o.cons ? C.cons[o.cons].icon : o.pot ? C.potions[o.pot].icon : o.mat ? C.mats[o.mat].icon : { weapon: '🗡', armor: '🥋', ring: '💍', amulet: '📿' }[o.gear];
       const desc = o.cons ? C.cons[o.cons].desc : o.pot ? C.potions[o.pot].desc : '';
-      const ok = pr.lv >= r.lv && Object.entries(r.mats).every(([k, v]) => (mats[k] || 0) >= v) && s.silver >= (r.silver || 0);
+      const ok = pr.lv >= r.lv && Object.entries(r.mats).every(([k, v]) => (s.pools?.[k] ?? mats[k] ?? 0) >= v) && s.silver >= (r.silver || 0);
       return `<div class="shop-item recipe ${pr.lv < r.lv ? 'locked' : ''}"><span class="ic">${ic}</span><span class="nm">${esc(nm)}${o.n > 1 ? ` ×${o.n}` : ''} <span class="hint">${r.g}장 · 필요 Lv.${r.lv}${desc ? ' · ' + esc(desc) : ''}</span><br>${Object.entries(r.mats).map(([k, v]) => matCell(k, v)).join('')}${r.silver ? ` <span class="mat">🪙${r.silver.toLocaleString()}</span>` : ''}</span>
         <button class="small primary" data-craft="${r.id}" data-n="1" ${ok && town ? '' : 'disabled'}>만들기</button>${o.gear ? '' : `<button class="small" data-craft="${r.id}" data-n="5" ${ok && town ? '' : 'disabled'}>×5</button>`}</div>`;
     }).join('');

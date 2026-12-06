@@ -66,7 +66,7 @@ function buildTown(z) {
 
 function buildField(z) {
   // 가운데는 사냥터(길 · 몬스터), 양옆은 몬스터가 없는 한적한 들판(채집 · 낚시 · 광물)
-  const cw = z.size[0], w = Math.round(cw * 1.6), h = z.size[1];
+  const cw = z.size[0], w = Math.round(cw * 2.1), h = Math.round(z.size[1] * 1.15);
   const r = rng(1000 + z.id * 97);
   const cx = w / 2;
   // 위쪽은 벽으로 막힌 보스 방(던전), 아래쪽은 사냥터. 보스 방은 문(차원문)으로 들어가요
@@ -86,7 +86,7 @@ function buildField(z) {
   const spawns = [];
   // 몬스터 무리 자리: 길 옆
   let tries = 0;
-  const want = Math.min(24, Math.round((w * h) / 520)); // 넓은 지역일수록 무리가 많음
+  const want = Math.min(30, Math.round((cw * h) / 330)); // 넓은 지역일수록 무리가 많음
   while (spawns.length < want && tries++ < 5000) {
     const x = cx - cw / 2 + 6 + r() * (cw - 12), y = gate.y + 4 + r() * (h - gate.y - 12);
     const d = distToPath(path, x, y);
@@ -149,20 +149,49 @@ function buildField(z) {
   const SHR = ['atk', 'spd', 'exp', 'luck'];
   const shrines = spots(2, 2.5, 7, 12).map((q, i) => ({ id: 's' + i, k: SHR[(z.id + i) % SHR.length], ...q }));
   const nodes = spots(Math.round(4 + area2 * 2), 3, 18, 6).map((q, i) => ({ id: 'n' + i, ...q }));
-  // 채집터: 양옆 들판, 몬스터 무리에서 멀리
+  // 물: 강(한쪽 들판을 구불구불 흐름) · 호수(들판의 둥근 물) · 바다(바깥 가장자리)
   const mx0 = cx - cw / 2 - 1, mx1 = cx + cw / 2 + 1;
+  const water = { k: z.water || null, circles: [], river: null, seaX: 0 };
+  if (z.water === 'river') {
+    const left = r() < 0.5, base = left ? mx0 * 0.45 : mx1 + (w - mx1) * 0.55, pts = [];
+    for (let y = wallY + 2; y <= h + 2; y += 6) pts.push([base + Math.sin(y * 0.09 + r() * 0.6) * (w - mx1) * 0.18, y]);
+    water.river = pts; water.rw = 2.2;
+  } else if (z.water === 'lake') {
+    for (let i = 0; i < 3; i++) {
+      const left = i % 2 === 0, rr = 4 + r() * 3.5;
+      water.circles.push({ x: left ? 4 + rr + r() * Math.max(1, mx0 - 8 - rr * 2) : mx1 + 4 + rr + r() * Math.max(1, w - mx1 - 8 - rr * 2), y: wallY + 10 + r() * (h - wallY - 22), r: rr });
+    }
+  } else if (z.water === 'sea') water.seaX = Math.round(mx0 * 0.42);
+  const inWater = (x, y, pad = 0) => (water.seaX && x < water.seaX + pad) || water.circles.some((c) => Math.hypot(c.x - x, c.y - y) < c.r + pad) || (water.river && distToPath(water.river, x, y) < water.rw + pad);
+  // 물 위의 소품은 치움
+  for (let i = props.length - 1; i >= 0; i--) if (props[i].y > wallY + 1 && inWater(props[i].x, props[i].y, props[i].r ? props[i].r + 0.6 : 0.2)) props.splice(i, 1);
+  // 채집터: 양옆 들판, 몬스터 무리에서 멀리 (낚시는 물가에서만)
   const gathers = []; let gt = 0;
-  const GK = ['herb', 'ore', 'fish', 'wood'];
-  const gWant = Math.round(((w - cw) * (h - wallY)) / 85);
-  while (gathers.length < gWant && gt++ < 6000) {
+  const kinds = Object.keys(z.gather || {});
+  const land = kinds.filter((k) => k !== 'fish');
+  const ok = (x, y) => !spawns.some((q) => Math.hypot(q.x - x, q.y - y) < 12) && !gathers.some((q) => Math.hypot(q.x - x, q.y - y) < 3.6) && !props.some((q) => q.r && Math.hypot(q.x - x, q.y - y) < q.r + 1.5) && x > 2 && x < w - 2 && y > wallY + 4 && y < h - 3;
+  const add = (k, x, y, f) => { const rare = r() < 0.22; const mat = z.gather[k][rare ? 1 : 0]; gathers.push({ id: 'g' + gathers.length, k, x, y, rare: rare ? 1 : 0, mat, need: D.MATS[mat].need, ...(f != null ? { f: Math.round(f * 100) / 100 } : {}) }); };
+  const gWant = Math.round(((w - cw) * (h - wallY)) / 70);
+  while (land.length && gathers.length < gWant && gt++ < 8000) {
     const left = r() < 0.5, x = left ? 4 + r() * (mx0 - 7) : mx1 + 3 + r() * (w - mx1 - 7), y = wallY + 6 + r() * (h - wallY - 12);
-    if (spawns.some((q) => Math.hypot(q.x - x, q.y - y) < 12) || gathers.some((q) => Math.hypot(q.x - x, q.y - y) < 4)) continue;
-    if (props.some((q) => q.r && Math.hypot(q.x - x, q.y - y) < q.r + 1.5)) continue;
-    gathers.push({ id: 'g' + gathers.length, k: GK[Math.floor(r() * 4)], x, y });
+    if (inWater(x, y, 1.2) || !ok(x, y)) continue;
+    add(land[Math.floor(r() * land.length)], x, y);
+  }
+  // 낚시터: 물가
+  if (kinds.includes('fish') && water.k) {
+    let ft = 0, nf = 0;
+    while (nf < 12 && ft++ < 4000) {
+      let x, y, f = 0;
+      if (water.seaX) { x = water.seaX + 0.9; y = wallY + 6 + r() * (h - wallY - 12); f = Math.PI; }
+      else if (water.circles.length) { const c = water.circles[Math.floor(r() * water.circles.length)], a = r() * Math.PI * 2; x = c.x + Math.cos(a) * (c.r + 0.9); y = c.y + Math.sin(a) * (c.r + 0.9); f = Math.atan2(c.y - y, c.x - x); }
+      else { const seg = Math.floor(r() * (water.river.length - 1)), [ax, ay] = water.river[seg], [bx, by] = water.river[seg + 1], t = r(); const px = ax + (bx - ax) * t, py = ay + (by - ay) * t, L = Math.hypot(bx - ax, by - ay) || 1, side = r() < 0.5 ? 1 : -1; x = px + (-(by - ay) / L) * side * (water.rw + 0.9); y = py + ((bx - ax) / L) * side * (water.rw + 0.9); f = Math.atan2(py - y, px - x); }
+      if (inWater(x, y, 0.3) || !ok(x, y)) continue;
+      add('fish', x, y, f); nf++;
+    }
   }
   const bossName = D.MOBS[z.boss].name;
   return {
-    id: z.id, name: z.name, theme: z.theme, w, h, path, props, spawns, arena, wallY, chests, shrines, nodes, gathers, meadow: [mx0, mx1],
+    id: z.id, name: z.name, theme: z.theme, w, h, path, props, spawns, arena, wallY, chests, shrines, nodes, gathers, meadow: [mx0, mx1], water,
     portals: [
       { id: 'back', x: cx, y: h - 2.2, to: z.id - 1, label: D.ZONES[z.id - 1].name },
       { id: 'boss', x: gate.x, y: gate.y, to: z.id, label: `보스 던전 · ${bossName}`, dungeon: true },
@@ -176,4 +205,9 @@ function buildField(z) {
 
 const MAPS = D.ZONES.map((z) => (z.town ? buildTown(z) : buildField(z)));
 
-module.exports = { MAPS, rng, distToPath, PROP_R };
+/** 물 위인가 (강 · 호수 · 바다) — 걸어서는 못 들어가요 */
+function inWater(wt, x, y, pad = 0) {
+  if (!wt || !wt.k) return false;
+  return (wt.seaX && x < wt.seaX + pad) || wt.circles.some((c) => Math.hypot(c.x - x, c.y - y) < c.r + pad) || (wt.river && distToPath(wt.river, x, y) < wt.rw + pad);
+}
+module.exports = { MAPS, rng, distToPath, PROP_R, inWater };
