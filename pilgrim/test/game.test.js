@@ -279,3 +279,133 @@ test('전직 계보: 2랭크에서 고른 길로 3·4랭크까지 이어서 올�
   assert.ok(D.SKILLS.py_ball4.mult > D.SKILLS.py_ball3.mult && D.SKILLS.py_ball3.mult > D.SKILLS.py_ball.mult);
   for (const line of Object.values(D.LINES)) assert.strictEqual(line.length, 3);
 });
+
+test('보스 던전: 문으로 들어가고 나오며, 사냥터 쪽과 벽으로 막혀 있다', () => {
+  const { w, p } = setup('sw', { bot: true });
+  w.travel(p, 1, 'start');
+  run(w, 0.3);
+  const z = w.zone(1), m = z.map;
+  assert.ok(w.blockedAt(z, m.w / 2, m.wallY, 0.45), '벽');
+  const gate = m.portals.find((x) => x.id === 'boss');
+  p.x = gate.x; p.y = gate.y + 1;
+  assert.strictEqual(w.command('a', { t: 'portal', id: 'boss' }), null);
+  assert.ok(p.y < m.wallY, '보스 방 안');
+  run(w, 0.5);
+  assert.ok(w.player('b').y < m.wallY, 'AI 동료도 따라옴');
+  const out = m.portals.find((x) => x.id === 'leave');
+  p.x = out.x; p.y = out.y - 1;
+  assert.strictEqual(w.command('a', { t: 'portal', id: 'leave' }), null);
+  assert.ok(p.y > m.wallY, '사냥터로 나옴');
+});
+
+test('필드 보스: 때가 되면 나타나고, 쓰러뜨리면 좋은 장비를 떨어뜨린다', () => {
+  const { w, p } = setup('sw');
+  w.travel(p, 1, 'start');
+  p.S.mhp = p.hp = 1e9; p.x = 3; p.y = 3; // 멀리 피해 있음
+  const z = w.zone(1);
+  run(w, 100);
+  assert.ok(z.fb, '필드 보스 등장');
+  assert.ok(w.view('a').fb && w.view('a').ms.some((x) => x[13] === 1));
+  const fb = z.fb, before = z.drops.length;
+  w.damage(z, fb, { flat: 1e12, src: 'a', team: 'ally' });
+  const items = z.drops.slice(before).filter((d) => d.item);
+  assert.ok(items.length >= 3 && items.every((d) => d.item.rarity >= 2), '희귀 이상 장비');
+  run(w, 0.1);
+  assert.ok(!z.fb && w.view('a').fbIn > 200, '다음 필드 보스까지 대기');
+});
+
+// ───────── 보스 협동 공략 패턴 ─────────
+function bossRoom(zid, opts = {}) {
+  const w = new World();
+  const a = w.addPlayer('a', newChar({ id: 'ca', name: 'A', base: 'sw' }));
+  const b = opts.bot ? w.addPlayer('b', newChar({ id: 'cb', name: 'B', base: 'sw' }), { bot: true, leader: 'a' }) : w.addPlayer('b', newChar({ id: 'cb', name: 'B', base: 'sw' }));
+  for (const p of [a, b]) { w.travel(p, zid, 'start'); p.S.mhp = p.hp = 1e6; p.S.def = p.S.mdef = 0; }
+  const z = w.zone(zid), A = z.map.arena;
+  z.mobs = []; z.bossAt = 0;
+  const boss = w.spawnMob(z, z.def.boss, z.def.bossLv, A.x, A.y);
+  z.boss = boss; boss.engaged = true; boss.nextPat = 1e9; boss.atkCd = 1e9;
+  a.x = A.x + 3; a.y = A.y + 3; b.x = A.x - 3; b.y = A.y + 3;
+  return { w, z, A, a, b, boss };
+}
+const lost = (p) => 1e6 - p.hp;
+
+test('보스 패턴: 포자 폭탄은 모여서 맞으면 나눠 맞는다', () => {
+  const { w, z, a, b, boss } = bossRoom(1);
+  w.bossSig(z, boss, a, 'spore');
+  const mk = z.warns.find((x) => x.fol); assert.ok(mk, '사람을 따라다니는 표식');
+  const tg = w.player(mk.fol), other = tg === a ? b : a;
+  other.x = tg.x + 0.5; other.y = tg.y; // 함께 맞기
+  boss.target = null;
+  for (let i = 0; i < 4.3 * 20; i++) { other.x = tg.x + 0.5; other.y = tg.y; w.tick(); w.flush(); }
+  const shared = lost(tg);
+  assert.ok(shared > 0 && lost(other) > 0, '둘 다 나눠 맞음');
+  // 혼자 맞으면 훨씬 아픔
+  const r2 = bossRoom(1); r2.w.bossSig(r2.z, r2.boss, r2.a, 'spore');
+  const t2 = r2.w.player(r2.z.warns.find((x) => x.fol).fol), o2 = t2 === r2.a ? r2.b : r2.a;
+  o2.x = t2.x + 12; o2.y = t2.y;
+  for (let i = 0; i < 4.3 * 20; i++) { o2.x = t2.x + 12; o2.y = t2.y; r2.w.tick(); r2.w.flush(); }
+  assert.ok(lost(t2) > shared * 1.6, `혼자 ${lost(t2)} > 함께 ${shared}`);
+  assert.strictEqual(lost(o2), 0);
+});
+
+test('보스 패턴: 전쟁 북이 있으면 단단하고, 둘 다 부수면 휘청인다', () => {
+  const { w, z, a, boss } = bossRoom(2);
+  w.bossSig(z, boss, a, 'drums');
+  const drums = z.mobs.filter((x) => x.drumOf === boss.id);
+  assert.strictEqual(drums.length, 2);
+  assert.ok(drums[0].x < boss.x && drums[1].x > boss.x, '양쪽에 하나씩');
+  const hp0 = boss.hp; w.damage(z, boss, { atk: 1000, mult: 1, type: 'p', src: 'a', team: 'ally' }); const guarded = hp0 - boss.hp;
+  for (const d of drums) w.damage(z, d, { flat: 1e9, src: 'a', team: 'ally' });
+  assert.ok(!boss.guard && boss.status.stunUntil > w.time, '방어 풀림 + 기절');
+  const hp1 = boss.hp; w.damage(z, boss, { atk: 1000, mult: 1, type: 'p', src: 'a', team: 'ally' });
+  assert.ok(hp1 - boss.hp > guarded * 3, '북을 부수면 훨씬 잘 들어감');
+});
+
+test('보스 패턴: 수정 갑옷은 앞을 막고 등 뒤가 약하다', () => {
+  const { w, z, a, b, boss } = bossRoom(4);
+  w.bossSig(z, boss, a, 'guard');
+  boss.f = 0; a.x = boss.x + 2; a.y = boss.y; b.x = boss.x - 2; b.y = boss.y;
+  const h0 = boss.hp; w.damage(z, boss, { atk: 1000, mult: 1, type: 'p', src: 'a', team: 'ally' });
+  const front = h0 - boss.hp, h1 = boss.hp; w.damage(z, boss, { atk: 1000, mult: 1, type: 'p', src: 'b', team: 'ally' });
+  assert.ok(h1 - boss.hp > front * 6, '등 뒤가 훨씬 아픔');
+  assert.ok(w.view('a').boss.g === 'f' && w.view('a').ms.find((x) => x[0] === boss.id)[8] & 128);
+});
+
+test('보스 패턴: 얼음 감옥은 동료가 부숴서 꺼내 준다', () => {
+  const { w, z, a, boss } = bossRoom(6);
+  boss.target = a.id;
+  w.bossSig(z, boss, a, 'prison');
+  const pr = z.mobs.find((x) => x.prisonOf); assert.ok(pr);
+  const q = w.player(pr.prisonOf);
+  assert.ok(w.stunned(q), '갇힌 사람은 못 움직임');
+  w.damage(z, pr, { flat: 1e9, src: 'a', team: 'ally' });
+  assert.ok(!w.stunned(q), '풀려남');
+  run(w, 7);
+  assert.ok(lost(q) < q.S.mhp * 0.3, '제때 구하면 큰 피해 없음');
+});
+
+test('보스 패턴: 쌍둥이 봉인은 둘이 동시에 밟아야 막는다', () => {
+  const { w, z, a, b, boss } = bossRoom(7);
+  w.bossSig(z, boss, a, 'seals');
+  const [s1, s2] = z.mech.spots;
+  for (let i = 0; i < 6.2 * 20; i++) { a.x = s1[0]; a.y = s1[1]; b.x = s2[0]; b.y = s2[1]; w.tick(); w.flush(); }
+  assert.ok(boss.status.stunUntil > w.time - 1, '막아 내면 군주가 비틀거림');
+  const r = bossRoom(7); r.w.bossSig(r.z, r.boss, r.a, 'seals');
+  const [t1] = r.z.mech.spots;
+  for (let i = 0; i < 6.2 * 20; i++) { r.a.x = t1[0]; r.a.y = t1[1]; r.b.x = t1[0]; r.b.y = t1[1]; r.w.tick(); r.w.flush(); }
+  assert.ok(lost(r.a) > 0, '한쪽만 밟으면 모두 피해');
+});
+
+test('보스 패턴: AI 동료도 공략에 맞춰 움직인다', () => {
+  const { w, z, a, b, boss } = bossRoom(3, { bot: true });
+  boss.pcd = {}; boss.sigNext = 0; boss.engagedAt = -99;
+  a.x = b.x = z.map.arena.x; a.y = b.y = z.map.arena.y + 4;
+  w.bossSig(z, boss, a, 'brand');
+  run(w, 2.5);
+  assert.ok(dist2(a, b) > 4, `흩어짐 ${dist2(a, b)}`);
+  // 보스는 일정 간격으로 고유 패턴을 쓴다
+  const r = bossRoom(5); r.boss.nextPat = 0; r.boss.engagedAt = -99;
+  r.w.bossPattern(r.z, r.boss, r.a);
+  assert.strictEqual(r.z.mech && r.z.mech.k, 'haven');
+});
+function dist2(p, q) { return Math.hypot(p.x - q.x, p.y - q.y); }

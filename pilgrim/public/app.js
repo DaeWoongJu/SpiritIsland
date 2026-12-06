@@ -417,7 +417,7 @@ function interactable() {
   const me = app.local, map = app.cat.maps[app.zone];
   const cands = [];
   for (const p of app.v.ps) if (p.id !== app.you && p.dead) cands.push({ d: Math.hypot(p.x - me.x, p.y - me.y), max: 2.4, label: `${p.n} 일으켜 세우기 (3초)`, act: () => cmd({ t: 'revive', target: p.id }) });
-  for (const pt of map.portals) cands.push({ d: Math.hypot(pt.x - me.x, pt.y - me.y), max: 3, label: `${pt.label}(으)로 이동`, act: () => cmd({ t: 'portal', id: pt.id }) });
+  for (const pt of map.portals) cands.push({ d: Math.hypot(pt.x - me.x, pt.y - me.y), max: 3, label: pt.id === 'boss' ? `⚔ ${pt.label} 입장` : pt.id === 'leave' ? '보스 던전에서 나가기' : `${pt.label}(으)로 이동`, act: () => cmd({ t: 'portal', id: pt.id }) });
   if (map.warp) cands.push({ d: Math.hypot(map.warp.x - me.x, map.warp.y - me.y), max: 3, label: '별의 석상 — 순간이동', act: () => openWin('warp') });
   if (map.town) for (const n of app.cat.npcs) cands.push({ d: Math.hypot(n.x - me.x, n.y - me.y), max: 3.4, label: `${n.name}와(과) 이야기하기`, act: () => talk(n) });
   const best = cands.filter((c) => c.d < c.max).sort((a, b) => a.d - b.d)[0];
@@ -465,7 +465,7 @@ function renderHud() {
   $('#buffs').innerHTML = me.buffs.map((b) => `<div class="buff" title="${esc(b.n)}${b.sh ? ` (보호막 ${b.sh})` : ''}">${b.i}<small>${b.l}</small></div>`).join('');
   // 보스
   const bb = $('#bossbar');
-  if (v.boss) { bb.classList.remove('hidden'); bb.innerHTML = `<div class="bn">👑 Lv.${v.boss.lv} ${esc(v.boss.n)}</div>${gbar('', v.boss.hp, v.boss.mhp)}`; }
+  if (v.boss) { bb.classList.remove('hidden'); bb.innerHTML = `<div class="bn">👑 Lv.${v.boss.lv} ${esc(v.boss.n)}${v.boss.g === 'd' ? ' <span class="bguard">🥁 북이 지켜 주는 중 · 북을 부수세요!</span>' : v.boss.g === 'f' ? ' <span class="bguard">💎 수정 갑옷 · 등 뒤를 노리세요!</span>' : ''}</div>${gbar('', v.boss.hp, v.boss.mhp)}`; }
   else bb.classList.add('hidden');
   // 핫바 쿨타임
   const slots = document.querySelectorAll('#hotbar .slot');
@@ -487,6 +487,8 @@ function renderHud() {
   $('#tracker').innerHTML = q
     ? `<b>📜 ${esc(q.title)}</b><div class="hint">${esc(app.cat.zones[q.zone].name)}</div><div>${q.type === 'kill' ? '몬스터 처치' : '보스 처치'} <span class="prog">${s.qprog} / ${q.n}</span></div>${v.bossIn && q.type === 'boss' && q.zone === v.z ? `<div class="hint">보스가 ${v.bossIn}초 뒤 다시 나타나요</div>` : ''}`
     : `<b>🌟 모든 별을 되찾았어요!</b><div class="hint">계속 사냥하며 장비와 클래스를 키워 보세요.</div>`;
+  if (v.fb) $('#tracker').innerHTML += `<div style="margin-top:6px;color:#ffd040">👑 필드 보스 「${esc(v.fb.n)}」 출현! <span class="hint">(지도에 ⭐)</span>${gbar('', v.fb.hp, v.fb.mhp, false)}</div>`;
+  else if (v.fbIn) $('#tracker').innerHTML += `<div class="hint" style="margin-top:6px">👑 필드 보스까지 ${Math.floor(v.fbIn / 60)}:${String(v.fbIn % 60).padStart(2, '0')}</div>`;
   if (s.statPts > 0 || Object.values(s.skillPts).some((x) => x > 0) || s.canAdvance) {
     $('#tracker').innerHTML += `<div style="margin-top:6px">${s.statPts > 0 ? `<div>⭐ 스탯 포인트 ${s.statPts} <span class="hint">[C]</span></div>` : ''}${Object.values(s.skillPts).some((x) => x > 0) ? '<div>📘 스킬 포인트가 있어요 <span class="hint">[K]</span></div>' : ''}${s.canAdvance ? '<div style="color:#ffe080">🎓 전직할 수 있어요! 마을의 교관 이든에게</div>' : ''}</div>`;
   }
@@ -569,7 +571,7 @@ function drawMinimap() {
   for (const m of app.v.ms) {
     const [x, y] = P(m[2], m[3]);
     const def = app.cat.mobs[m[1]];
-    if (def && def.boss) { g.font = '14px sans-serif'; g.fillText('👑', x, y); continue; }
+    if ((def && def.boss) || m[13]) { g.font = '14px sans-serif'; g.fillText(m[13] ? '⭐' : '👑', x, y); continue; }
     g.fillStyle = m[10] ? '#80c8ff' : '#ff5050'; g.beginPath(); g.arc(x, y, 2, 0, 7); g.fill();
   }
   for (const p of app.v.ps) {

@@ -710,12 +710,13 @@ function setZone(zid) {
   for (const pt of map.portals) {
     const g = new THREE.Group(); g.position.set(pt.x, 0, pt.y);
     const ring = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.12, 8, 28), lam('#c8b8ff', { emissive: '#6050c0' })); ring.position.y = 1.5; ring.rotation.y = YAW; g.add(ring);
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(1.2, 28), new THREE.MeshBasicMaterial({ map: portalTex, color: '#ffffff', transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false })); disc.position.y = 1.5; disc.rotation.y = YAW; g.add(disc);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(1.2, 28), new THREE.MeshBasicMaterial({ map: portalTex, color: pt.dungeon ? '#ff6050' : '#ffffff', transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false })); disc.position.y = 1.5; disc.rotation.y = YAW; g.add(disc);
     const base = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.7, 0.2, 16), lam('#b8b0c8')); base.position.y = 0.1; base.receiveShadow = true; g.add(base);
     const arch = A.ready && propPieces('spooky', 'arch');
     if (arch) { // 돌 아치 안에 빛나는 원판
       const fr = new THREE.Group(); fr.rotation.y = YAW; fr.scale.setScalar(0.62); fr.position.y = 0.15;
-      for (const { geo, mat } of arch) { const m = new THREE.Mesh(geo, toon(mat, { color: new THREE.Color('#e0d8ff') })); m.castShadow = true; m.receiveShadow = true; fr.add(m); }
+      if (pt.dungeon) fr.scale.setScalar(0.85); // 보스 던전 문은 크고 붉게
+      for (const { geo, mat } of arch) { const m = new THREE.Mesh(geo, toon(mat, { color: new THREE.Color(pt.dungeon ? '#d8a8a0' : '#e0d8ff') })); m.castShadow = true; m.receiveShadow = true; fr.add(m); }
       g.add(fr);
       ring.visible = false;
       disc.scale.set(0.85, 1.0, 1); disc.position.y = 1.35;
@@ -800,7 +801,7 @@ function update(v, meId) {
   // 몬스터
   const seenM = new Set();
   for (const a of v.ms) {
-    const [id, k, x, y, f, hp, mhp, wind, st, lv, ally, an, mv] = a;
+    const [id, k, x, y, f, hp, mhp, wind, st, lv, ally, an, mv, elite] = a;
     seenM.add(id);
     let e = S.mobs.get(id);
     if (!e) {
@@ -826,6 +827,12 @@ function update(v, meId) {
       S.mobs.set(id, e);
     }
     Object.assign(e, { tx: x, ty: y, tf: f, hp, mhp, wind, st, lv, ally, mv });
+    if (elite && !e.elite) { // 필드 보스: 크고 금빛
+      e.elite = 1.7;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#ffc840', transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
+      sp.scale.setScalar(3.2 * (e.def.size || 1)); sp.position.y = 0.4; e.root.add(sp); e.eliteGlow = sp;
+      for (const m of e.mats || []) { m.emissive?.set('#6a4a10'); if (m.emissive) m.emissiveIntensity = 0.35; m.userData.em0 = { c: m.emissive?.getHex(), i: m.emissiveIntensity }; }
+    }
     if (an !== e.an) { e.an = an; e.animT = 0; if (e.model) e.ctl.trigger(e.def.ai === 'caster' || e.def.ai === 'ranged' ? 'cast' : 'attack'); }
   }
   for (const [id, e] of S.mobs) if (!seenM.has(id)) {
@@ -897,6 +904,7 @@ function update(v, meId) {
       e = { obj, inn, k }; S.warns.set(id, e);
     }
     e.prog = prog;
+    e.obj.position.x = x; e.obj.position.z = y; // 사람을 따라다니는 표식
   }
   for (const [id, e] of S.warns) if (!seenW.has(id)) { S.dyn.remove(e.obj); S.warns.delete(id); }
   // 떨어진 물건 (등급 빛기둥)
@@ -1208,6 +1216,14 @@ function frame() {
     e.root.rotation.y = -e.fr;
     e.born = Math.min(1, e.born + dt * 3);
     e.animT += adt; e.hitT += dt;
+    if (e.elite && Math.random() < dt * 10) { const a = Math.random() * 6.28; particle(e.x + Math.cos(a) * 1.2, 0.2, e.y + Math.sin(a) * 1.2, '#ffd860', { vy: 2.2, grav: -0.3, life: 1.0, size: 0.4 }); }
+    if ((e.st & 128) || e.bubble) { // 보스 방어 (수정 갑옷 · 전쟁 북)
+      if (!e.bubble) { e.bubble = makeBubble(); e.bubble.material.uniforms.uC.value = C('#ffd070'); e.root.add(e.bubble); }
+      const u = e.bubble.material.uniforms, want = e.st & 128 ? 1 : 0, sz = (e.def.size || 1) * 0.72;
+      u.uA.value += (want - u.uA.value) * Math.min(1, dt * 6); u.uT.value = now;
+      e.bubble.visible = u.uA.value > 0.02;
+      const pul = 1 + Math.sin(now * 3) * 0.04; e.bubble.scale.set(sz * pul, sz * 1.2 * pul, sz * pul); e.bubble.position.y = sz * 0.9;
+    }
     if (e.model) animMobModel(e, adt, now); else animMob(e, adt, now);
   }
   // 죽는 몬스터
@@ -1217,7 +1233,7 @@ function frame() {
         e.dying += dt / 1.4;
         if (e.hero) e.ctl.update(dt, false, true); else e.ctl.update(dt, false);
         const k = e.dying < 0.6 ? 1 : Math.max(0.01, 1 - (e.dying - 0.6) / 0.4);
-        e.root.scale.setScalar(k);
+        e.root.scale.setScalar(k * (e.elite || 1));
         if (e.float) e.tilt.position.y = Math.max(0, e.tilt.position.y - dt * 2);
         continue;
       }
@@ -1299,7 +1315,7 @@ function animMobModel(e, dt, now) {
   e.tilt.rotation.z += (lean - e.tilt.rotation.z) * Math.min(1, dt * 12);
   const hit = e.hitT < (e.def.boss ? 0.07 : 0.12);
   const pop = e.animT < 0.2 && !e.hero && e.ctl.procWalk ? 1 + Math.sin((e.animT / 0.2) * Math.PI) * 0.18 : 1;
-  const sc = (hit ? 1.1 : 1) * (0.3 + 0.7 * e.born) * (e.ally ? 0.9 : 1);
+  const sc = (hit ? 1.1 : 1) * (0.3 + 0.7 * e.born) * (e.ally ? 0.9 : 1) * (e.elite || 1);
   e.root.scale.set(sc * pop, sc * sq * pop, sc * pop);
   if (e.glowSp) e.glowSp.material.opacity = 0.35 + Math.sin(now * 3 + e.x) * 0.1;
   const st = e.st || 0;
@@ -1336,7 +1352,7 @@ function animMob(e, dt, now) {
   const hit = e.hitT < (e.def.boss ? 0.05 : 0.09);
   const st = e.st || 0;
   const sc = e.def.size * (hit ? 1.08 : 1) * (0.3 + 0.7 * e.born) * (e.ally ? 0.9 : 1);
-  e.root.scale.setScalar(sc);
+  e.root.scale.setScalar(sc * (e.elite || 1));
   if (e.lastTint !== (hit ? 'h' : st & 2 ? 'f' : st & 1 ? 's' : '')) {
     e.lastTint = hit ? 'h' : st & 2 ? 'f' : st & 1 ? 's' : '';
     const em = hit ? '#ffffff' : st & 2 ? '#2080c0' : '';
@@ -1378,27 +1394,29 @@ function drawOverlay(dt) {
   const myLv = S.players.get(S.meId)?.d?.lv || 1;
   for (const e of S.mobs.values()) {
     if (e.def.boss) continue;
-    const top = e.topH != null ? e.topH + (e.float ? 0.6 : 0) + 0.25 : (e.float ? 2.2 : 1.6) * e.def.size + 0.3;
+    const top = (e.topH != null ? e.topH + (e.float ? 0.6 : 0) + 0.25 : (e.float ? 2.2 : 1.6) * e.def.size + 0.3) * (e.elite || 1);
     const [sx, sy, sz] = project(e.x, top, e.y); if (sz > 1) continue;
     if (e.ally) { g.font = '12px Jua, sans-serif'; g.lineWidth = 3; g.strokeStyle = '#000'; g.strokeText(e.def.name, sx, sy - 4); g.fillStyle = '#b0e0ff'; g.fillText(e.def.name, sx, sy - 4); bar(g, sx, sy, 34, 3, e.hp / e.mhp, '#70c0ff'); continue; }
     // 레벨 차이에 따라 색: 높으면 빨강, 비슷하면 흰색, 낮으면 회색
     const dl = e.lv - myLv;
     const lvCol = dl >= 5 ? '#ff6a5a' : dl >= 2 ? '#ffb060' : dl <= -6 ? '#a8a8a8' : '#ffffff';
     g.font = '12px Jua, sans-serif'; g.lineWidth = 3; g.strokeStyle = '#120a10';
-    const lvT = `Lv.${e.lv}`, nmT = ` ${e.def.name}`;
+    const lvT = `Lv.${e.lv}`, nmT = e.elite ? ` 👑 거대한 ${e.def.name}` : ` ${e.def.name}`;
+    if (e.elite) g.font = '15px Jua, sans-serif';
     const wl = g.measureText(lvT).width, wn = g.measureText(nmT).width, x0 = sx - (wl + wn) / 2;
     g.textAlign = 'left';
     g.strokeText(lvT, x0, sy - 5); g.fillStyle = lvCol; g.fillText(lvT, x0, sy - 5);
-    g.strokeText(nmT, x0 + wl, sy - 5); g.fillStyle = '#ffeedd'; g.fillText(nmT, x0 + wl, sy - 5);
+    g.strokeText(nmT, x0 + wl, sy - 5); g.fillStyle = e.elite ? '#ffd040' : '#ffeedd'; g.fillText(nmT, x0 + wl, sy - 5);
     g.textAlign = 'center';
     const f = e.hp / e.mhp;
-    bar(g, sx, sy, 52, 6, f, f > 0.5 ? '#e84848' : f > 0.25 ? '#f08030' : '#ffcc30');
+    bar(g, sx, sy, e.elite ? 96 : 52, e.elite ? 8 : 6, f, f > 0.5 ? '#e84848' : f > 0.25 ? '#f08030' : '#ffcc30');
     if (e.hp < e.mhp) { g.font = '10px Jua, sans-serif'; g.lineWidth = 3; g.strokeStyle = '#000'; const ht = `${Math.max(0, Math.ceil(e.hp))} / ${e.mhp}`; g.strokeText(ht, sx, sy + 17); g.fillStyle = '#fff'; g.fillText(ht, sx, sy + 17); }
     const st = e.st || 0;
     if (st & 1) { g.font = '16px sans-serif'; g.fillText('💫', sx, sy - 24); }
     else if (st & 2) { g.font = '16px sans-serif'; g.fillText('🧊', sx, sy - 24); }
     else if (st & 32) { g.font = '16px sans-serif'; g.fillText('🕸', sx, sy - 24); }
     if (st & 64) { g.font = '14px sans-serif'; g.fillText('❌', sx + 28, sy + 4); }
+    if (st & 128) { g.font = '16px sans-serif'; g.fillText('🛡', sx - 34, sy + 4); }
   }
   // 플레이어 이름 · HP
   for (const [id, e] of S.players) {

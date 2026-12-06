@@ -258,13 +258,16 @@ const MOBS = {
   voidb: { name: '공허의 촉수', shape: 'beast', color: '#483858', c2: '#d058f8', size: 1.2, ai: 'charge', spd: 3.6, hp: 1.4 },
 
   // ── 보스 ──
-  b_shroom: { name: '거대 버섯왕', shape: 'mushroom', color: '#c83838', c2: '#fff0d8', size: 2.6, boss: true, ai: 'melee', spd: 2.0, patterns: ['slam', 'summon', 'rain'], minion: 'shroom' },
-  b_goblin: { name: '고블린 족장 우르그', shape: 'goblin', color: '#5a9840', c2: '#c84838', size: 2.2, boss: true, ai: 'melee', spd: 2.6, patterns: ['charge', 'barrage', 'slam', 'summon'], minion: 'goblin' },
-  b_abbot: { name: '타락한 수도원장', shape: 'skeleton', color: '#d8c8a8', c2: '#7a2858', size: 2.2, boss: true, ai: 'caster', spd: 2.2, patterns: ['rain', 'barrage', 'line', 'summon'], minion: 'skeleton' },
-  b_crystal: { name: '수정 거인', shape: 'golem', color: '#5888c8', c2: '#c0ffff', size: 2.8, boss: true, ai: 'melee', spd: 1.8, patterns: ['slam', 'line', 'barrage', 'charge'], def: 1.6 },
-  b_wyvern: { name: '잿불 와이번', shape: 'dragon', color: '#b83828', c2: '#f8a838', size: 2.6, boss: true, ai: 'caster', spd: 3.0, patterns: ['rain', 'line', 'charge', 'barrage'], fly: true },
-  b_queen: { name: '서리 여왕 엘사리아', shape: 'queen', color: '#d8f0ff', c2: '#4878c8', size: 2.2, boss: true, ai: 'caster', spd: 2.4, patterns: ['rain', 'barrage', 'nova', 'summon', 'line'], minion: 'frostwisp' },
-  b_lord: { name: '그림자 군주 노크타', shape: 'knight', color: '#282030', c2: '#c058ff', size: 2.6, boss: true, ai: 'melee', spd: 2.8, patterns: ['slam', 'rain', 'charge', 'barrage', 'nova', 'summon', 'line'], minion: 'shadowk' },
+  b_shroom: { name: '거대 버섯왕', shape: 'mushroom', color: '#c83838', c2: '#fff0d8', size: 2.6, boss: true, ai: 'melee', spd: 2.0, patterns: ['slam', 'summon', 'rain'], minion: 'shroom', sig: ['spore'], tip: '포자 폭탄이 붙은 동료에게 모여서 피해를 나눠 맞으세요!' },
+  b_goblin: { name: '고블린 족장 우르그', shape: 'goblin', color: '#5a9840', c2: '#c84838', size: 2.2, boss: true, ai: 'melee', spd: 2.6, patterns: ['charge', 'barrage', 'slam', 'summon'], minion: 'goblin', sig: ['drums'], tip: '전쟁 북이 울리면 족장이 단단해져요. 둘이 나눠서 양쪽 북을 부수세요!' },
+  b_abbot: { name: '타락한 수도원장', shape: 'skeleton', color: '#d8c8a8', c2: '#7a2858', size: 2.2, boss: true, ai: 'caster', spd: 2.2, patterns: ['rain', 'barrage', 'line', 'summon'], minion: 'skeleton', sig: ['brand'], tip: '저주 낙인이 찍히면 서로 멀리 떨어지세요! 겹치면 두 배로 아파요.' },
+  b_crystal: { name: '수정 거인', shape: 'golem', color: '#5888c8', c2: '#c0ffff', size: 2.8, boss: true, ai: 'melee', spd: 1.8, patterns: ['slam', 'line', 'barrage', 'charge'], def: 1.6, sig: ['guard'], tip: '수정 갑옷은 앞에서 공격이 막혀요. 한 명이 앞에서 끌고, 다른 한 명이 등 뒤를 노리세요!' },
+  b_wyvern: { name: '잿불 와이번', shape: 'dragon', color: '#b83828', c2: '#f8a838', size: 2.6, boss: true, ai: 'caster', spd: 3.0, patterns: ['rain', 'line', 'charge', 'barrage'], fly: true, sig: ['haven'], tip: '불바다! 초록 안전지대는 한 사람만 지켜줘요. 서로 다른 안전지대로!' },
+  b_queen: { name: '서리 여왕 엘사리아', shape: 'queen', color: '#d8f0ff', c2: '#4878c8', size: 2.2, boss: true, ai: 'caster', spd: 2.4, patterns: ['rain', 'barrage', 'nova', 'summon', 'line'], minion: 'frostwisp', sig: ['prison'], tip: '얼음 감옥에 갇힌 동료를 빨리 꺼내 주세요! 감옥을 공격하면 깨져요.' },
+  b_lord: { name: '그림자 군주 노크타', shape: 'knight', color: '#282030', c2: '#c058ff', size: 2.6, boss: true, ai: 'melee', spd: 2.8, patterns: ['slam', 'rain', 'charge', 'barrage', 'nova', 'summon', 'line'], minion: 'shadowk', sig: ['seals', 'spore', 'brand'], tip: '쌍둥이 봉인은 두 곳 모두 누군가 밟고 있어야 막을 수 있어요!' },
+  // 보스 공략 장치 (공격하지 않고 움직이지 않음)
+  wdrum: { name: '전쟁 북', shape: 'golem', color: '#8a5a30', c2: '#e04030', size: 1.1, ai: 'none', spd: 0, hp: 1, prop: true },
+  iceprison: { name: '얼음 감옥', shape: 'golem', color: '#bfe8ff', c2: '#ffffff', size: 1.0, ai: 'none', spd: 0, hp: 1, prop: true },
 };
 for (const [id, m] of Object.entries(MOBS)) m.id = id;
 

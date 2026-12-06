@@ -65,22 +65,25 @@ function buildField(z) {
   const [w, h] = z.size;
   const r = rng(1000 + z.id * 97);
   const cx = w / 2;
+  // 위쪽은 벽으로 막힌 보스 방(던전), 아래쪽은 사냥터. 보스 방은 문(차원문)으로 들어가요
   const arena = { x: cx, y: 15, r: 10 };
-  // 구불구불한 길: 입구(아래) → 보스 제단(위)
+  const wallY = arena.y + arena.r + 2.5;
+  const gate = { x: cx, y: wallY + 4.5 };
+  // 구불구불한 길: 입구(아래) → 보스 방 문(위)
   const path = [[cx, h - 1]];
   const steps = 6;
   for (let i = 1; i < steps; i++) {
-    const y = h - 4 - (i / steps) * (h - 4 - (arena.y + arena.r));
+    const y = h - 4 - (i / steps) * (h - 4 - (gate.y + 3));
     path.push([cx + (r() - 0.5) * w * 0.55, y]);
   }
-  path.push([cx, arena.y + arena.r - 1], [cx, arena.y], [cx, 1]);
+  path.push([cx, gate.y + 2], [cx, gate.y]);
 
   const props = [];
   const spawns = [];
   // 몬스터 무리 자리: 길 옆
   let tries = 0;
-  while (spawns.length < 11 && tries++ < 2000) {
-    const x = 6 + r() * (w - 12), y = arena.y + arena.r + 5 + r() * (h - arena.y - arena.r - 14);
+  while (spawns.length < 11 && tries++ < 3000) {
+    const x = 6 + r() * (w - 12), y = gate.y + 4 + r() * (h - gate.y - 12);
     const d = distToPath(path, x, y);
     if (d < 3 || d > 13) continue;
     if (spawns.some((s) => Math.hypot(s.x - x, s.y - y) < 9)) continue;
@@ -88,14 +91,8 @@ function buildField(z) {
   }
   const theme = D.THEMES[z.theme];
   const warp = { x: cx + 4, y: h - 8 };
-  const blocked = (x, y, rad) => x < 2
-    || Math.hypot(x - warp.x, y - warp.y) < 2.5 + rad || y < 2 || x > w - 2 || y > h - 2
-    || distToPath(path, x, y) < 2.6 + rad
-    || Math.hypot(x - arena.x, y - arena.y) < arena.r + 1 + rad
-    || spawns.some((s) => Math.hypot(s.x - x, s.y - y) < 3.6 + rad)
-    || props.some((p) => p.r && Math.hypot(p.x - x, p.y - y) < p.r + rad + 0.8);
-  // 테두리: 빽빽한 큰 소품 (지나갈 수 없는 벽 느낌)
   const edge = theme.prop.filter((k) => PROP_R[k] >= 0.8);
+  // 테두리: 빽빽한 큰 소품 (그림일 뿐, 맵 끝은 원래 막혀 있음)
   for (let i = 0; i < (w + h) * 1.3; i++) {
     const side = i % 4, t = r();
     const x = side < 2 ? t * w : (side === 2 ? r() * 1.8 : w - r() * 1.8);
@@ -103,30 +100,41 @@ function buildField(z) {
     if (Math.abs(x - cx) < 3.5 && (y < 4 || y > h - 4)) continue;
     props.push({ k: edge[Math.floor(r() * edge.length)], x, y, r: 0, s: 1 + r() * 0.7, rot: r() * 6 });
   }
-  // 안쪽 소품
-  const area = w * h;
-  for (let i = 0; i < area / 9; i++) {
-    const k = theme.prop[Math.floor(r() * theme.prop.length)];
-    const rad = PROP_R[k] || 0;
-    const x = 3 + r() * (w - 6), y = 3 + r() * (h - 6);
-    if (rad && blocked(x, y, rad)) continue;
-    if (!rad && distToPath(path, x, y) < 1.2) continue;
-    const s = 0.8 + r() * 0.6;
-    props.push({ k, x, y, r: rad * s, s, rot: r() * 6 });
+  // 보스 방 벽: 끊김 없이 막힘 (문은 차원문으로)
+  const wallK = z.theme === 'cave' ? 'crystal' : z.theme === 'snow' ? 'icerock' : 'pillar';
+  for (let x = 0.6; x < w; x += 1.25) props.push({ k: wallK, x, y: wallY + (r() - 0.5) * 0.3, r: 0.85, s: 1.05 + r() * 0.2, rot: r() * 6 });
+  // 사냥터 안쪽: 길을 막지 않는 장식만 (풀·꽃·덤불 등)
+  const deco = theme.prop.filter((k) => !PROP_R[k]);
+  const area = w * (h - wallY);
+  for (let i = 0; i < area / 12 && deco.length; i++) {
+    const k = deco[Math.floor(r() * deco.length)];
+    const x = 3 + r() * (w - 6), y = wallY + 2 + r() * (h - wallY - 5);
+    if (distToPath(path, x, y) < 1.2) continue;
+    props.push({ k, x, y, r: 0, s: 0.8 + r() * 0.6, rot: r() * 6 });
   }
-  // 제단 기둥
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-    if (Math.abs(Math.sin(a)) > 0.92) continue; // 위·아래 출입구
-    props.push({ k: z.theme === 'cave' ? 'crystal' : z.theme === 'snow' ? 'icerock' : 'pillar', x: arena.x + Math.cos(a) * (arena.r + 0.8), y: arena.y + Math.sin(a) * (arena.r + 0.8), r: 0.8, s: 1.1, rot: a });
+  // 양옆 가장자리에만 큰 소품 몇 개 (지나다니는 데 방해되지 않게)
+  for (let i = 0; i < h / 3; i++) {
+    const k = edge[Math.floor(r() * edge.length)];
+    const left = r() < 0.5, x = left ? 2.5 + r() * 2.5 : w - 2.5 - r() * 2.5, y = wallY + 3 + r() * (h - wallY - 6);
+    if (Math.hypot(x - warp.x, y - warp.y) < 4 || spawns.some((s) => Math.hypot(s.x - x, s.y - y) < 4) || distToPath(path, x, y) < 3.5) continue;
+    const s = 0.8 + r() * 0.5;
+    props.push({ k, x, y, r: (PROP_R[k] || 0) * s, s, rot: r() * 6 });
   }
+  // 보스 방 안 장식: 둘레 기둥 (그림만)
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    props.push({ k: wallK, x: arena.x + Math.cos(a) * (arena.r + 0.6), y: arena.y + Math.sin(a) * (arena.r + 0.6), r: 0, s: 1.1, rot: a });
+  }
+  const bossName = D.MOBS[z.boss].name;
   return {
-    id: z.id, name: z.name, theme: z.theme, w, h, path, props, spawns, arena,
+    id: z.id, name: z.name, theme: z.theme, w, h, path, props, spawns, arena, wallY,
     portals: [
       { id: 'back', x: cx, y: h - 2.2, to: z.id - 1, label: D.ZONES[z.id - 1].name },
+      { id: 'boss', x: gate.x, y: gate.y, to: z.id, label: `보스 던전 · ${bossName}`, dungeon: true },
+      { id: 'leave', x: cx, y: wallY - 2.4, to: z.id, label: '사냥터로 나가기' },
       ...(z.id < D.ZONES.length - 1 ? [{ id: 'next', x: cx, y: 2.6, to: z.id + 1, label: D.ZONES[z.id + 1].name }] : []),
     ],
-    arrive: { start: [cx, h - 6], fromNext: [cx + 3, 5.5] },
+    arrive: { start: [cx, h - 6], fromNext: [cx + 3, 5.5], boss: [cx, wallY - 5], gate: [cx, gate.y + 3] },
     warp,
   };
 }

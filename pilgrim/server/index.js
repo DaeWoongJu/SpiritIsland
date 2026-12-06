@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const os = require('os');
 const { exec } = require('child_process');
 const { WebSocketServer } = require('ws');
-const { World, DT, newChar } = require('./game/game');
+const { World, DT, newChar, makeItem } = require('./game/game');
 const D = require('./game/data');
 const { MAPS } = require('./game/maps');
 
@@ -368,6 +368,10 @@ wss.on('connection', (ws) => {
         if (msg.silver) wp.char.silver += msg.silver;
         if (msg.pos) { wp.x = msg.pos[0]; wp.y = msg.pos[1]; }
         if (msg.god) { wp.S.mhp *= 20; wp.hp = wp.S.mhp; }
+        if (msg.give) { const it = makeItem(msg.give[0], msg.give[1], msg.give[2]); it.lv = 1; wp.char.inv.push(it); room.world.command(player.id, { t: 'equip', uid: it.uid }); }
+        if (msg.fb) room.world.zone(wp.zone).fbAt = 0;
+        if (msg.sig) { const z = room.world.zone(wp.zone); if (z.boss) { z.boss.engaged = true; room.world.bossSig(z, z.boss, wp, msg.sig); } }
+        if (msg.bossz) { const z = room.world.zone(wp.zone); z.bossAt = room.world.time; }
         wp.dirty = true;
         break;
       }

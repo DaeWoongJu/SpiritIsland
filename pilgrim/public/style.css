@@ -236,3 +236,6 @@ h3 { color: var(--gold2); font-size: 1.2em; }
 .tr-silver input { width: 90px; }
 .trade-btn { padding: 0 5px; font-size: 12px; margin-left: 4px; pointer-events: auto; }
 #party { pointer-events: auto; }
+
+.bguard { color: #ffe080; font-size: 0.85em; margin-left: 6px; animation: bgpulse 0.9s ease-in-out infinite alternate; }
+@keyframes bgpulse { from { opacity: 0.6; } to { opacity: 1; } }

@@ -95,6 +95,10 @@ function calcStats(c) {
 // ───────────── 월드 ─────────────
 /** 겉으로 보이는 장비: [무기 등급(1~7), 무기 희귀도, 갑옷 등급, 갑옷 희귀도] */
 const eqView = (c) => { const w = c.equip.weapon, a = c.equip.armor; return [w ? w.tier : 0, w ? w.rarity : 0, a ? a.tier : 0, a ? a.rarity : 0]; };
+/** 보스 던전 난이도 (기본 몬스터 능력치에 곱함) */
+const BOSS_HP = 1.5, BOSS_ATK = 1.25;
+/** 필드 보스: 처음 나오기까지(초), 쓰러진 뒤 다시 나오기까지(초), 능력치 배수 */
+const FIELD_BOSS = { first: 90, every: 240, hp: 16, atk: 1.8 };
 /** 기본 공격 자동 조준 거리: 근접은 사거리보다 조금 넓게, 원거리는 사거리만큼 */
 const autoAimRange = (B) => (B.kind === 'arc' ? B.range + 1.2 : B.range);
 
@@ -460,6 +464,15 @@ class World {
         const pt = z.map.portals.find((x) => x.id === c.id);
         if (!pt || Math.hypot(pt.x - p.x, pt.y - p.y) > 3.2) return null;
         if (pt.id === 'next' && !this.unlocked(pt.to)) return `🔒 ${D.ZONES[pt.to - 1].name}의 보스를 쓰러뜨려야 열려요.`;
+        if (pt.id === 'boss' || pt.id === 'leave') { // 같은 지역 안: 보스 던전 들어가기 / 나오기
+          const [x, y] = z.map.arrive[pt.id === 'boss' ? 'boss' : 'gate'];
+          p.x = x + rnd(-0.8, 0.8); p.y = y; p.f = pt.id === 'boss' ? -Math.PI / 2 : Math.PI / 2; p.reviving = null;
+          this.fx(z, { k: 'revive', id: p.id });
+          if (pt.id === 'boss') this.note(p, `⚔ 보스 던전에 들어왔어요. ${z.boss ? '' : '보스가 곧 나타나요.'}`);
+          // AI 동료도 같이
+          for (const b of this.players) if (b.bot && b.leader === p.id && b.zone === p.zone && !b.dead) { b.x = p.x + 1; b.y = p.y + 0.5; }
+          return null;
+        }
         this.travel(p, pt.to, pt.id === 'next' ? 'start' : 'fromNext');
         return null;
       }
@@ -738,6 +751,10 @@ class World {
     let crit = false;
     if (src && !src.isMob && !hit.flat) { if (Math.random() * 100 < this.stat(src, 'crit') + hit.critBonus) { crit = true; dmg *= 1.6; } }
     if (t.status && t.status.markUntil > this.time) dmg *= 1 + t.status.markK;
+    if (t.isMob && t.guard && src && !src.isMob) {
+      if (t.guard === 'drums') dmg *= 0.2;
+      else if (t.guard === 'front' && t.guardUntil > this.time) dmg *= Math.abs(angDiff(Math.atan2(src.y - t.y, src.x - t.x), t.f)) < 1.75 ? 0.15 : 1.5;
+    }
     if (!t.isMob) {
       const red = Math.min(0.8, this.buffSum(t, 'dmgRed') + this.zoneBuff(z, t, 'dmgRed'));
       dmg *= 1 - red;
@@ -818,6 +835,13 @@ class World {
     this.fx(z, { k: 'die', id: m.id, x: r1(m.x), y: r1(m.y), boss: m.boss ? 1 : 0 });
     if (m.team === 'ally') return;
     if (m.slot) { m.slot.mob = null; m.slot.at = this.time + rnd(12, 18); }
+    if (m.prisonOf) { this.releaseProp(z, m); const q = this.player(m.prisonOf); this.msgs.push({ text: `✨ ${q ? q.name : '동료'}을(를) 얼음 감옥에서 구했어요!`, kind: 'good' }); }
+    if (m.drumOf) {
+      const b = z.mobs.find((x) => x.id === m.drumOf);
+      const left = z.mobs.filter((x) => x.drumOf === m.drumOf).length;
+      if (b && !left) { b.guard = null; b.status.stunUntil = this.time + 3; this.msgs.push({ text: `✨ 북을 모두 부쉈어요! ${D.MOBS[b.k].name}이(가) 휘청거려요!`, kind: 'good' }); }
+      else if (b) this.msgs.push({ text: `🥁 북 하나 남았어요!`, kind: 'info' });
+    }
     if (m.minionOf) return; // 보스가 부른 졸개는 보상 없음
     const here = this.players.filter((p) => p.zone === z.id);
     // 경험치·실버: 같은 지역의 모두에게
@@ -840,8 +864,14 @@ class World {
     if (m.boss) {
       for (let i = 0; i < 2 + here.filter((p) => !p.bot).length; i++) this.dropItem(z, m.x + rnd(-2, 2), m.y + rnd(-2, 2), makeItem(tier, rollRarity(2)));
       this.dropPot(z, m.x, m.y, 'hp', 3); this.dropPot(z, m.x + 1, m.y, 'sp', 3);
+      this.bossReset(z, m);
       z.boss = null; z.bossAt = this.time + 90;
       this.msgs.push({ text: `🏆 ${D.MOBS[m.k].name}을(를) 쓰러뜨렸어요!`, kind: 'good' });
+    } else if (m.elite) {
+      const humans = here.filter((p) => !p.bot).length;
+      for (let i = 0; i < 2 + humans; i++) this.dropItem(z, m.x + rnd(-2, 2), m.y + rnd(-2, 2), makeItem(Math.min(7, tier + (Math.random() < 0.3 ? 1 : 0)), rollRarity(2)));
+      this.dropPot(z, m.x, m.y, 'hp', 2); this.dropPot(z, m.x + 1, m.y, 'sp', 2);
+      this.msgs.push({ text: `🏆 필드 보스 「거대한 ${D.MOBS[m.k].name}」을(를) 쓰러뜨렸어요!`, kind: 'good' });
     } else {
       if (Math.random() < 0.07) this.dropItem(z, m.x, m.y, makeItem(tier, rollRarity()));
       if (Math.random() < 0.06) this.dropPot(z, m.x, m.y, Math.random() < 0.6 ? 'hp' : 'sp', 1);
@@ -996,6 +1026,7 @@ class World {
       for (const t of due) t.fn();
     }
     z.warns = z.warns.filter((w) => w.t1 > this.time);
+    for (const w of z.warns) if (w.fol) { const q = this.player(w.fol); if (q && q.zone === z.id) { w.x = q.x; w.y = q.y; } }
     // 몬스터 다시 나오기
     if (!z.map.town) {
       const zd = z.def;
@@ -1011,10 +1042,24 @@ class World {
       if (!z.boss && z.bossAt && this.time >= z.bossAt && !this.players.some((p) => p.zone === z.id && Math.hypot(p.x - z.map.arena.x, p.y - z.map.arena.y) < z.map.arena.r)) {
         const b = this.spawnMob(z, zd.boss, zd.bossLv, z.map.arena.x, z.map.arena.y - 2);
         const humans = Math.max(1, this.players.length);
-        b.mhp = b.hp = Math.round(b.hp * (0.6 + 0.4 * humans));
+        b.mhp = b.hp = Math.round(b.hp * (0.6 + 0.4 * humans) * BOSS_HP);
+        b.atk = Math.round(b.atk * BOSS_ATK);
         b.f = Math.PI / 2;
         z.boss = b;
       }
+      // 필드 보스: 몇 분마다 사냥터 어딘가에 거대한 몬스터가 나타남 (좋은 장비를 떨어뜨림)
+      if (z.fbAt === undefined) z.fbAt = this.time + FIELD_BOSS.first;
+      if (!z.fb && this.time >= z.fbAt) {
+        const sp = z.map.spawns[Math.floor(Math.random() * z.map.spawns.length)];
+        const k = zd.mobs[Math.floor(Math.random() * zd.mobs.length)];
+        const fb = this.spawnMob(z, k, zd.lv[1] + 2, sp.x, sp.y, { elite: true });
+        fb.mhp = fb.hp = Math.round(fb.hp * FIELD_BOSS.hp * (0.7 + 0.3 * Math.max(1, this.players.filter((q) => !q.bot).length)));
+        fb.atk = Math.round(fb.atk * FIELD_BOSS.atk); fb.def = Math.round(fb.def * 1.5);
+        fb.size *= 1.7; fb.exp *= 15; fb.silver *= 12;
+        z.fb = fb;
+        this.msgs.push({ text: `👑 필드 보스 「거대한 ${D.MOBS[k].name}」이(가) ${z.def.name}에 나타났어요!`, kind: 'bad' });
+      }
+      if (z.fb && !z.mobs.includes(z.fb)) { z.fb = null; z.fbAt = this.time + FIELD_BOSS.every; }
     }
     // 장판
     for (const g of z.gz) {
@@ -1113,6 +1158,7 @@ class World {
 
   tickMob(z, m) {
     const M = D.MOBS[m.k];
+    if (M.ai === 'none') return;
     if (this.stunned(m)) { if (m.wind && !m.boss) m.wind = null; return; }
     m.atkCd -= DT;
     // 공격 준비 중
@@ -1130,14 +1176,14 @@ class World {
       const aggro = m.boss ? z.map.arena.r : (m.hurtAt > this.time - 4 ? 14 : 6.5);
       const cx = m.boss ? z.map.arena.x : m.x, cy = m.boss ? z.map.arena.y : m.y;
       t = this.nearestFoe(z, 'mob', cx, cy, aggro);
-      if (t && m.boss && !m.engaged) { m.engaged = true; this.msgs.push({ text: `⚠ ${M.name}이(가) 깨어났어요!`, kind: 'bad' }); }
+      if (t && m.boss && !m.engaged) { m.engaged = true; m.engagedAt = this.time; this.msgs.push({ text: `⚠ ${M.name}이(가) 깨어났어요!`, kind: 'bad' }); if (M.tip) this.msgs.push({ text: `💡 공략: ${M.tip}`, kind: 'info' }); }
     }
     m.target = t ? t.id : null;
     if (!t) {
       // 집으로 돌아가며 회복
       const d = Math.hypot(m.x - home.x, m.y - home.y);
       if (d > 1.5) { this.stepToward(z, m, home.x, home.y, m.spd * 1.3); m.hp = Math.min(m.mhp, m.hp + m.mhp * 0.05 * DT * 4); }
-      else if (m.boss) { m.hp = Math.min(m.mhp, m.hp + m.mhp * 0.1 * DT); m.engaged = false; }
+      else if (m.boss) { m.hp = Math.min(m.mhp, m.hp + m.mhp * 0.1 * DT); if (m.engaged) this.bossReset(z, m); m.engaged = false; }
       else if (Math.random() < 0.01 && m.spd) { m.sx = clamp(m.sx + rnd(-1, 1), 3, z.map.w - 3); }
       return;
     }
@@ -1194,10 +1240,20 @@ class World {
     const M = D.MOBS[m.k];
     const enraged = m.hp < m.mhp * 0.35;
     const pats = M.patterns.filter((k) => !(m.pcd[k] > this.time) && !(k === 'summon' && z.mobs.filter((x) => x.minionOf === m.id).length >= 6));
+    // 보스마다 고유한 협동 공략 패턴 (일정 간격으로 반드시 나옴)
+    const sigs = (M.sig || []).filter((x) => !(m.pcd[x] > this.time) && !(x === 'drums' && m.guard === 'drums'));
+    if (sigs.length && this.time - (m.engagedAt || 0) > 5 && !(m.sigNext > this.time)) {
+      const sk = sigs[Math.floor(Math.random() * sigs.length)];
+      m.sigNext = this.time + (enraged ? 13 : 17);
+      m.pcd[sk] = this.time + (enraged ? 22 : 28);
+      m.nextPat = this.time + 3.5;
+      this.bossSig(z, m, t, sk);
+      return;
+    }
     if (!pats.length) { m.nextPat = this.time + 1; return; }
     const k = pats[Math.floor(Math.random() * pats.length)];
     m.pcd[k] = this.time + (k === 'summon' ? 20 : 8) * (enraged ? 0.7 : 1);
-    m.nextPat = this.time + rnd(2.6, 3.6) * (enraged ? 0.7 : 1);
+    m.nextPat = this.time + rnd(2.2, 3.1) * (enraged ? 0.65 : 1);
     const hit = (mult, type = 'p', extra = {}) => ({ atk: m.atk, type, mult, src: m.id, team: 'mob', ...extra });
     const foes = this.foes(z, 'mob');
     const c = M.c2;
@@ -1294,6 +1350,179 @@ class World {
     }
   }
 
+  /** 보스 방 안의 살아 있는 사람들 */
+  arenaPlayers(z) { const a = z.map.arena; return this.players.filter((p) => p.zone === z.id && !p.dead && Math.hypot(p.x - a.x, p.y - a.y) < a.r + 3); }
+  /** 보스 고유 협동 패턴 */
+  bossSig(z, m, t, k) {
+    const M = D.MOBS[m.k], A = z.map.arena;
+    const ps = this.arenaPlayers(z);
+    if (!ps.length) return;
+    const pick = () => ps[Math.floor(Math.random() * ps.length)];
+    const hit = (mult, type = 'm', extra = {}) => ({ atk: m.atk, type, mult, src: m.id, team: 'mob', ...extra });
+    const say = (text) => this.msgs.push({ text, kind: 'bad' });
+    const alive = () => z.mobs.includes(m) && m.hp > 0;
+    switch (k) {
+      case 'spore': { // 나눠 맞기: 표식 주변에 모일수록 덜 아픔
+        const tg = pick(), dur = 4.2, R = 3.2;
+        this.warn(z, { k: 'circle', x: tg.x, y: tg.y, r: R, team: 'ally', c: '#ffc030', fol: tg.id }, dur);
+        say(`🍄 ${tg.name}에게 포자 폭탄! 모두 모여서 함께 맞으세요!`);
+        z.mech = { k, tid: tg.id, until: this.time + dur };
+        this.later(z, dur, () => {
+          if (!alive()) return;
+          const q = this.player(tg.id); if (!q || q.zone !== z.id) return;
+          const inside = this.arenaPlayers(z).filter((f) => Math.hypot(f.x - q.x, f.y - q.y) < R);
+          const total = ps.length >= 2 ? 4.2 : 2.4;
+          this.fx(z, { k: 'boom', x: r1(q.x), y: r1(q.y), r: R, c: '#d0f060', big: true });
+          for (const f of inside) this.damage(z, f, hit(total / inside.length));
+          if (inside.length >= 2) this.msgs.push({ text: `✨ 함께 버텨서 피해를 나눴어요! (${inside.length}명)`, kind: 'good' });
+        });
+        m.wind = { at: this.time + 0.8, fn: () => {} };
+        break;
+      }
+      case 'brand': { // 흩어지기: 각자 표식, 겹치면 두 번 맞음
+        const dur = 3.6, R = 3.4;
+        for (const p of ps) this.warn(z, { k: 'circle', x: p.x, y: p.y, r: R, team: 'mob', c: '#ff3020', fol: p.id }, dur);
+        say('☠ 저주 낙인! 서로 멀리 흩어지세요!');
+        z.mech = { k, until: this.time + dur };
+        this.later(z, dur, () => {
+          if (!alive()) return;
+          for (const p of ps) {
+            const q = this.player(p.id); if (!q || q.zone !== z.id || q.dead) continue;
+            const x = q.x, y = q.y;
+            this.fx(z, { k: 'boom', x: r1(x), y: r1(y), r: R, c: M.c2 });
+            for (const f of this.arenaPlayers(z)) if (Math.hypot(f.x - x, f.y - y) < R) this.damage(z, f, hit(1.5));
+          }
+        });
+        m.wind = { at: this.time + 0.8, fn: () => {} };
+        break;
+      }
+      case 'drums': { // 양쪽 북을 나눠서 부수기
+        m.guard = 'drums';
+        for (const side of [-1, 1]) {
+          const d = this.spawnMob(z, 'wdrum', m.lv, A.x + side * (A.r - 2.5), A.y + rnd(-1.5, 1.5), { minionOf: m.id, drumOf: m.id });
+          d.mhp = d.hp = Math.round(m.mhp * 0.03); d.def = 0; d.f = Math.PI / 2;
+          this.fx(z, { k: 'nova', x: r1(d.x), y: r1(d.y), r: 1.6, c: '#e04030' });
+        }
+        say(`🥁 ${M.name}이(가) 전쟁 북을 세웠어요! 북이 있는 동안 거의 피해를 받지 않아요. 양쪽 북을 부수세요!`);
+        const beat = () => {
+          if (!alive() || m.guard !== 'drums') return;
+          for (const d of z.mobs.filter((x) => x.drumOf === m.id)) { m.hp = Math.min(m.mhp, m.hp + m.mhp * 0.01); this.fx(z, { k: 'nova', x: r1(d.x), y: r1(d.y), r: 2.4, c: '#e04030' }); }
+          this.later(z, 3, beat);
+        };
+        this.later(z, 3, beat);
+        m.wind = { at: this.time + 1.0, fn: () => {} };
+        break;
+      }
+      case 'guard': { // 앞은 막고 등은 약함
+        m.guard = 'front'; m.guardUntil = this.time + 9;
+        this.fx(z, { k: 'buff', id: m.id, x: r1(m.x), y: r1(m.y), c: '#a0e8ff' });
+        say(`💎 ${M.name}이(가) 수정 갑옷을 둘렀어요! 앞쪽 공격은 막혀요. 등 뒤를 노리세요!`);
+        z.mech = { k, until: m.guardUntil };
+        m.wind = { at: this.time + 0.8, fn: () => {} };
+        break;
+      }
+      case 'haven': { // 안전지대는 한 사람만 지켜 줌
+        const dur = 4.2, n = Math.max(1, ps.length), spots = [];
+        for (let tries = 0; spots.length < n && tries < 60; tries++) {
+          const a = Math.random() * 6.28, d = rnd(3, A.r - 2.5);
+          const x = A.x + Math.cos(a) * d, y = A.y + Math.sin(a) * d;
+          if (spots.every(([sx, sy]) => Math.hypot(sx - x, sy - y) > 7)) spots.push([x, y]);
+        }
+        this.warn(z, { k: 'circle', x: A.x, y: A.y, r: A.r + 1.5, team: 'mob', c: '#ff3020' }, dur);
+        for (const [x, y] of spots) this.warn(z, { k: 'circle', x, y, r: 1.7, team: 'ally', c: '#40f080' }, dur);
+        say('🔥 불바다가 몰려와요! 초록 안전지대는 한 사람만 지켜 줘요. 각자 다른 곳으로!');
+        z.mech = { k, spots, until: this.time + dur };
+        this.later(z, dur, () => {
+          if (!alive()) return;
+          const safe = new Set();
+          for (const [x, y] of spots) {
+            const q = this.arenaPlayers(z).filter((f) => !safe.has(f.id) && Math.hypot(f.x - x, f.y - y) < 1.9).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
+            if (q) safe.add(q.id);
+            this.fx(z, { k: 'heal', x: r1(x), y: r1(y), r: 1.7, c: '#40f080' });
+          }
+          this.fx(z, { k: 'boom', x: r1(A.x), y: r1(A.y), r: A.r + 1.5, c: '#ff8030', big: true });
+          for (const f of this.arenaPlayers(z)) if (!safe.has(f.id)) this.damage(z, f, hit(2.6));
+        });
+        m.wind = { at: this.time + 1.0, fn: () => {} };
+        break;
+      }
+      case 'prison': { // 갇힌 동료를 구해 주기
+        const tg = ps.length > 1 ? ps.filter((p) => p.id !== m.target)[0] || pick() : pick();
+        const dur = 6;
+        tg.status = tg.status || {}; tg.status.freezeUntil = this.time + dur; tg.inp.mx = tg.inp.my = 0;
+        const pr = this.spawnMob(z, 'iceprison', m.lv, tg.x, tg.y + 0.05, { minionOf: m.id, prisonOf: tg.id });
+        pr.mhp = pr.hp = Math.round(m.mhp * 0.022); pr.def = 0;
+        this.fx(z, { k: 'nova', x: r1(tg.x), y: r1(tg.y), r: 1.8, c: '#bfe8ff' });
+        say(`🧊 ${tg.name}이(가) 얼음 감옥에 갇혔어요! 동료가 감옥을 부숴 주세요!`);
+        z.mech = { k, tid: tg.id, until: this.time + dur };
+        this.later(z, dur, () => {
+          if (!z.mobs.includes(pr)) return;
+          z.mobs = z.mobs.filter((x) => x !== pr);
+          this.fx(z, { k: 'die', id: pr.id, x: r1(pr.x), y: r1(pr.y), boss: 0 });
+          const q = this.player(tg.id);
+          if (q && q.zone === z.id && !q.dead) { this.fx(z, { k: 'boom', x: r1(q.x), y: r1(q.y), r: 2, c: '#bfe8ff' }); this.damage(z, q, { flat: Math.round(q.S.mhp * 0.5), src: m.id, team: 'mob' }); }
+        });
+        m.wind = { at: this.time + 0.8, fn: () => {} };
+        break;
+      }
+      case 'seals': { // 두 봉인을 동시에 밟기
+        const dur = 6, a0 = Math.random() * Math.PI;
+        const spots = [0, Math.PI].map((o) => [A.x + Math.cos(a0 + o) * (A.r - 3), A.y + Math.sin(a0 + o) * (A.r - 3)]);
+        for (const [x, y] of spots) this.warn(z, { k: 'circle', x, y, r: 1.6, team: 'ally', c: '#c058ff' }, dur);
+        say('🌑 쌍둥이 봉인! 두 봉인을 동시에 밟고 있어야 해요!');
+        z.mech = { k, spots, until: this.time + dur };
+        this.later(z, dur, () => {
+          if (!alive()) return;
+          let open = 0;
+          for (const [x, y] of spots) {
+            const held = this.arenaPlayers(z).some((f) => Math.hypot(f.x - x, f.y - y) < 1.9);
+            this.fx(z, { k: held ? 'heal' : 'boom', x: r1(x), y: r1(y), r: 1.6, c: held ? '#e0c0ff' : '#c058ff' });
+            if (!held) open++;
+          }
+          if (!open) { this.msgs.push({ text: '✨ 봉인을 지켜 냈어요! 군주가 잠시 비틀거려요.', kind: 'good' }); m.status.stunUntil = this.time + 2.5; return; }
+          this.fx(z, { k: 'boom', x: r1(m.x), y: r1(m.y), r: A.r + 1, c: '#c058ff', big: true });
+          for (let i = 0; i < open; i++) for (const f of this.arenaPlayers(z)) this.damage(z, f, hit(1.9));
+        });
+        m.wind = { at: this.time + 1.0, fn: () => {} };
+        break;
+      }
+      default:
+    }
+  }
+  /** 보스가 싸움을 놓치면 공략 장치 정리 */
+  bossReset(z, m) {
+    m.guard = null; z.mech = null;
+    for (const x of z.mobs.filter((q) => q.minionOf === m.id && (q.drumOf || q.prisonOf))) this.releaseProp(z, x);
+    z.mobs = z.mobs.filter((q) => !(q.minionOf === m.id && (q.drumOf || q.prisonOf)));
+  }
+  releaseProp(z, x) {
+    if (x.prisonOf) { const q = this.player(x.prisonOf); if (q && q.status) q.status.freezeUntil = 0; }
+  }
+  /** AI 동료가 보스 공략 패턴에 맞춰 움직일 곳 */
+  mechGoal(z, b, leader) {
+    const me = z.mech, A = z.map.arena;
+    const boss = z.boss && z.mobs.includes(z.boss) ? z.boss : null;
+    if (!boss || Math.hypot(b.x - A.x, b.y - A.y) > A.r + 3) return null;
+    const props = z.mobs.filter((x) => x.minionOf === boss.id && (x.drumOf || x.prisonOf) && x.prisonOf !== b.id);
+    if (props.length) { // 북·감옥은 리더에게서 먼 것부터
+      const f = props.sort((x, y) => dist(y, leader) - dist(x, leader))[0];
+      return { foe: f };
+    }
+    if (!me || me.until < this.time) {
+      if (boss.guard === 'front' && boss.guardUntil > this.time) return { x: boss.x - Math.cos(boss.f) * 2.2, y: boss.y - Math.sin(boss.f) * 2.2, foe: boss };
+      return null;
+    }
+    if (me.k === 'spore' && me.tid !== b.id) { const q = this.player(me.tid); if (q) return { x: q.x, y: q.y, foe: boss }; }
+    if (me.k === 'spore' && me.tid === b.id) return { x: leader.x, y: leader.y, foe: boss };
+    if (me.k === 'brand') { const a = Math.atan2(b.y - leader.y, b.x - leader.x); const x = leader.x + Math.cos(a) * 8, y = leader.y + Math.sin(a) * 8; const d = Math.hypot(x - A.x, y - A.y); return d > A.r - 1 ? { x: leader.x - Math.cos(a) * 8, y: leader.y - Math.sin(a) * 8, foe: boss, far: true } : { x, y, foe: boss }; }
+    if (me.k === 'haven' || me.k === 'seals') {
+      const s = me.spots.slice().sort((p, q) => Math.hypot(q[0] - leader.x, q[1] - leader.y) - Math.hypot(p[0] - leader.x, p[1] - leader.y));
+      const [x, y] = me.spots.length > 1 ? s[0] : s[0];
+      return { x, y, foe: boss, hold: true };
+    }
+    return null;
+  }
+
   // ───────── AI 동료 ─────────
   botThink(b) {
     const c = b.char;
@@ -1334,6 +1563,7 @@ class World {
     if (b.sp < b.S.msp * 0.2) this.command(b.id, { t: 'potion', k: 'sp' });
     if (!leader) { b.inp.mx = b.inp.my = 0; b.inp.atk = false; return; }
     if (leader.zone !== b.zone) this.place(b, leader.zone, leader.x + 1, leader.y + 1);
+    else { const wy = this.zone(b.zone).map.wallY; if (wy && (b.y < wy) !== (leader.y < wy)) { b.x = leader.x + 1; b.y = leader.y + 0.5; } } // 보스 방 벽 너머면 따라 들어감
     const z = this.zone(b.zone);
     // 쓰러진 동료 일으키기
     if (leader.dead) {
@@ -1350,6 +1580,19 @@ class World {
     const hurt = [leader, b].filter((x) => x.zone === b.zone && !x.dead && x.hp < x.S.mhp * 0.6).sort((x, y) => x.hp / x.S.mhp - y.hp / y.S.mhp)[0];
     if (hurt && healS.length && z.id) { this.useSkill(b, healS[0], hurt.x, hurt.y); }
     const ranged = c.base === 'mg' || c.base === 'ar';
+    const goal = z.id ? this.mechGoal(z, b, leader) : null;
+    if (goal) {
+      const f = goal.foe;
+      if (goal.x !== undefined) {
+        if (Math.hypot(goal.x - b.x, goal.y - b.y) > (goal.hold ? 0.6 : 1.0)) this.botMove(b, goal.x, goal.y); else { b.inp.mx = b.inp.my = 0; }
+      } else if (f) {
+        const want = ranged ? 6 : 1.4;
+        if (dist(b, f) > want + 0.5) this.botMove(b, f.x, f.y); else { b.inp.mx = b.inp.my = 0; }
+      }
+      if (f) { b.inp.ax = f.x; b.inp.ay = f.y; b.inp.tg = f.id; b.inp.atk = dist(b, f) < (ranged ? 9 : 2.6); }
+      return;
+    }
+    b.inp.tg = null;
     const foe = z.id ? this.nearestFoe(z, 'ally', leader.x, leader.y, 11) : null;
     if (foe && dist(b, leader) < 16) {
       const d = dist(b, foe);
@@ -1399,6 +1642,7 @@ class World {
     if (s.bleed) f |= 16;
     if (s.rootUntil > this.time) f |= 32;
     if (s.markUntil > this.time) f |= 64;
+    if (e.guard && (e.guard !== 'front' || e.guardUntil > this.time)) f |= 128;
     return f;
   }
   /** 매 틱 한 사람에게 보낼 화면 정보 */
@@ -1416,7 +1660,7 @@ class World {
         spd: p.dead || this.stunned(p) || this.rooted(p) || p.lock > t ? 0 : r1(this.moveSpeed(p) * (p.slowMove > t ? 0.45 : 1)), x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 },
       ps: this.players.filter((x) => x.zone === z.id).map((x) => this.pview(x)),
       party: this.players.map((x) => ({ id: x.id, n: x.name, zone: x.zone, hp: Math.round(x.hp), mhp: x.S.mhp, sp: Math.round(x.sp), msp: x.S.msp, lv: x.char.lv, dead: x.dead ? 1 : 0, cls: topClass(x.char).id, bot: x.bot ? 1 : 0, mz: x.char.maxZone })),
-      ms: z.mobs.map((m) => [m.id, m.k, r1(m.x), r1(m.y), Math.round(m.f * 100) / 100, Math.round(m.hp), m.mhp, m.wind ? 1 : 0, this.stFlags(m), m.lv, m.team === 'ally' ? 1 : 0, m.an, m.moving > t - 0.15 ? 1 : 0]),
+      ms: z.mobs.map((m) => [m.id, m.k, r1(m.x), r1(m.y), Math.round(m.f * 100) / 100, Math.round(m.hp), m.mhp, m.wind ? 1 : 0, this.stFlags(m), m.lv, m.team === 'ally' ? 1 : 0, m.an, m.moving > t - 0.15 ? 1 : 0, m.elite ? 1 : 0]),
       pj: z.projs.map((pr) => [pr.id, r1(pr.x), r1(pr.y), Math.round(pr.a * 100) / 100, pr.c, pr.kind, pr.team === 'mob' ? 1 : 0, pr.explode ? 1 : 0]),
       gz: z.gz.map((g) => [g.id, r1(g.x), r1(g.y), g.r, g.c, g.k, g.team === 'mob' ? 1 : 0, g.heal ? 1 : 0]),
       wn: z.warns.map((w) => [w.id, w.k, r1(w.x), r1(w.y), w.r || 0, r1(w.a || 0), w.len || 0, w.w || 0, Math.round(((t - w.t0) / (w.t1 - w.t0)) * 100) / 100, w.team === 'mob' ? 1 : 0, w.c]),
@@ -1424,8 +1668,10 @@ class World {
       fx: z.fx,
     };
     const boss = z.boss && z.boss.hp > 0 && z.boss.engaged ? z.boss : null;
-    if (boss) v.boss = { n: D.MOBS[boss.k].name, hp: Math.round(boss.hp), mhp: boss.mhp, lv: boss.lv };
+    if (boss) v.boss = { n: D.MOBS[boss.k].name, hp: Math.round(boss.hp), mhp: boss.mhp, lv: boss.lv, g: boss.guard === 'drums' ? 'd' : boss.guard === 'front' && boss.guardUntil > t ? 'f' : 0 };
     else if (z.boss === null && z.bossAt > t && !z.map.town) v.bossIn = Math.ceil(z.bossAt - t);
+    // 필드 보스: 살아 있으면 위치, 아니면 다시 나오기까지 남은 시간
+    if (!z.map.town) { if (z.fb) v.fb = { n: '거대한 ' + D.MOBS[z.fb.k].name, x: r1(z.fb.x), y: r1(z.fb.y), hp: Math.round(z.fb.hp), mhp: z.fb.mhp }; else if (z.fbAt > t) v.fbIn = Math.ceil(z.fbAt - t); }
     if (p.notes.length) { v.notes = p.notes; p.notes = []; }
     if (this.msgs.length) v.msgs = this.msgs;
     return v;
