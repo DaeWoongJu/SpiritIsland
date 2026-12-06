@@ -2008,7 +2008,7 @@ class World {
       this.command(b.id, { t: 'skillUp', id: sk.id });
     }
     const top = topClass(c);
-    if (top.lv >= D.CLASS_MAX && rankOf(c) < D.MAX_RANK) {
+    if (top.lv >= D.CLASS_MAX && rankOf(c) < D.MAX_RANK && c.lv >= (D.RANK_LV[rankOf(c) + 1] || 0)) {
       const opts = D.advOptions(c);
       const pick = opts[Math.floor(Math.random() * opts.length)];
       if (pick) {
