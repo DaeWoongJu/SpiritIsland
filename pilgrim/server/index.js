@@ -90,13 +90,32 @@ const CATALOG = {
   consts: { maxLv: D.MAX_LV, classMax: D.CLASS_MAX, maxRank: D.MAX_RANK, rankLv: D.RANK_LV, skillMax: D.SKILL_MAX, invMax: 40, taskMedals: D.TASK.medals },
   maps: MAPS.map((m) => ({ ...m, props: m.props.map((p) => ({ ...p, x: round1(p.x), y: round1(p.y), r: round1(p.r), s: round1(p.s), rot: round1(p.rot) })) })),
 };
+// 버전 (게임 파일 내용으로 만든 짧은 번호): 첫 화면 구석에 보이고, 예전 서버가 켜져 있으면 알아차리는 데 써요
+const BUILD = (() => {
+  const h = crypto.createHash('sha1');
+  for (const dir of [PUBLIC_DIR, path.join(__dirname, 'game'), __dirname]) {
+    for (const f of fs.readdirSync(dir).filter((x) => /\.(js|css|html)$/.test(x)).sort()) h.update(f).update(fs.readFileSync(path.join(dir, f)));
+  }
+  return h.digest('hex').slice(0, 7);
+})();
+CATALOG.build = BUILD;
 const CATALOG_JSON = JSON.stringify(CATALOG);
+const isLocal = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
 
 // ───────────── HTTP ─────────────
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.glb': 'model/gltf-binary', '.md': 'text/plain; charset=utf-8' };
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname === '/health') { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('ok'); return; }
+  if (url.pathname === '/__build') { res.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-cache' }); res.end(BUILD); return; }
+  // 새 버전 서버가 켜지면서 예전 서버에게 '저장하고 비켜 줘'라고 부탁 (이 컴퓨터에서 온 요청만)
+  if (url.pathname === '/__quit' && req.method === 'POST' && isLocal(req)) {
+    res.writeHead(200); res.end('bye');
+    console.log('\n새 버전 서버가 켜져서, 저장하고 이 창의 서버를 끕니다.');
+    for (const r of rooms.values()) saveRoom(r);
+    setTimeout(() => process.exit(0), 300);
+    return;
+  }
   if (url.pathname === '/catalog.json') { res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache' }); res.end(CATALOG_JSON); return; }
   let p = decodeURIComponent(url.pathname);
   if (p.startsWith('/vendor/three/')) {
@@ -260,6 +279,7 @@ function newRoom() {
 
 // ───────────── WebSocket ─────────────
 const wss = new WebSocketServer({ server });
+wss.on('error', () => {}); // 포트 문제는 아래 server.on('error') 에서 처리
 
 wss.on('connection', (ws) => {
   let token = null;
@@ -489,10 +509,25 @@ for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { for (const r of
 
 server.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {
-    console.error(`\n[오류] ${PORT}번 포트가 이미 사용 중입니다. 별빛 순례자 서버가 이미 켜져 있는지 확인하세요.`);
-    if (process.argv.includes('--open')) openBrowser(`http://localhost:${PORT}`);
-  } else console.error(err);
-  process.exitCode = 1;
+    if (server.retried) { console.error(`\n[오류] ${PORT}번 포트가 이미 사용 중입니다. 열려 있는 별빛 순례자 서버 창을 모두 닫고 다시 실행하세요.`); process.exitCode = 1; return; }
+    // 이미 켜진 서버가 있음: 같은 버전이면 그쪽을 쓰고, 다른(예전) 버전이면 비켜 달라고 한 뒤 다시 켬
+    const ask = (p, method, cb) => { const rq = http.request({ host: '127.0.0.1', port: PORT, path: p, method, timeout: 2000 }, (rs) => { let b = ''; rs.on('data', (d) => (b += d)); rs.on('end', () => cb(rs.statusCode, b)); }); rq.on('error', () => cb(0, '')); rq.on('timeout', () => rq.destroy()); rq.end(); };
+    ask('/__build', 'GET', (code, b) => {
+      if (code === 200 && b.trim() === BUILD) {
+        console.log(`\n별빛 순례자 서버가 이미 켜져 있어요 (같은 버전 ${BUILD}). 그 서버로 접속합니다.`);
+        if (process.argv.includes('--open')) openBrowser(`http://localhost:${PORT}`);
+        return;
+      }
+      if (code === 200) {
+        console.log(`\n예전 버전 서버(${b.trim()})가 켜져 있어서, 저장하고 끈 뒤 새 버전(${BUILD})으로 다시 켭니다...`);
+        ask('/__quit', 'POST', () => setTimeout(() => { server.retried = true; server.listen(PORT); }, 1500));
+        return;
+      }
+      console.error(`\n[!] ${PORT}번 포트를 예전 버전 별빛 순례자 서버(또는 다른 프로그램)가 쓰고 있어요.`);
+      console.error('    → 예전에 열어 둔 「별빛 순례자 서버」 검은 창을 닫고 이 파일을 다시 실행하세요. (그대로 두면 예전 버전으로 보여요)');
+      process.exitCode = 1;
+    });
+  } else { console.error(err); process.exitCode = 1; }
 });
 
 server.listen(PORT, () => {

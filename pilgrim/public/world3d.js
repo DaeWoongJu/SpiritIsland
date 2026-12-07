@@ -299,6 +299,13 @@ function paintGround(map, theme) {
   drawPath(map.path, 3.4, theme.path, 0.95);
   for (const q of map.routes || []) { drawPath(q, 4.6, shade(theme.path, 0.85), 0.5); drawPath(q, 3.4, theme.path, 0.95); }
   for (const s of map.side || []) drawPath([[s[0], s[1]], [s[2], s[3]]], 3, theme.path, 0.9);
+  // 광장 바닥: 돌을 둥글게 깐 무늬
+  for (const pz of map.plazas || []) {
+    g.globalAlpha = 1;
+    g.fillStyle = '#e4d6bc'; g.beginPath(); g.arc(pz.x * PX, pz.y * PX, (pz.r + 1) * PX, 0, 7); g.fill();
+    for (let i = 0; i < 4; i++) { g.strokeStyle = i % 2 ? '#d0bea0' : '#f0e6d0'; g.lineWidth = 0.35 * PX; g.beginPath(); g.arc(pz.x * PX, pz.y * PX, (pz.r - i * 1.7) * PX, 0, 7); g.stroke(); }
+    for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; g.strokeStyle = '#d8c8a8'; g.lineWidth = 0.15 * PX; g.beginPath(); g.moveTo((pz.x + Math.cos(a) * 3.2) * PX, (pz.y + Math.sin(a) * 3.2) * PX); g.lineTo((pz.x + Math.cos(a) * (pz.r + 1)) * PX, (pz.y + Math.sin(a) * (pz.r + 1)) * PX); g.stroke(); }
+  }
   // 놀이터 바닥: 무지개 고리 + 별 무늬 (별똥별 받기 무대)
   if (map.play) {
     const { x, y, r } = map.play, cols = ['#ffb0c8', '#ffe0a0', '#c8f0a8', '#b0e0ff', '#e0c8ff'];
@@ -416,6 +423,7 @@ function addFlowers(grp, map, rnd) {
     && !(map.warp && Math.hypot(map.warp.x - x, map.warp.y - y) < 2.5)
     && !(map.town && Math.hypot(22 - x, 19 - y) < 7.5)
     && !(map.play && Math.hypot(map.play.x - x, map.play.y - y) < map.play.r + 1.5)
+    && !(map.plazas || []).some((pz) => Math.hypot(pz.x - x, pz.y - y) < pz.r + 1.5)
     && !(map.town && S.cat.npcs.some((n) => (n.z || 0) === map.id && Math.hypot(n.x - x, n.y - y) < 2.2));
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
   const place = (geo, n, cols, sMin, sMax, spread) => {
@@ -456,6 +464,7 @@ function addGrass(grp, map, theme, rnd) {
     if (wet(map.water, x, y, 0.9)) continue;
     if (map.dungeon && y < map.wallY) continue;
     if (map.play && Math.hypot(map.play.x - x, map.play.y - y) < map.play.r + 0.8) continue;
+    if ((map.plazas || []).some((pz) => Math.hypot(pz.x - x, pz.y - y) < pz.r + 1)) continue;
     const s = 0.6 + rnd() * 0.8;
     m4.compose(new THREE.Vector3(x, 0, y), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28), new THREE.Vector3(s, s * (0.8 + rnd() * 0.6), s));
     mesh.setMatrixAt(k, m4); mesh.setColorAt(k, c.copy(c0).lerp(c1, rnd()));
@@ -1176,21 +1185,36 @@ function setZone(zid) {
   S.walkers = [];
   if (map.town && A.ready && map.play) {
     // 거리를 오가는 마을 사람 (말은 안 걸어요) — 큰길 교차점을 따라 걸어요
-    const WP = [[22, 10], [22, 27], [13, 19], [31, 19], [40, 19], [52, 19], [60, 19], [70, 19], [77, 19], [60, 7], [60, 14], [44, 27], [44, 35]];
-    const LINK = [[0, 3], [1, 3], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8], [6, 10], [10, 9], [4, 11], [11, 12], [0, 2], [1, 2]];
-    const nb = WP.map((_, i) => LINK.filter((l) => l.includes(i)).map((l) => (l[0] === i ? l[1] : l[0])));
+    // 큰길(본길 + 옆길)의 끝점 · 교차점을 이어 걸을 길 그래프를 만듦
+    const lines = [[22, 3, 22, map.h - 3], ...(map.side || [])];
+    const WP = [], idx = (x, y) => { let k = WP.findIndex(([a, b]) => Math.hypot(a - x, b - y) < 0.6); if (k < 0) { WP.push([x, y]); k = WP.length - 1; } return k; };
+    const onL = lines.map(() => []);
+    lines.forEach(([ax, ay, bx, by], li) => { onL[li].push(idx(ax, ay), idx(bx, by)); });
+    lines.forEach((A, i) => lines.forEach((B, j) => {
+      if (j <= i) return;
+      const hA = A[1] === A[3], hB = B[1] === B[3]; if (hA === hB) return;
+      const [H, V] = hA ? [A, B] : [B, A], x = V[0], y = H[1];
+      if (x < Math.min(H[0], H[2]) - 0.5 || x > Math.max(H[0], H[2]) + 0.5 || y < Math.min(V[1], V[3]) - 0.5 || y > Math.max(V[1], V[3]) + 0.5) return;
+      const k = idx(x, y); onL[i].push(k); onL[j].push(k);
+    }));
+    const nb = WP.map(() => new Set());
+    lines.forEach(([ax, ay, bx, by], li) => {
+      const hz = ay === by, ks = [...new Set(onL[li])].sort((p, q) => (hz ? WP[p][0] - WP[q][0] : WP[p][1] - WP[q][1]));
+      for (let t = 1; t < ks.length; t++) { nb[ks[t]].add(ks[t - 1]); nb[ks[t - 1]].add(ks[t]); }
+    });
+    const nbA = nb.map((x) => [...x]);
     const cols = ['#e88a6a', '#6a9ae8', '#8ac870', '#d8a040', '#b08ae0', '#e07aa0'];
-    for (let i = 0; i < 6; i++) {
-      const fake = { id: 'walker' + i + zid, name: '주민' + i, role: ['quest', 'shop', 'bank', 'style', 'craft', 'quest'][i], look: { cloth: cols[(i + zid) % cols.length] } };
+    for (let i = 0; i < 14; i++) {
+      const fake = { id: 'walker' + i + zid, name: '주민' + i, role: ['quest', 'shop', 'bank', 'style', 'craft', 'quest', 'medal'][i % 7], look: { cloth: cols[(i + zid) % cols.length] } };
       const L = npcLook(fake);
       const H = makeHero({ ...L.spec, r: null, l: null, st: 'fist', cloth: fake.look.cloth, scale: L.scale * 0.95, cos: L.cos, hat: L.cos.hat, cape: L.cos.cape });
       const root = new THREE.Group(); root.add(H.inner); root.add(shadowDisc(0.4));
-      const a = (i * 5) % WP.length; root.position.set(WP[a][0], 0, WP[a][1]); grp.add(root);
-      S.walkers.push({ H, root, x: WP[a][0], y: WP[a][1], at: a, to: nb[a][0], wp: WP, nb, wait: i * 1.3, sp: 1.6 + (i % 3) * 0.3, f: 0 });
+      const a = (i * 7) % WP.length; root.position.set(WP[a][0], 0, WP[a][1]); grp.add(root);
+      S.walkers.push({ H, root, x: WP[a][0], y: WP[a][1], at: a, to: nbA[a][0] ?? a, wp: WP, nb: nbA, wait: i * 1.3, sp: 1.6 + (i % 3) * 0.3, f: 0 });
     }
     // 놀이터 · 정원 · 연못가를 통통 뛰어다니는 작은 친구들
-    const homes = [[56, 10], [64, 10], [66, 34], [54, 26], [72, 14], [30, 30], [14, 12]];
-    ['bunny', 'hawk', 'shroom', 'sprout', 'goldbun', 'wolf', 'yeti'].forEach((k, i) => {
+    const homes = [[56, 10], [64, 10], [66, 34], [54, 26], [72, 14], [30, 30], [14, 12], [56, 64], [97, 40], [100, 26], [76, 60], [30, 58], [112, 40], [12, 74]];
+    ['bunny', 'hawk', 'shroom', 'sprout', 'goldbun', 'wolf', 'yeti', 'hawk', 'bunny', 'crab', 'sprout', 'wolf', 'shroom', 'turtle'].forEach((k, i) => {
       const C = buildCutePet(k); if (!C) return;
       const root = new THREE.Group(), body = new THREE.Group(); body.add(C.inner); root.add(body); root.add(shadowDisc(0.25));
       const [hx, hy] = homes[i]; root.position.set(hx, 0, hy); grp.add(root);

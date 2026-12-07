@@ -350,3 +350,4 @@ input.vol { width: 110px; accent-color: #ffc860; vertical-align: middle; }
 .mg-hole.up span { bottom: 14px; }
 .mg-hole.hit { filter: brightness(1.6); }
 .mg-hole.boom { background: radial-gradient(ellipse at 50% 70%, #ff6040 40%, #6a8a48 42%); }
+.build-tag { position: fixed; right: 8px; bottom: 6px; font-size: 11px; color: #ffffff70; pointer-events: none; z-index: 5; }

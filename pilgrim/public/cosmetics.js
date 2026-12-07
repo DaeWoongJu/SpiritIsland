@@ -58,9 +58,9 @@ const HATS = {
   shroom: (c) => { const g = G(mesh(sph(0.78, 28, 16), M(c || '#e04848'), [0, 1.04, 0], [0, 0, 0], [1, 0.55, 1])); for (const [x, z, r] of [[0.3, 0.3, 0.12], [-0.35, 0.15, 0.1], [0.05, -0.4, 0.13], [-0.2, -0.25, 0.08], [0.45, -0.15, 0.09], [0, 0.05, 0.1]]) g.add(mesh(sph(r, 10, 8), M('#fff6e8'), [x, 1.04 + Math.sqrt(Math.max(0, 0.78 * 0.78 - x * x - z * z)) * 0.55, z], [0, 0, 0], [1, 0.5, 1])); return g; },
   chef: () => G(mesh(cyl(0.4, 0.38, 0.36), M('#ffffff'), [0, 1.15, 0]), mesh(sph(0.5, 20, 12), M('#ffffff'), [0, 1.42, 0], [0, 0, 0], [1, 0.62, 1])),
   tophat: (c) => G(mesh(cyl(0.62, 0.62, 0.05, 32), M('#24202a'), [0, 1.02, 0]), mesh(cyl(0.38, 0.4, 0.62), M('#24202a'), [0, 1.35, 0]), mesh(cyl(0.41, 0.41, 0.1), M(c || '#c03848'), [0, 1.12, 0])),
-  bunnyhood: (c) => G(mesh(new THREE.SphereGeometry(0.66, 28, 16, Math.PI * 0.85, Math.PI * 1.3), M(c || '#fff4f8', { side: THREE.DoubleSide }), [0, 0.58, -0.04]),
+  bunnyhood: (c) => G(mesh(hoodGeo(), M(c || '#fff4f8', { side: THREE.DoubleSide }), [0, 0.58, -0.04]),
     mirror((s) => G(mesh(cap(0.1, 0.5), M(c || '#fff4f8'), [s * 0.22, 1.42, -0.1], [0, 0, -s * 0.2]), mesh(cap(0.05, 0.38), M('#ffb0c8'), [s * 0.22, 1.42, -0.02], [0, 0, -s * 0.2])))),
-  catcap: (c) => G(mesh(new THREE.SphereGeometry(0.66, 28, 16, Math.PI * 0.85, Math.PI * 1.3), M(c || '#ffb860', { side: THREE.DoubleSide }), [0, 0.58, -0.04]),
+  catcap: (c) => G(mesh(hoodGeo(), M(c || '#ffb860', { side: THREE.DoubleSide }), [0, 0.58, -0.04]),
     mirror((s) => G(mesh(cone(0.2, 0.36, 12), M(c || '#ffb860'), [s * 0.34, 1.16, 0], [0, 0, -s * 0.4]), mesh(cone(0.11, 0.22, 12), M('#ffc8d8'), [s * 0.33, 1.14, 0.08], [0, 0, -s * 0.4])))),
   cloud: () => { const g = G(); for (const [x, y, z, r] of [[0, 1.22, 0, 0.36], [0.32, 1.15, 0.05, 0.26], [-0.32, 1.15, -0.02, 0.27], [0.1, 1.4, -0.1, 0.25], [-0.15, 1.18, 0.28, 0.22]]) g.add(mesh(sph(r, 14, 10), glowM('#ffffff', 0.25), [x, y, z])); g.userData.bob = 1; return g; },
   starhat: (c) => G(mesh(cyl(0.78, 0.8, 0.05, 32), M(c || '#2a3070'), [0, 1.0, 0]), mesh(cone(0.42, 0.95, 24), M(c || '#2a3070'), [0, 1.5, -0.08], [-0.2, 0, 0]),
@@ -102,8 +102,39 @@ const FACE = {
 const RAINBOW = ['#ff6070', '#ffa040', '#ffe060', '#70e080', '#60b8ff', '#a070f0'];
 // 이벤트 모자
 HATS.evcrown = () => { const g = G(mesh(tor(0.34, 0.05), glowM('#ffe080', 0.6), [0, 1.08, 0], [Math.PI / 2, 0, 0])); for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; g.add(mesh(starGeo(0.1, 0.045, 0.03), glowM(RAINBOW[i], 0.7), [Math.cos(a) * 0.34, 1.22, Math.sin(a) * 0.34], [0, -a + Math.PI / 2, 0])); } g.userData.bob = 1; return g; };
-HATS.evbunny = () => G(mesh(new THREE.SphereGeometry(0.66, 28, 16, Math.PI * 0.85, Math.PI * 1.3), M('#ffd040', { side: THREE.DoubleSide, emissive: '#806000', emissiveIntensity: 0.25 }), [0, 0.58, -0.04]),
+HATS.evbunny = () => G(mesh(hoodGeo(), M('#ffd040', { side: THREE.DoubleSide, emissive: '#806000', emissiveIntensity: 0.25 }), [0, 0.58, -0.04]),
   mirror((s) => G(mesh(cap(0.1, 0.5), M('#ffd040', { emissive: '#806000', emissiveIntensity: 0.25 }), [s * 0.22, 1.42, -0.1], [0, 0, -s * 0.2]), mesh(cap(0.05, 0.38), M('#fff4c0'), [s * 0.22, 1.42, -0.02], [0, 0, -s * 0.2]))), mesh(starGeo(0.1, 0.045, 0.03), glowM('#ffffff', 0.8), [0.3, 1.0, 0.45]));
+/** 탈처럼 머리 전체를 덮는 후드: 둥근 껍질에 얼굴 구멍만 뚫음 (구멍은 앞쪽 살짝 아래) */
+function hoodGeo() {
+  const g = new THREE.SphereGeometry(0.66, 36, 24).toNonIndexed();
+  const pos = g.attributes.position, keep = [], dir = new THREE.Vector3(0, -0.12, 1).normalize(), v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i += 3) {
+    v.set(0, 0, 0); for (let k = 0; k < 3; k++) v.add(new THREE.Vector3().fromBufferAttribute(pos, i + k));
+    v.divideScalar(3);
+    if (v.clone().normalize().dot(dir) > Math.cos(0.92)) continue; // 얼굴 구멍
+    if (v.y < -0.5) continue; // 목 쪽은 열어 둠
+    for (let k = 0; k < 3; k++) keep.push(pos.getX(i + k), pos.getY(i + k), pos.getZ(i + k));
+  }
+  const out = new THREE.BufferGeometry(); out.setAttribute('position', new THREE.Float32BufferAttribute(keep, 3)); out.computeVertexNormals();
+  return out;
+}
+for (const k of ['bunnyhood', 'catcap', 'evbunny']) {
+  const f = HATS[k];
+  HATS[k] = (c) => {
+    const g = f(c), col = k === 'evbunny' ? '#ffd040' : c || (k === 'catcap' ? '#ffb860' : '#fff4f8');
+    // 얼굴 구멍 둘레의 도톰한 테두리
+    const rim = mesh(tor(0.66 * Math.sin(0.92), 0.05), M(col), [0, 0.58 - 0.66 * Math.cos(0.92) * 0.12, -0.04 + 0.66 * Math.cos(0.92)], [0.12, 0, 0]);
+    g.add(rim); return g;
+  };
+}
+// 모자를 머리에 맞게: 머리는 폭 1.08 · 높이 1.0 쯤의 둥근 상자라 모서리까지 덮이게 키우고 조금 내려 씀
+//  [가로 배율, 세로 배율, 기준 높이(띠·챙), 내리는 양]
+const HAT_FIT = {
+  straw: [1.32, 1.15, 1.0, -0.14], beret: [1.25, 1.1, 1.0, -0.1], party: [2.0, 1.35, 1.02, -0.17], santa: [1.4, 1.15, 1.0, -0.14],
+  pirate: [1.28, 1.12, 1.02, -0.12], frog: [1.32, 1.2, 0.88, -0.04], shroom: [1.12, 1.05, 1.04, -0.06], chef: [1.6, 1.15, 0.97, -0.12],
+  tophat: [1.6, 1.12, 1.0, -0.13], bunnyhood: [1.32, 1.28, 0.58, -0.04], catcap: [1.32, 1.28, 0.58, -0.04], evbunny: [1.32, 1.28, 0.58, -0.04],
+  starhat: [1.38, 1.12, 1.0, -0.12], evcrown: [1.7, 1.2, 1.08, -0.12],
+};
 // 여우 가면은 얼굴 옆에 비스듬히 씀
 const FACE_POS = { mask: { p: [0.44, 0.75, 0.22], r: [0, 1.0, 0.25] } };
 
@@ -283,12 +314,18 @@ export function attachCosmetics(model, look, mats) {
     const [bone, table] = SLOT[slot];
     const fn = key && table[key];
     if (!fn) continue;
+    // 모자를 쓰면 정수리로 솟는 머리(똥머리 · 삐죽 · 바보털)는 모자 속으로
+    if (slot === 'hair' && ['buns', 'spiky', 'ahoge'].includes(key) && look.hat && !['none', 'auto'].includes(look.hat)) continue;
     const b = model.getObjectByName(bone);
     if (!b) continue;
     const hc = look.hc || HAIR_COLOR, ec = look.ec || '#4a78d8';
     const obj = slot === 'hair' || slot === 'brow' ? fn(hc) : slot === 'eyes' ? fn(ec) : fn(look.acc);
     if (slot === 'facc' && FACE_POS[key]) { obj.position.set(...FACE_POS[key].p); obj.rotation.set(...FACE_POS[key].r); }
-    b.add(obj);
+    if (slot === 'hat' && HAT_FIT[key]) {
+      const [kx, ky, py, dy] = HAT_FIT[key], wrap = new THREE.Group();
+      obj.position.y -= py; wrap.add(obj); wrap.position.y = py + dy; wrap.scale.set(kx, ky, kx);
+      b.add(wrap);
+    } else b.add(obj);
     obj.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); mats.push(o.material); o.frustumCulled = false; } });
     if (slot === 'eyes' || slot === 'brow' || slot === 'mouth') { const surf = headSurface(model); if (surf) try { hugFace(obj, surf); } catch { /* 그대로 둠 */ } }
     if (obj.userData.flap || obj.userData.sway || obj.userData.bob || obj.userData.flick) live.push(obj);

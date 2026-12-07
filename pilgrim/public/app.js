@@ -21,6 +21,7 @@ window.app = app;
 // ───────────── 연결 ─────────────
 async function boot() {
   app.cat = await (await fetch('/catalog.json')).json();
+  { const v = document.createElement('div'); v.className = 'build-tag'; v.textContent = '버전 ' + (app.cat.build || '?'); document.body.appendChild(v); }
   app.cat.skills = {};
   for (const c of Object.values(app.cat.classes)) for (const s of c.skills) app.cat.skills[s.id] = s;
   connect();
