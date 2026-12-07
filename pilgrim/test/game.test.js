@@ -1148,3 +1148,22 @@ test('교환: 만든 주문서 · 요리도 개수를 정해 맞바꾼다', () =
   assert.strictEqual(a.char.cons.food_atk1, 1);
   assert.strictEqual(b.char.cons.food_atk1, 1);
 });
+
+test('교환: 광석 · 물고기 같은 재료도 개수를 정해 맞바꾼다', () => {
+  const w = new World();
+  const a = w.addPlayer('a', newChar({ id: 'ca', name: 'A', base: 'sw' }));
+  const b = w.addPlayer('b', newChar({ id: 'cb', name: 'B', base: 'mg' }));
+  const [ore, fish] = [Object.keys(D.MATS).find((k) => k.startsWith('ore')), Object.keys(D.MATS).find((k) => k.startsWith('fish'))];
+  a.char.mats = { [ore]: 20 }; b.char.mats = { [fish]: 5 };
+  w.command('a', { t: 'trade', act: 'open', to: 'b' });
+  assert.match(w.command('a', { t: 'trade', act: 'cons', id: 'm:' + fish, n: 1 }), /가진 것만/);
+  assert.strictEqual(w.command('a', { t: 'trade', act: 'cons', id: 'm:nope', n: 1 }), null);
+  w.command('a', { t: 'trade', act: 'cons', id: 'm:' + ore, n: 15 });
+  w.command('b', { t: 'trade', act: 'cons', id: 'm:' + fish, n: 99 });
+  assert.deepStrictEqual(w.tradeView(a).tc, { ['m:' + fish]: 5 });
+  w.command('a', { t: 'trade', act: 'ok' }); w.command('b', { t: 'trade', act: 'ok' });
+  assert.strictEqual(a.char.mats[ore], 5);
+  assert.strictEqual(b.char.mats[ore], 15);
+  assert.strictEqual(a.char.mats[fish], 5);
+  assert.ok(!b.char.mats[fish], '다 넘긴 재료는 사라짐');
+});

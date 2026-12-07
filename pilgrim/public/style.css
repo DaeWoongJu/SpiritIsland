@@ -365,3 +365,7 @@ input.vol { width: 110px; accent-color: #ffc860; vertical-align: middle; }
 .tk-wrap .st-grid { flex: 1; min-width: 0; margin-top: 0; }
 .tk-sel { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .st-card.sel { outline: 3px solid #e0a030; }
+.tr-crow > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr-crow button.small { padding: 2px 6px; white-space: nowrap; }
+.tr-crow { gap: 3px; }
+.tr-mbox { max-height: 240px; overflow-y: auto; }

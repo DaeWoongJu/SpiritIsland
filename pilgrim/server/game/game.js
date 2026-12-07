@@ -80,6 +80,13 @@ function segCircle(ax, ay, bx, by, cx, cy, r) {
 /** 채집 숙련도 (캔 횟수로 오름) */
 /** 채집 숙련도: 쓸수록 오름 (깊은 지역 · 희귀 채집일수록 숙련 경험이 많아요) */
 const GLV_MAX = 50;
+/** 교환에 올릴 수 있는 것: 만든 것(cons) 또는 재료('m:재료id') → [담긴 곳, 키] */
+function tradeBag(ch, id) {
+  id = String(id || '');
+  if (id.startsWith('m:')) { const k = id.slice(2); if (!D.MATS[k]) return [null]; ch.mats = ch.mats || {}; return [ch.mats, k]; }
+  if (!D.CONS[id]) return [null];
+  ch.cons = ch.cons || {}; return [ch.cons, id];
+}
 function gatherLv(ch, k) { return Math.min(GLV_MAX, 1 + Math.floor(Math.sqrt((ch.glv?.[k] || 0) / 2))); }
 function glvNext(lv) { return 2 * lv * lv; }
 /** 제작 재료 묶음: 'herb2' = 2장 약초 아무거나 (지역 약초 · 옛 약초, 희귀는 2개 몫) */
@@ -303,13 +310,13 @@ class World {
       }
       case 'remove': tr.items[p.id] = mine.filter((u) => u !== c.uid); break;
       case 'silver': tr.silver[p.id] = clamp(Math.floor(Number(c.n) || 0), 0, p.char.silver); break;
-      case 'cons': { // 먹을 것 · 주문서 · 영약 (만든 것) 올리기: n 개로 맞춤, 0 이면 내림
-        const C = D.CONS[c.id];
-        if (!C) return null;
-        const have = (p.char.cons || {})[c.id] || 0, n = clamp(Math.floor(Number(c.n) || 0), 0, have);
+      case 'cons': { // 먹을 것 · 주문서 · 영약 (만든 것) · 재료('m:id') 올리기: n 개로 맞춤, 0 이면 내림
+        const [bag, key] = tradeBag(p.char, c.id);
+        if (!bag) return null;
+        const have = bag[key] || 0, n = clamp(Math.floor(Number(c.n) || 0), 0, have);
         if (!have) return '가진 것만 올릴 수 있어요.';
         const mc = tr.cons[p.id];
-        if (n) { if (!mc[c.id] && Object.keys(mc).length >= 8) return '한 번에 8가지까지 올릴 수 있어요.'; mc[c.id] = n; } else delete mc[c.id];
+        if (n) { if (!mc[c.id] && Object.keys(mc).length >= 12) return '한 번에 12가지까지 올릴 수 있어요.'; mc[c.id] = n; } else delete mc[c.id];
         break;
       }
       case 'ok': {
@@ -337,14 +344,14 @@ class World {
       return null;
     }
     const bad = (q, give, get) => q.char.inv.length - give.length + get.length > invMax(q.char) ? `${q.name}님의 가방이 가득 차요.` : q.char.silver < tr.silver[q.id] ? `${q.name}님의 실버가 부족해요.` : null;
-    const consBad = (q) => Object.entries(tr.cons[q.id] || {}).some(([id, n]) => ((q.char.cons || {})[id] || 0) < n) ? `${q.name}님이 올린 물건이 모자라요.` : null;
+    const consBad = (q) => Object.entries(tr.cons[q.id] || {}).some(([id, n]) => { const [bg, k] = tradeBag(q.char, id); return !bg || (bg[k] || 0) < n; }) ? `${q.name}님이 올린 물건이 모자라요.` : null;
     const err = bad(A, ga, gb) || bad(B, gb, ga) || consBad(A) || consBad(B);
     if (err) { tr.ok = {}; A.dirty = B.dirty = true; this.note(A, err, 'bad'); this.note(B, err, 'bad'); return null; }
     A.char.inv = A.char.inv.filter((x) => !ga.includes(x)).concat(gb);
     B.char.inv = B.char.inv.filter((x) => !gb.includes(x)).concat(ga);
     const sa = tr.silver[A.id], sb = tr.silver[B.id];
     A.char.silver += sb - sa; B.char.silver += sa - sb;
-    const moveCons = (from, to) => { for (const [id, n] of Object.entries(tr.cons[from.id] || {})) { from.char.cons[id] -= n; if (from.char.cons[id] <= 0) delete from.char.cons[id]; to.char.cons = to.char.cons || {}; to.char.cons[id] = (to.char.cons[id] || 0) + n; } };
+    const moveCons = (from, to) => { for (const [id, n] of Object.entries(tr.cons[from.id] || {})) { const [fb, k] = tradeBag(from.char, id), [tb] = tradeBag(to.char, id); fb[k] -= n; if (fb[k] <= 0) delete fb[k]; tb[k] = (tb[k] || 0) + n; } };
     moveCons(A, B); moveCons(B, A);
     this.trades = this.trades.filter((t) => t !== tr);
     for (const q of [A, B]) { q.dirty = true; this.note(q, '🤝 교환을 마쳤어요!', 'loot2'); }

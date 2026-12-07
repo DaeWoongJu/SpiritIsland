@@ -456,6 +456,7 @@ wss.on('connection', (ws) => {
         if (msg.ownAll) { for (const [slot, items] of Object.entries(D.STYLE.items)) for (const k of Object.keys(items)) wp.char.owned = [...new Set([...(wp.char.owned || []), slot + ':' + k])]; }
         if (msg.medals) wp.char.medals = (wp.char.medals || 0) + msg.medals;
         if (msg.tokens) wp.char.tokens = (wp.char.tokens || 0) + msg.tokens;
+        if (msg.mats) for (const [k, n] of Object.entries(msg.mats)) if (D.MATS[k]) wp.char.mats[k] = (wp.char.mats[k] || 0) + n;
         if (msg.mount) { wp.char.mounts = [...new Set([...(wp.char.mounts || []), msg.mount])]; wp.char.mount = msg.mount; }
         if (msg.wb) { const W = room.world.wb; if (W) { W.next = room.world.time + msg.wb; W.warned = {}; } }
         if (msg.dgopen) { const z = room.world.zone(wp.zone); if (z.map.dungeon) { const g = room.world.dg(z); for (const d of z.map.dungeon.doors) g.open[d.id] = 1; } }

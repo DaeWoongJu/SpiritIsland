@@ -760,7 +760,7 @@ function openWin(k) {
   if (app.wins[k]) { renderWin(k); return; }
   if (k === 'shop' && !app.wins.inv) openWin('inv');
   const w = document.createElement('div');
-  w.className = 'win panel' + (['skill', 'master', 'map', 'style', 'craft', 'medal', 'play'].includes(k) ? ' wide' : '');
+  w.className = 'win panel' + (['skill', 'master', 'map', 'style', 'craft', 'medal', 'play', 'trade'].includes(k) ? ' wide' : '');
   w.innerHTML = `<div class="wh">${WIN_TITLES[k]}<button class="x small">✕</button></div><div class="wb"></div>`;
   const [x, y] = WIN_POS[k];
   w.style.left = (x < 0 ? window.innerWidth - 420 : Math.min(x, window.innerWidth - 400)) + 'px';
@@ -929,14 +929,18 @@ function winTrade() {
   if (!tr) return '<p class="hint">교환이 끝났어요.</p>';
   const cells = (list, mine) => (list.length ? list.map((it) => `<div class="cell r${it.rarity}" ${mine ? `data-tr-rm="${it.uid}"` : ''} data-tip="item:${it.uid}">${it.icon}</div>`).join('') : '<span class="hint">비어 있어요</span>');
   const C = app.cat.cons, have = app.sheet.cons || {};
-  const consList = (o) => Object.entries(o || {}).map(([id, n]) => `<span class="tr-cons" title="${esc(C[id]?.desc || '')}">${C[id]?.icon || '📦'} ${esc(C[id]?.name || id)} ×${n}</span>`).join('');
+  const MT = app.cat.mats || {}, info = (id) => (id.startsWith('m:') ? MT[id.slice(2)] : C[id]) || {};
+  const consList = (o) => Object.entries(o || {}).map(([id, n]) => { const I = info(id); return `<span class="tr-cons" title="${esc(I.desc || '')}">${I.icon || '📦'} ${esc(I.name || id)} ×${n}</span>`; }).join('');
+  const myMats = Object.entries(app.sheet.mats || {}).filter(([id, n]) => n > 0 && MT[id]).map(([id, n]) => { const key = 'm:' + id, up = (tr.mc || {})[key] || 0, b = (v, t, on) => `<button class="small" data-trc="${key}" data-n="${v}" ${on ? '' : 'disabled'}>${t}</button>`;
+    return `<div class="tr-crow"><span>${MT[id].icon} ${esc(MT[id].name)} <span class="hint">(${n})</span></span>${b(Math.max(0, up - 10), '－10', up)}${b(up - 1, '－', up)}<b>${up}</b>${b(up + 1, '＋', up < n)}${b(Math.min(n, up + 10), '＋10', up < n)}${b(n, '전부', up < n)}</div>`; }).join('');
   const myCons = Object.entries(have).filter(([id, n]) => n > 0 && C[id]).map(([id, n]) => { const up = (tr.mc || {})[id] || 0; return `<div class="tr-crow"><span title="${esc(C[id].desc)}">${C[id].icon} ${esc(C[id].name)} <span class="hint">(${n})</span></span><button class="small" data-trc="${id}" data-n="${up - 1}" ${up ? '' : 'disabled'}>－</button><b>${up}</b><button class="small" data-trc="${id}" data-n="${up + 1}" ${up < n ? '' : 'disabled'}>＋</button></div>`; }).join('');
-  return `<p class="hint">가방(I)에서 아이템을 누르면 교환에 올라가요. 만든 요리 · 주문서 · 영약은 아래 「올리기」에서 개수를 정해요. 둘 다 <b>확인</b>을 누르면 맞바꿔요. 무엇이든 바뀌면 확인이 풀려요.</p>
+  return `<p class="hint">가방(I)에서 아이템을 누르면 교환에 올라가요. 만든 요리 · 주문서 · 영약과 광석 · 물고기 같은 재료는 아래 「올리기」에서 개수를 정해요. 둘 다 <b>확인</b>을 누르면 맞바꿔요. 무엇이든 바뀌면 확인이 풀려요.</p>
     <div class="tr-cols">
       <div class="tr-col ${tr.myOk ? 'ok' : ''}"><b>나 ${tr.myOk ? '✅' : ''}</b><div class="grid tr-grid">${cells(tr.mine, true)}</div>
         <div class="tr-cl">${consList(tr.mc)}</div>
         <div class="tr-silver">🪙 <input type="number" min="0" max="${app.sheet.silver}" value="${tr.ms}" id="tr-silver"> <button class="small" data-tr-silver>올리기</button></div>
-        ${myCons ? `<details class="tr-cbox" ${app.trConsOpen ? 'open' : ''}><summary>🍱 요리 · 📃 주문서 · 🧪 영약 올리기</summary>${myCons}</details>` : ''}</div>
+        ${myCons ? `<details class="tr-cbox" ${app.trConsOpen ? 'open' : ''}><summary>🍱 요리 · 📃 주문서 · 🧪 영약 올리기</summary>${myCons}</details>` : ''}
+        ${myMats ? `<details class="tr-cbox tr-mbox" ${app.trMatsOpen ? 'open' : ''}><summary>⛏ 재료 올리기 (광석 · 물고기 · 약초 · 나무…)</summary>${myMats}</details>` : ''}</div>
       <div class="tr-col ${tr.theirOk ? 'ok' : ''}"><b>${esc(tr.with)} ${tr.theirOk ? '✅' : ''}</b><div class="grid tr-grid">${cells(tr.theirs, false)}</div>
         <div class="tr-cl">${consList(tr.tc)}</div>
         <div class="tr-silver">🪙 ${tr.ts.toLocaleString()} 실버</div></div>
@@ -1196,8 +1200,9 @@ function bindWin(k, body) {
   for (const b of body.querySelectorAll('[data-adv]')) b.onclick = () => { const c = clsOf(b.dataset.adv); if (app.sheet.canAdvance && confirm(`「${c.name}」(으)로 전직할까요? 되돌릴 수 없어요.`)) { cmd({ t: 'advance', cls: b.dataset.adv }); closeWin('master'); } };
   if (k === 'trade') {
     for (const b of body.querySelectorAll('[data-tr-rm]')) b.onclick = () => { cmd({ t: 'trade', act: 'remove', uid: b.dataset.trRm }); hideTip(); };
-    for (const b of body.querySelectorAll('[data-trc]')) b.onclick = () => { app.trConsOpen = true; cmd({ t: 'trade', act: 'cons', id: b.dataset.trc, n: Number(b.dataset.n) }); };
-    const tcb = body.querySelector('.tr-cbox'); if (tcb) tcb.ontoggle = () => { app.trConsOpen = tcb.open; };
+    for (const b of body.querySelectorAll('[data-trc]')) b.onclick = () => { if (b.dataset.trc.startsWith('m:')) app.trMatsOpen = true; else app.trConsOpen = true; cmd({ t: 'trade', act: 'cons', id: b.dataset.trc, n: Number(b.dataset.n) }); };
+    const tcb = body.querySelector('.tr-cbox:not(.tr-mbox)'); if (tcb) tcb.ontoggle = () => { app.trConsOpen = tcb.open; };
+    const tmb = body.querySelector('.tr-mbox'); if (tmb) tmb.ontoggle = () => { app.trMatsOpen = tmb.open; };
     const sv = body.querySelector('[data-tr-silver]'); if (sv) sv.onclick = () => cmd({ t: 'trade', act: 'silver', n: Number($('#tr-silver').value) || 0 });
     const ok = body.querySelector('[data-tr-ok]'); if (ok) ok.onclick = () => cmd({ t: 'trade', act: 'ok' });
     const cc = body.querySelector('[data-tr-cancel]'); if (cc) cc.onclick = () => closeWin('trade');
