@@ -482,11 +482,14 @@ class World {
         const kind = c.k === 'sp' ? 'sp' : 'hp';
         if (p.potCd > this.time) return '물약 재사용 대기 중이에요.';
         // 가진 것 중 가장 좋은 물약부터
-        const P = Object.values(D.POTIONS).filter((x) => x.kind === kind && ch.pots[x.id] > 0).sort((a, b) => b.g - a.g)[0];
+        // 고른 물약이 있으면 그것, 없으면 가진 것 중 가장 좋은 것부터 (엘릭서는 직접 골라야)
+        const pick = c.id && D.POTIONS[c.id] && ch.pots[c.id] > 0 ? D.POTIONS[c.id] : null;
+        const P = pick || Object.values(D.POTIONS).filter((x) => x.kind === kind && ch.pots[x.id] > 0).sort((a, b) => b.rk - a.rk)[0];
         if (!P) return `${kind === 'hp' ? 'HP' : 'SP'} 물약이 없어요. 마을 상점에서 살 수 있어요.`;
         ch.pots[P.id]--;
         p.potCd = this.time + 2;
-        if (kind === 'hp') this.healP(p, p.S.mhp * P.heal + p.char.lv * P.add, z);
+        if (P.kind === 'both') { this.healP(p, p.S.mhp * P.heal + p.char.lv * P.add, z); p.sp = Math.min(p.S.msp, p.sp + p.S.msp * P.heal); this.fx(z, { k: 'sp', id: p.id }); }
+        else if (P.kind === 'hp') this.healP(p, p.S.mhp * P.heal + p.char.lv * P.add, z);
         else { p.sp = Math.min(p.S.msp, p.sp + p.S.msp * P.heal + p.char.lv * P.add); this.fx(z, { k: 'sp', id: p.id }); }
         p.dirty = true;
         return null;

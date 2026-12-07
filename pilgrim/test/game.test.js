@@ -952,3 +952,20 @@ test('일일 임무: 매일 4개, 끝내면 경험치와 별 토큰 · 낮은 �
   M.day = '2000-01-01';
   assert.ok(!w.missions(c).list[0].done);
 });
+
+test('물약: 장마다 작은 · 중간 · 큰 물약과 엘릭서, Q는 가장 좋은 것부터 · 고른 물약 마시기', () => {
+  const { w, p } = setup('sw');
+  run(w, 0.2);
+  const ch = p.char;
+  assert.ok(D.POTIONS.hpm && D.POTIONS.hpl && D.POTIONS.elix1 && D.POTIONS.sp4l);
+  assert.ok(D.POTIONS.hpl.heal > D.POTIONS.hpm.heal && D.POTIONS.hpm.heal > D.POTIONS.hp.heal);
+  ch.silver = 1e6;
+  const shop = D.NPCS.find((n) => n.role === 'shop' && n.z === 0) || D.NPCS.find((n) => n.id === 'shop'); p.x = shop.x; p.y = shop.y + 1.2;
+  for (const k of ['hp', 'hpm', 'hpl', 'elix1']) assert.strictEqual(w.command('a', { t: 'buy', pot: k, n: 1 }), null, k);
+  ch.pots.hp = 1; ch.pots.hpm = 1; ch.pots.hpl = 1;
+  p.hp = 1; w.command('a', { t: 'potion', k: 'hp' });
+  assert.strictEqual(ch.pots.hpl, 0, '큰 물약부터');
+  p.potCd = 0; p.hp = 1; p.sp = 0;
+  w.command('a', { t: 'potion', k: 'hp', id: 'elix1' });
+  assert.ok(p.sp > p.S.msp * 0.8 && ch.pots.elix1 === 0, '엘릭서는 SP도');
+});

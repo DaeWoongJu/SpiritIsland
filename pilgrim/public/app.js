@@ -421,7 +421,7 @@ app.autoPot = (() => { try { return { hp: 40, sp: 25, ...JSON.parse(localStorage
 function setAutoPot(k, v) { app.autoPot[k] = v; try { localStorage.setItem(AUTO_KEY, JSON.stringify(app.autoPot)); } catch { /* 괜찮음 */ } }
 /** 물약 개수 (등급 합계)와 가장 좋은 물약 */
 function potCount(kind) { const s = app.sheet; return Object.values(app.cat.potions).filter((p) => p.kind === kind).reduce((a, p) => a + (s.pots[p.id] || 0), 0); }
-function bestPot(kind) { const s = app.sheet; return Object.values(app.cat.potions).filter((p) => p.kind === kind && s.pots[p.id] > 0).sort((a, b) => b.g - a.g)[0] || app.cat.potions[kind]; }
+function bestPot(kind) { const s = app.sheet; return Object.values(app.cat.potions).filter((p) => p.kind === kind && s.pots[p.id] > 0).sort((a, b) => b.rk - a.rk)[0] || app.cat.potions[kind]; }
 function autoPotion() {
   const me = app.v?.me, s = app.sheet;
   if (!me || !s || me.dead || me.pot > 0 || app.cat.maps[app.zone]?.town) return;
@@ -802,7 +802,7 @@ function bindTips(root) {
       let html = '';
       if (kind === 'skill') html = skillTip(id);
       else if (kind === 'item') { const tr = app.sheet.trade; const it = app.sheet.inv.find((x) => x.uid === id) || Object.values(app.sheet.equip).find((x) => x && x.uid === id) || tr?.theirs.find((x) => x.uid === id) || (app.sheet.shop || []).find((x) => x.uid === id); if (it) html = itemTip(it, !Object.values(app.sheet.equip).includes(it)) + (tr ? '<div class="hint">클릭: 교환에 올리기 / 내리기</div>' : app.wins.shop ? '<div class="hint">클릭: 착용 · 우클릭: 팔기</div>' : '<div class="hint">클릭: 착용 / 벗기 · 우클릭: 버리기</div>'); }
-      else if (kind === 'pot') { const list = Object.values(app.cat.potions).filter((p) => p.kind === id && app.sheet.pots[p.id] > 0).sort((a, b) => b.g - a.g); html = list.length ? list.map((p) => `<div class="tn">${p.icon} ${p.name} × ${app.sheet.pots[p.id]}</div><div class="hint">${p.desc}</div>`).join('') + '<div class="hint">좋은 물약부터 먼저 써요</div>' : '<div>물약이 없어요. 마을 상인에게서 사세요.</div>'; }
+      else if (kind === 'pot') { const list = Object.values(app.cat.potions).filter((p) => p.kind === id && app.sheet.pots[p.id] > 0).sort((a, b) => b.rk - a.rk); html = list.length ? list.map((p) => `<div class="tn">${p.icon} ${p.name} × ${app.sheet.pots[p.id]}</div><div class="hint">${p.desc}</div>`).join('') + '<div class="hint">좋은 물약부터 먼저 써요</div>' : '<div>물약이 없어요. 마을 상인에게서 사세요.</div>'; }
       else if (kind === 'stat') html = `<div class="tn">${app.cat.statNames[id]}</div><div>${app.cat.statDesc[id]}</div>`;
       showTip(html, e);
     };
@@ -842,7 +842,7 @@ function winInv() {
     const it = sorted[i];
     cells.push(it ? `<div class="cell r${it.rarity}" data-item="${it.uid}" data-tip="item:${it.uid}">${it.icon}${it.lv > s.lv ? `<span class="lvreq">${it.lv}</span>` : ''}</div>` : '<div class="cell"></div>');
   }
-  return `<div class="money"><span>🪙 ${s.silver.toLocaleString()} 실버</span><span data-tip="pot:hp">${bestPot('hp').icon} ${potCount('hp')}</span><span data-tip="pot:sp">${bestPot('sp').icon} ${potCount('sp')}</span><span title="별조각: 장비 강화 재료">💠 ${s.shards}</span><span title="이벤트 코인">🎟 ${s.evc}</span><span title="훈장: 의뢰 · 이벤트 보스 보상, 훈장 상인에게서 써요">🎖 ${s.medals || 0}</span><span class="hint">${s.inv.length}/${s.bag || app.cat.consts.invMax}</span></div>
+  return `<div class="money"><span>🪙 ${s.silver.toLocaleString()} 실버</span><span data-tip="pot:hp">${bestPot('hp').icon} ${potCount('hp')}</span><span data-tip="pot:sp">${bestPot('sp').icon} ${potCount('sp')}</span><span title="별조각: 장비 강화 재료">💠 ${s.shards}</span><span title="이벤트 코인">🎟 ${s.evc}</span><span title="훈장: 의뢰 · 이벤트 보스 보상, 훈장 상인에게서 써요">🎖 ${s.medals || 0}</span><span class="hint">${s.inv.length}/${s.bag || app.cat.consts.invMax}</span></div><div class="potrow">${Object.values(app.cat.potions).filter((p) => s.pots[p.id] > 0).sort((a, b) => a.kind.localeCompare(b.kind) || a.rk - b.rk).map((p) => `<button class="potb" data-usepot="${p.id}" title="${esc(p.name)} — ${esc(p.desc)} (눌러서 마시기)">${p.icon}<i>${p.size === 'l' ? '大' : p.size === 'm' ? '中' : p.size === 'x' ? '✦' : '小'}</i><b>${s.pots[p.id]}</b></button>`).join('') || '<span class="hint">물약이 없어요</span>'}</div>
     <div class="inv" style="margin-top:8px">${cells.join('')}</div>
     <p class="hint">${app.wins.bank ? '창고가 열려 있어요: 아이템을 누르면 창고에 맡겨요.' : `아이템을 누르면 착용해요. ${app.wins.shop ? '상점이 열려 있으면 우클릭으로 팔 수 있어요.' : '우클릭하면 버려요.'}`}</p>`;
 }
@@ -1026,7 +1026,7 @@ function winCraft() {
 function winShop() {
   const s = app.sheet;
   if (!s.shop) return '<p>상인 곁으로 가세요.</p>';
-  const here = Object.values(app.cat.potions).filter((p) => p.town === app.v.z);
+  const here = Object.values(app.cat.potions).filter((p) => p.town === app.v.z).sort((a, b) => a.kind.localeCompare(b.kind) || a.rk - b.rk);
   const pots = here.map((p) => `<div class="shop-item"><span class="ic">${p.icon}</span><span class="nm">${p.name} <span class="hint">🪙${p.price.toLocaleString()} · ${esc(p.desc)}</span></span><button class="small" data-buypot="${p.id}" data-n="1">1개</button><button class="small" data-buypot="${p.id}" data-n="10">10개</button></div>`).join('');
   const sum = (it) => Object.entries(it.s).map(([k, v]) => `${app.cat.bonusNames[k] || k} +${v}`).slice(0, 4).join(' · ');
   const gear = s.shop.map((g) => `<div class="shop-item" data-tip="item:${g.uid}"><span class="ic">${g.icon}</span><span class="nm tc${g.rarity}">${esc(g.name)} <span class="hint">Lv.${g.lv} · ${esc(sum(g))}</span></span><b class="hint">🪙${g.cost.toLocaleString()}</b><button class="small" data-buy="${g.uid}">사기</button></div>`).join('');
@@ -1111,6 +1111,7 @@ function bindWin(k, body) {
   for (const b of body.querySelectorAll('[data-learn]')) b.onclick = () => { cmd({ t: 'learnProf', k: b.dataset.learn }); Sound.play('buff'); };
   for (const b of body.querySelectorAll('[data-forget]')) b.onclick = () => { if (confirm('이 기술을 잊을까요? 레벨도 사라져요.')) cmd({ t: 'forgetProf', k: b.dataset.forget }); };
   for (const b of body.querySelectorAll('[data-craft]')) b.onclick = () => { cmd({ t: 'craft', id: b.dataset.craft, n: Number(b.dataset.n) || 1 }); Sound.play('buff'); };
+  for (const b of body.querySelectorAll('[data-usepot]')) b.onclick = () => { const P = app.cat.potions[b.dataset.usepot]; cmd({ t: 'potion', k: P.kind === 'sp' ? 'sp' : 'hp', id: P.id }); Sound.play('potion'); };
   for (const b of body.querySelectorAll('[data-use]')) b.onclick = () => { cmd({ t: 'useCons', id: b.dataset.use }); Sound.play('potion'); };
   for (const b of body.querySelectorAll('[data-ctab]')) b.onclick = () => { app.craftTab = b.dataset.ctab; renderWin('craft'); };
   for (const b of body.querySelectorAll('[data-sellall]')) b.onclick = () => { if (confirm('정말 한꺼번에 팔까요?')) { cmd({ t: 'sellAll', rarity: Number(b.dataset.sellall) }); Sound.play('coin'); } };

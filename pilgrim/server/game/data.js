@@ -949,7 +949,17 @@ const POTIONS = {
   hp4: { kind: 'hp', g: 4, town: 20, name: '구름 HP 물약', icon: '🍰', price: 1100, heal: 0.72, add: 20 },
   sp4: { kind: 'sp', g: 4, town: 20, name: '별사탕 SP 물약', icon: '🍬', price: 1200, heal: 0.76, add: 8 },
 };
-for (const [k, p] of Object.entries(POTIONS)) { p.id = k; p.desc = `최대 ${p.kind === 'hp' ? 'HP' : 'SP'}의 ${Math.round(p.heal * 100)}%(+레벨×${p.add})를 회복합니다. 재사용 2초.`; }
+// 같은 장 안에서도 크기가 셋: 작은(기본) · 중간 · 큰 물약 — 비쌀수록 많이 채워요
+for (const base of Object.values({ ...POTIONS })) {
+  for (const [sz, nm, hk, ak, pk, lvReq] of [['m', '중간 ', 0.14, 1.6, 2.6, 0], ['l', '큰 ', 0.26, 2.4, 6, 0]]) {
+    const k = (base.g > 1 ? base.kind + base.g : base.kind) + sz;
+    POTIONS[k] = { ...base, size: sz, name: nm + base.name, price: Math.round(base.price * pk), heal: Math.min(0.98, base.heal + hk), add: Math.round(base.add * ak), lvReq };
+  }
+}
+// 엘릭서: HP · SP를 한 번에 거의 다 채움 (아주 비쌈, 장마다 하나)
+for (const g of [1, 2, 3, 4]) POTIONS['elix' + g] = { kind: 'both', g, town: [0, 8, 14, 20][g - 1], size: 'x', name: ['새벽 엘릭서', '달빛 엘릭서', '산호 엘릭서', '별빛 엘릭서'][g - 1], icon: '🧪', price: [400, 2400, 7000, 16000][g - 1], heal: 0.9, add: 30 * g };
+for (const p of Object.values(POTIONS)) p.rk = p.g * 10 + ({ m: 1, l: 2, x: 3 }[p.size] || 0);
+for (const [k, p] of Object.entries(POTIONS)) { p.id = k; p.desc = p.kind === 'both' ? `HP · SP를 모두 ${Math.round(p.heal * 100)}% 회복합니다. 재사용 2초.` : `최대 ${p.kind === 'hp' ? 'HP' : 'SP'}의 ${Math.round(p.heal * 100)}%(+레벨×${p.add})를 회복합니다. 재사용 2초.`; }
 /** 장(1~4) 의 물약 이름 */
 const potKey = (kind, g) => (g > 1 ? kind + g : kind);
 // 별조각으로 장비 강화 (+1 ~ +10): 성공 확률

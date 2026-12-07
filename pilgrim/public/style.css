@@ -315,3 +315,7 @@ input.vol { width: 110px; accent-color: #ffc860; vertical-align: middle; }
 .char.orphan { opacity: 0.8; border-style: dashed; }
 .mis-box { margin-top: 6px; padding: 4px 7px; border-radius: 8px; background: rgba(40, 60, 90, 0.45); border: 1px solid rgba(140, 190, 255, 0.3); }
 .mis-win h4 { margin: 4px 0 6px; }
+.potrow { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 6px; }
+.potb { position: relative; padding: 3px 6px; font-size: 18px; min-width: 44px; }
+.potb i { position: absolute; left: 2px; top: 0; font-size: 9px; font-style: normal; color: #ffe0a0; }
+.potb b { font-size: 11px; margin-left: 2px; }
