@@ -307,3 +307,9 @@ h3 { color: var(--gold2); font-size: 1.2em; }
 #bosscard .bc-lv { color: #ffd0a0; font-size: 18px; margin-top: 6px; text-shadow: 0 2px 4px #000; }
 @keyframes bosscard { 0% { opacity: 0; transform: scale(1.6); letter-spacing: 30px; } 12% { opacity: 1; transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: scale(0.96); } }
 input.vol { width: 110px; accent-color: #ffc860; vertical-align: middle; }
+.login { max-width: 420px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+.login .field input { width: 100%; }
+.login-btns { display: flex; gap: 8px; }
+.login-btns button { flex: 1; }
+.orphan-head { margin: 10px 2px 4px; font-size: 12px; }
+.char.orphan { opacity: 0.8; border-style: dashed; }

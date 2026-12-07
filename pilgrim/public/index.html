@@ -19,9 +19,16 @@
         <h1>별빛 순례자</h1>
         <p class="sub">둘이서 떠나는 쿼터뷰 액션 RPG · 클래스를 쌓아 나만의 순례자를 키워 보세요</p>
       </div>
-      <div class="home-grid">
+      <div id="login" class="panel login hidden">
+        <h3>🔑 내 계정으로 들어가기</h3>
+        <p class="hint">계정마다 자기가 키운 캐릭터만 보여요. 친구는 자기 계정을 따로 만들어 주세요.</p>
+        <label class="field">아이디 <input id="lg-id" maxlength="16" autocomplete="username" placeholder="2~16자"></label>
+        <label class="field">비밀번호 <input id="lg-pw" type="password" maxlength="64" autocomplete="current-password" placeholder="4자 이상"></label>
+        <div class="login-btns"><button id="lg-login" class="primary big">들어가기</button><button id="lg-reg">새 계정 만들기</button></div>
+      </div>
+      <div class="home-grid" id="home-grid">
         <div class="panel">
-          <div class="panel-head"><h3>내 캐릭터</h3><button id="btn-new" class="small primary">＋ 새 캐릭터</button></div>
+          <div class="panel-head"><h3>내 캐릭터 <span id="acc-name" class="hint"></span></h3><button id="btn-logout" class="small">로그아웃</button><button id="btn-new" class="small primary">＋ 새 캐릭터</button></div>
           <div id="char-list" class="char-list"></div>
         </div>
         <div class="panel">

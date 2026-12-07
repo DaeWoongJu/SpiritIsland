@@ -23,7 +23,7 @@ const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 // ───────────── 캐릭터 저장 ─────────────
 const Chars = {
   file: (id) => path.join(SAVE_DIR, id + '.json'),
-  load(id) { if (!ID_RE.test(String(id))) return null; try { return JSON.parse(fs.readFileSync(this.file(id), 'utf8')); } catch { return null; } },
+  load(id) { if (!ID_RE.test(String(id)) || String(id).startsWith('_')) return null; try { return JSON.parse(fs.readFileSync(this.file(id), 'utf8')); } catch { return null; } },
   save(c) {
     if (!c || !ID_RE.test(c.id)) return;
     try {
@@ -33,20 +33,52 @@ const Chars = {
       fs.renameSync(tmp, this.file(c.id));
     } catch (e) { console.error('[저장 실패]', e.message); }
   },
-  remove(id) { if (ID_RE.test(String(id))) try { fs.unlinkSync(this.file(id)); } catch { /* 없음 */ } },
-  list() {
+  remove(id) { if (ID_RE.test(String(id)) && !String(id).startsWith('_')) try { fs.unlinkSync(this.file(id)); } catch { /* 없음 */ } },
+  list(owner) {
     let names = [];
-    try { names = fs.readdirSync(SAVE_DIR).filter((f) => f.endsWith('.json')); } catch { return []; }
+    try { names = fs.readdirSync(SAVE_DIR).filter((f) => f.endsWith('.json') && !f.startsWith('_')); } catch { return []; }
     const out = [];
     for (const f of names) {
       try {
         const c = JSON.parse(fs.readFileSync(path.join(SAVE_DIR, f), 'utf8'));
         if (c.isBot) continue;
-        out.push({ id: c.id, name: c.name, base: c.base, lv: c.lv, look: c.look, classes: c.classes.map((x) => x.id), zone: c.zone, savedAt: c.savedAt || 0, cleared: !!c.cleared });
+        if (owner !== undefined && (c.owner || null) !== owner) continue;
+        out.push({ id: c.id, owner: c.owner || null, name: c.name, base: c.base, lv: c.lv, look: c.look, classes: c.classes.map((x) => x.id), zone: c.zone, savedAt: c.savedAt || 0, cleared: !!c.cleared });
       } catch { /* 깨진 파일 무시 */ }
     }
     return out.sort((a, b) => b.savedAt - a.savedAt);
   },
+};
+
+// ───────────── 계정 (아이디 · 비밀번호): 각자 키운 캐릭터는 각자에게만 보여요 ─────────────
+const ACC_RE = /^[A-Za-z0-9_가-힣]{2,16}$/;
+const Accounts = {
+  file: () => path.join(SAVE_DIR, '_accounts.json'),
+  data: null,
+  load() { if (!this.data) { try { this.data = JSON.parse(fs.readFileSync(this.file(), 'utf8')); } catch { this.data = { users: {}, tokens: {} }; } } return this.data; },
+  save() { try { fs.mkdirSync(SAVE_DIR, { recursive: true }); const tmp = this.file() + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(this.data)); fs.renameSync(tmp, this.file()); } catch (e) { console.error('[계정 저장 실패]', e.message); } },
+  hash: (pw, salt) => crypto.scryptSync(String(pw), salt, 32).toString('hex'),
+  key: (id) => String(id).toLowerCase(),
+  register(id, pw) {
+    const d = this.load();
+    if (!ACC_RE.test(String(id || ''))) return { err: '아이디는 2~16자 (한글 · 영어 · 숫자 · _) 로 정해 주세요.' };
+    if (String(pw || '').length < 4 || String(pw).length > 64) return { err: '비밀번호는 4자 이상으로 정해 주세요.' };
+    const k = this.key(id);
+    if (d.users[k]) return { err: '이미 있는 아이디예요. 다른 아이디를 써 주세요.' };
+    const salt = crypto.randomBytes(12).toString('hex');
+    d.users[k] = { name: String(id), salt, hash: this.hash(pw, salt), at: Date.now() };
+    return this.issue(k);
+  },
+  login(id, pw) {
+    const d = this.load(), k = this.key(id || ''), u = d.users[k];
+    if (!u) return { err: '없는 아이디예요. 처음이면 [새 계정 만들기]를 눌러 주세요.' };
+    const h = this.hash(pw || '', u.salt);
+    if (!crypto.timingSafeEqual(Buffer.from(h, 'hex'), Buffer.from(u.hash, 'hex'))) return { err: '비밀번호가 맞지 않아요.' };
+    return this.issue(k);
+  },
+  issue(k) { const d = this.load(), tok = crypto.randomBytes(24).toString('hex'); d.tokens[tok] = { k, at: Date.now() }; this.save(); return { acc: k, name: d.users[k].name, auth: tok }; },
+  byToken(tok) { const d = this.load(), t = typeof tok === 'string' && d.tokens[tok]; return t && d.users[t.k] ? { acc: t.k, name: d.users[t.k].name } : null; },
+  logout(tok) { const d = this.load(); if (d.tokens[tok]) { delete d.tokens[tok]; this.save(); } },
 };
 
 // ───────────── 카탈로그 (처음 접속할 때 한 번) ─────────────
@@ -234,6 +266,9 @@ wss.on('connection', (ws) => {
   let room = null;
   let player = null;
   const fail = (msg) => send(ws, { t: 'error', msg });
+  let acc = null; // 로그인한 계정 { acc, name }
+  const mine = (id) => { const c = Chars.load(id); return !!(c && acc && c.owner === acc.acc); };
+  const sendChars = (made) => send(ws, { t: 'chars', chars: acc ? Chars.list(acc.acc) : [], orphans: acc ? Chars.list(null) : [], made });
   const isHost = () => room && player && room.hostId === player.id;
 
   const attach = (r, p) => {
@@ -253,7 +288,9 @@ wss.on('connection', (ws) => {
     switch (msg.t) {
       case 'hello': {
         token = typeof msg.token === 'string' && msg.token.length >= 16 ? msg.token.slice(0, 64) : crypto.randomBytes(16).toString('hex');
-        send(ws, { t: 'welcome', token, chars: Chars.list(), lan: lanAddresses().map((ip) => `http://${ip}:${PORT}`) });
+        const au = Accounts.byToken(msg.auth);
+        if (au) acc = au;
+        send(ws, { t: 'welcome', token, acc: acc ? acc.name : null, chars: acc ? Chars.list(acc.acc) : [], orphans: acc ? Chars.list(null) : [], lan: lanAddresses().map((ip) => `http://${ip}:${PORT}`) });
         const sess = sessions.get(token);
         if (sess && rooms.has(sess.roomCode)) {
           const r = rooms.get(sess.roomCode);
@@ -262,22 +299,43 @@ wss.on('connection', (ws) => {
         }
         break;
       }
-      case 'chars': send(ws, { t: 'chars', chars: Chars.list() }); break;
+      case 'register': case 'login': {
+        const r = msg.t === 'register' ? Accounts.register(msg.id, msg.pw) : Accounts.login(msg.id, msg.pw);
+        if (r.err) return fail(r.err);
+        acc = { acc: r.acc, name: r.name };
+        send(ws, { t: 'authed', acc: r.name, auth: r.auth });
+        sendChars();
+        break;
+      }
+      case 'logout': { if (room) return fail('방에서 먼저 나가 주세요.'); Accounts.logout(msg.auth); acc = null; send(ws, { t: 'authed', acc: null, auth: null }); break; }
+      case 'claim': { // 계정이 생기기 전에 만든 캐릭터를 내 것으로
+        if (!acc) return fail('먼저 로그인해 주세요.');
+        const c = Chars.load(msg.id);
+        if (!c || c.isBot || c.owner) return fail('가져올 수 없는 캐릭터예요.');
+        if (charInUse(c.id)) return fail('지금 사용 중인 캐릭터예요.');
+        c.owner = acc.acc; Chars.save(c);
+        sendChars();
+        break;
+      }
+      case 'chars': sendChars(); break;
       case 'newChar': {
+        if (!acc) return fail('먼저 로그인해 주세요.');
         const name = cleanName(msg.name);
         if (!D.BASE[msg.base]) return fail('클래스를 고르세요.');
         if (Chars.list().some((c) => c.name === name)) return fail('같은 이름의 캐릭터가 이미 있어요.');
         const hex = (v, d) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : d);
         const c = newChar({ id: 'c' + crypto.randomBytes(6).toString('hex'), name, base: msg.base, look: { cloth: hex(msg.look?.cloth, D.BASE[msg.base].color), face: Math.abs(Number(msg.look?.face) | 0) % 5, sex: msg.look?.sex, hs: msg.look?.hs, hc: hex(msg.look?.hc, undefined), ec: hex(msg.look?.ec, undefined) } });
+        c.owner = acc.acc;
         Chars.save(c);
-        send(ws, { t: 'chars', chars: Chars.list(), made: c.id });
+        sendChars(c.id);
         break;
       }
       case 'delChar': {
+        if (!mine(msg.id)) return fail('내 캐릭터만 지울 수 있어요.');
         if (charInUse(msg.id)) return fail('지금 사용 중인 캐릭터는 지울 수 없어요.');
         Chars.remove(msg.id);
         Chars.remove('bot-' + msg.id);
-        send(ws, { t: 'chars', chars: Chars.list() });
+        sendChars();
         break;
       }
       case 'create': case 'solo': {
@@ -285,6 +343,7 @@ wss.on('connection', (ws) => {
         if (room) return fail('이미 방에 있습니다.');
         const c = Chars.load(msg.char);
         if (!c) return fail('캐릭터를 먼저 고르세요.');
+        if (!acc || c.owner !== acc.acc) return fail('내 계정의 캐릭터만 쓸 수 있어요. 로그인을 확인해 주세요.');
         if (charInUse(c.id)) return fail('그 캐릭터는 다른 방에서 쓰고 있어요.');
         const r = newRoom();
         const p = { id: crypto.randomBytes(6).toString('hex'), name: c.name, token, ws: null, charId: c.id };
@@ -303,6 +362,7 @@ wss.on('connection', (ws) => {
         if (!r) return fail('방을 찾을 수 없습니다: ' + code);
         const c = Chars.load(msg.char);
         if (!c) return fail('캐릭터를 먼저 고르세요.');
+        if (!acc || c.owner !== acc.acc) return fail('내 계정의 캐릭터만 쓸 수 있어요. 로그인을 확인해 주세요.');
         if (charInUse(c.id)) return fail('그 캐릭터는 이미 사용 중이에요.');
         const bi = r.players.findIndex((p) => p.bot);
         if (bi < 0 && r.players.length >= MAX_PLAYERS) return fail(`방이 가득 찼습니다 (최대 ${MAX_PLAYERS}명).`);
@@ -326,7 +386,7 @@ wss.on('connection', (ws) => {
           broadcastRoom(room);
         }
         room = null; player = null;
-        send(ws, { t: 'left', chars: Chars.list() });
+        send(ws, { t: 'left', chars: acc ? Chars.list(acc.acc) : [], orphans: acc ? Chars.list(null) : [] });
         break;
       }
       case 'addBot': case 'removeBot': {

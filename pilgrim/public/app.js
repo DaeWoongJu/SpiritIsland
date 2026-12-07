@@ -28,7 +28,7 @@ function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const ws = new WebSocket(`${proto}://${location.host}`);
   app.ws = ws;
-  ws.onopen = () => send({ t: 'hello', token: localStorage.getItem('pilgrim-token') });
+  ws.onopen = () => { let auth = null; try { auth = localStorage.getItem('pilgrim-auth'); } catch { /* 무시 */ } send({ t: 'hello', token: localStorage.getItem('pilgrim-token'), auth }); };
   ws.onmessage = (e) => onMessage(JSON.parse(e.data));
   ws.onclose = () => { toast('서버와 연결이 끊겼어요. 다시 연결하는 중…'); setTimeout(connect, 1500); };
 }
@@ -40,12 +40,18 @@ function onMessage(msg) {
     case 'welcome':
       app.token = msg.token;
       try { localStorage.setItem('pilgrim-token', msg.token); } catch { /* 무시 */ }
-      app.chars = msg.chars;
+      app.chars = msg.chars; app.orphans = msg.orphans || []; app.acc = msg.acc;
       $('#lan').innerHTML = msg.lan.length ? `같은 와이파이 친구 접속 주소: ${msg.lan.map((u) => `<b>${u}</b>`).join(' 또는 ')}` : '';
       if (!app.room) { show('home'); renderChars(); }
       break;
+    case 'authed':
+      app.acc = msg.acc;
+      try { if (msg.auth) localStorage.setItem('pilgrim-auth', msg.auth); else localStorage.removeItem('pilgrim-auth'); } catch { /* 무시 */ }
+      if (!msg.acc) { app.chars = []; app.orphans = []; }
+      renderChars();
+      break;
     case 'chars':
-      app.chars = msg.chars;
+      app.chars = msg.chars; app.orphans = msg.orphans || [];
       if (msg.made) app.pick = msg.made;
       renderChars();
       break;
@@ -58,7 +64,7 @@ function onMessage(msg) {
     case 'tick': onTick(msg.v); break;
     case 'sheet': app.sheet = msg.s; onSheet(); break;
     case 'left':
-      app.room = null; app.started = false; app.v = null; app.sheet = null; app.zone = -1; app.chars = msg.chars || app.chars;
+      app.room = null; app.started = false; app.v = null; app.sheet = null; app.zone = -1; app.chars = msg.chars || app.chars; app.orphans = msg.orphans || app.orphans;
       closeAllWins(); show('home'); renderChars();
       break;
     case 'saved': toast('💾 저장했어요.'); break;
@@ -77,6 +83,11 @@ const baseIcon = (b) => app.cat.base[b]?.icon || '❔';
 
 // ───────────── 첫 화면 ─────────────
 function renderChars() {
+  // 로그인 전에는 계정 창만
+  $('#login').classList.toggle('hidden', !!app.acc);
+  $('#home-grid').classList.toggle('hidden', !app.acc);
+  if (!app.acc) return;
+  $('#acc-name').textContent = `· ${app.acc}`;
   const list = $('#char-list');
   if (!app.chars.length) list.innerHTML = '<div class="empty">아직 캐릭터가 없어요.<br>「＋ 새 캐릭터」로 첫 순례자를 만들어 보세요!</div>';
   else list.innerHTML = app.chars.map((c) => `
@@ -87,7 +98,13 @@ function renderChars() {
       <div class="sub2">📍 ${esc(app.cat.zones[c.zone]?.name || '')}</div></div>
       <button class="del small" data-del="${c.id}" title="지우기">🗑</button>
     </div>`).join('');
-  for (const el of list.querySelectorAll('.char')) el.onclick = (e) => {
+  // 계정이 생기기 전에 만든 캐릭터: 주인이 가져갈 수 있어요
+  if (app.orphans?.length) list.innerHTML += `<div class="orphan-head hint">📦 계정이 생기기 전에 만든 캐릭터 — 내 캐릭터라면 가져오세요 (가져가면 다른 계정에선 안 보여요)</div>` + app.orphans.map((c) => `
+    <div class="char orphan"><div class="face" style="border-color:${c.look.cloth}">${baseIcon(c.base)}</div>
+      <div><div class="nm">${esc(c.name)}</div><div class="sub2">Lv.${c.lv} · ${c.classes.map((x) => clsOf(x).name).join(' → ')}</div></div>
+      <button class="small primary" data-claim="${c.id}">내 것으로</button></div>`).join('');
+  for (const b of list.querySelectorAll('[data-claim]')) b.onclick = (e) => { e.stopPropagation(); const c = app.orphans.find((x) => x.id === b.dataset.claim); if (confirm(`「${c.name}」을(를) 내 계정(${app.acc})으로 가져올까요?`)) send({ t: 'claim', id: c.id }); };
+  for (const el of list.querySelectorAll('.char:not(.orphan)')) el.onclick = (e) => {
     if (e.target.closest('[data-del]')) {
       const c = app.chars.find((x) => x.id === el.dataset.id);
       if (confirm(`「${c.name}」 캐릭터를 정말 지울까요? 되돌릴 수 없어요.`)) send({ t: 'delChar', id: c.id });
@@ -101,6 +118,11 @@ function renderChars() {
   for (const b of document.querySelectorAll('#btn-create, #btn-join, .solo')) b.disabled = !c;
   if (c && list.querySelector('.char.on') === null) renderChars();
 }
+const doAuth = (t) => { const id = $('#lg-id').value.trim(), pw = $('#lg-pw').value; if (!id || !pw) { toast('아이디와 비밀번호를 넣어 주세요.'); return; } send({ t, id, pw }); };
+$('#lg-login').onclick = () => doAuth('login');
+$('#lg-reg').onclick = () => doAuth('register');
+$('#lg-pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') doAuth('login'); });
+$('#btn-logout').onclick = () => { let auth = null; try { auth = localStorage.getItem('pilgrim-auth'); } catch { /* 무시 */ } send({ t: 'logout', auth }); };
 $('#btn-create').onclick = () => send({ t: 'create', char: app.pick });
 $('#btn-join').onclick = () => send({ t: 'join', code: $('#in-code').value, char: app.pick });
 $('#in-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#btn-join').click(); });
