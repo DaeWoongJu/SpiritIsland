@@ -64,33 +64,98 @@ function buildTown(z) {
   };
 }
 
+// 사냥터 모양: 지역마다 길과 지형이 달라요
+//  winding 구불길 · zigzag 지그재그 오르막 · fork 갈림길(가운데 절벽) · ring 고리길(가운데 언덕) · ridges 바위 능선 사이 굽이길 · plaza 가운데 너른 광장
+const LAYOUTS = ['winding', 'zigzag', 'fork', 'ring', 'ridges', 'plaza'];
+const LAYOUT_SIZE = { winding: [1, 2.1, 1.15], zigzag: [1.1, 1.8, 1.3], fork: [1.15, 1.9, 1.1], ring: [1.2, 1.8, 1.05], ridges: [1.05, 2.0, 1.25], plaza: [0.95, 2.3, 1.05] };
+// 사냥터 순서대로 돌아가며 (이웃한 지역은 언제나 모양이 다름) — 첫 사냥터는 쉬운 구불길
+const layoutOf = (z) => z.layout || LAYOUTS[(D.ZONES.filter((x) => !x.town && x.id < z.id).length * 1) % LAYOUTS.length];
 function buildField(z) {
   // 가운데는 사냥터(길 · 몬스터), 양옆은 몬스터가 없는 한적한 들판(채집 · 낚시 · 광물)
-  const cw = z.size[0], w = Math.round(cw * 2.1), h = Math.round(z.size[1] * 1.15);
+  const layout = layoutOf(z), [cwm, wm, hm] = LAYOUT_SIZE[layout];
+  const cw = Math.round(z.size[0] * cwm), w = Math.round(cw * wm), h = Math.round(z.size[1] * hm);
   const r = rng(1000 + z.id * 97);
   const cx = w / 2;
   // 위쪽은 벽으로 막힌 보스 방(던전), 아래쪽은 사냥터. 보스 방은 문(차원문)으로 들어가요
   const arena = { x: cx, y: 15, r: 10 };
   const wallY = arena.y + arena.r + 2.5;
   const gate = { x: cx, y: wallY + 4.5 };
-  // 구불구불한 길: 입구(아래) → 보스 방 문(위)
-  const path = [[cx, h - 1]];
-  const steps = Math.max(6, Math.round(h / 14));
-  for (let i = 1; i < steps; i++) {
-    const y = h - 4 - (i / steps) * (h - 4 - (gate.y + 3));
-    path.push([cx + (r() - 0.5) * cw * 0.55, y]);
-  }
-  path.push([cx, gate.y + 2], [cx, gate.y]);
-
+  // 길: 입구(아래) → 보스 던전 문(위). 모양은 지역마다 달라요
   const props = [];
+  const routes = []; // 그림용 갈래길 (path 말고 더)
+  const theme0 = D.THEMES[z.theme];
+  const big = theme0.prop.filter((k) => PROP_R[k] >= 0.8);
+  const block = (x, y, s = 1) => { const k = big[Math.floor(r() * big.length)] || 'rock'; props.push({ k, x, y, r: (PROP_R[k] || 0.9) * s, s, rot: r() * 6 }); };
+  const yTop = gate.y + 3, yBot = h - 4;
+  let path;
+  if (layout === 'zigzag') {
+    // 좌우로 크게 꺾어 오르는 길 (꺾을 때마다 바위 턱이 길을 나눔)
+    path = [[cx, h - 1], [cx, yBot]];
+    const n = Math.max(4, Math.round((yBot - yTop) / 16));
+    for (let i = 1; i <= n; i++) {
+      const y = yBot - (i / (n + 1)) * (yBot - yTop), side = i % 2 ? -1 : 1;
+      path.push([cx + side * cw * 0.36, y]);
+      // 다음 굽이와 사이를 바위 턱으로 (반대쪽은 열어 둠)
+      if (i < n) { const ry = y - (yBot - yTop) / (n + 1) / 2; for (let x = cx - cw * 0.5; x < cx + cw * 0.5; x += 1.6) if ((side < 0 && x > cx - cw * 0.18) || (side > 0 && x < cx + cw * 0.18)) if (Math.abs(x - (cx - side * cw * 0.36)) > 5) block(x, ry + (r() - 0.5) * 0.6, 0.9 + r() * 0.3); }
+    }
+    path.push([cx, yTop], [cx, gate.y]);
+  } else if (layout === 'fork') {
+    // 가운데 높은 절벽 덩어리를 두고 두 갈래로 갈라졌다가 다시 만남
+    const yS = yBot - (yBot - yTop) * 0.22, yM = yTop + (yBot - yTop) * 0.2, rx = cw * 0.17;
+    const midY2 = (yS + yM) / 2, ry = (yS - yM) / 2 - 3;
+    for (let a = 0; a < Math.PI * 2; a += 0.12) for (let k = 0.15; k <= 1; k += 0.28) block(cx + Math.cos(a) * rx * k, midY2 + Math.sin(a) * ry * k, 1 + r() * 0.4);
+    const L = [[cx, yS], [cx - rx - 6, yS - 6], [cx - rx - 7, midY2], [cx - rx - 6, yM + 6], [cx, yM]];
+    const R = L.map(([x, y]) => [cx + (cx - x), y]);
+    path = [[cx, h - 1], [cx + (r() - 0.5) * 6, yBot - 4], ...L, [cx + (r() - 0.5) * 6, yTop + 4], [cx, yTop], [cx, gate.y]];
+    routes.push(R);
+  } else if (layout === 'ring') {
+    // 가운데 언덕(못 지나감)을 빙 도는 고리길
+    const ccy = (yBot + yTop) / 2, R0 = Math.min(cw * 0.33, (yBot - yTop) * 0.36);
+    for (let a = 0; a < Math.PI * 2; a += 0.1) for (let k = 0; k <= 0.62; k += 0.2) block(cx + Math.cos(a) * R0 * k, ccy + Math.sin(a) * R0 * k, 1.1 + r() * 0.4);
+    const ringPt = (a) => [cx + Math.cos(a) * (R0 + 4.5), ccy + Math.sin(a) * (R0 + 4.5)];
+    const left = [], right = [];
+    for (let a = Math.PI / 2; a <= Math.PI * 1.5 + 0.01; a += Math.PI / 10) left.push(ringPt(a));
+    for (let a = Math.PI / 2; a >= -Math.PI / 2 - 0.01; a -= Math.PI / 10) right.push(ringPt(a));
+    path = [[cx, h - 1], [cx, yBot], ...left, [cx, yTop], [cx, gate.y]];
+    routes.push(right);
+  } else if (layout === 'ridges') {
+    // 가로로 길게 뻗은 바위 능선 사이를 굽이굽이 (틈은 왼쪽 · 오른쪽 번갈아)
+    const n = 3 + (z.id % 2), gapW = 6;
+    path = [[cx, h - 1], [cx, yBot]];
+    for (let i = 1; i <= n; i++) {
+      const y = yBot - (i / (n + 1)) * (yBot - yTop), side = i % 2 ? -1 : 1, gx = cx + side * cw * 0.32;
+      for (let x = 1.5; x < w - 1.5; x += 1.25) if (Math.abs(x - gx) > gapW / 2) block(x, y + Math.sin(x * 0.4) * 0.6, 0.95 + r() * 0.25);
+      path.push([gx, y + 5], [gx, y - 5]);
+    }
+    path.push([cx, yTop], [cx, gate.y]);
+  } else if (layout === 'plaza') {
+    // 가운데 너른 돌 광장 (둘레에 기둥) — 몬스터가 사방에서
+    const ccy = (yBot + yTop) / 2, R0 = Math.min(cw * 0.3, 18);
+    path = [[cx, h - 1], [cx + (r() - 0.5) * 8, ccy + R0 + 6], [cx, ccy + R0], [cx, ccy - R0], [cx + (r() - 0.5) * 8, ccy - R0 - 6], [cx, yTop], [cx, gate.y]];
+    for (let a = 0; a < Math.PI * 2; a += Math.PI / 8) if (Math.abs(Math.sin(a)) < 0.92) props.push({ k: 'pillar', x: cx + Math.cos(a) * R0, y: ccy + Math.sin(a) * R0, r: PROP_R.pillar, s: 1.1, rot: a });
+    routes.push([[cx - R0 * 0.7, ccy], [cx + R0 * 0.7, ccy]]);
+  } else {
+    path = [[cx, h - 1]];
+    const steps = Math.max(6, Math.round(h / 14));
+    for (let i = 1; i < steps; i++) {
+      const y = h - 4 - (i / steps) * (h - 4 - (gate.y + 3));
+      path.push([cx + (r() - 0.5) * cw * 0.55, y]);
+    }
+    path.push([cx, gate.y + 2], [cx, gate.y]);
+  }
+  // 길 위에 놓인 바위는 치움 (길은 언제나 지나갈 수 있게)
+  const dRoute = (x, y) => Math.min(distToPath(path, x, y), ...routes.map((q) => distToPath(q, x, y)));
+  for (let i = props.length - 1; i >= 0; i--) if (dRoute(props[i].x, props[i].y) < props[i].r + 1.6) props.splice(i, 1);
+  const blockedHere = (x, y, pad) => props.some((q) => q.r && Math.hypot(q.x - x, q.y - y) < q.r + pad);
   const spawns = [];
   // 몬스터 무리 자리: 길 옆
   let tries = 0;
   const want = Math.min(30, Math.round((cw * h) / 330)); // 넓은 지역일수록 무리가 많음
   while (spawns.length < want && tries++ < 5000) {
     const x = cx - cw / 2 + 6 + r() * (cw - 12), y = gate.y + 4 + r() * (h - gate.y - 12);
-    const d = distToPath(path, x, y);
+    const d = dRoute(x, y);
     if (d < 3 || d > 13) continue;
+    if (blockedHere(x, y, 3)) continue;
     if (spawns.some((s) => Math.hypot(s.x - x, s.y - y) < 9)) continue;
     if (Math.hypot(x - cx, y - (h - 6)) < 15) continue; // 도착 자리는 안전하게
     spawns.push({ x, y });
@@ -119,14 +184,14 @@ function buildField(z) {
     const k = deco[Math.floor(r() * deco.length)];
     const x = 3 + r() * (w - 6), y = wallY + 2 + r() * (h - wallY - 5);
     if (k === 'lava' && r() < 0.8) continue; // 용암·늪 웅덩이는 드문드문
-    if (distToPath(path, x, y) < 1.2) continue;
+    if (dRoute(x, y) < 1.2) continue;
     props.push({ k, x, y, r: 0, s: 0.8 + r() * 0.6, rot: r() * 6 });
   }
   // 양옆 가장자리에만 큰 소품 몇 개 (지나다니는 데 방해되지 않게)
   for (let i = 0; i < h / 3; i++) {
     const k = edge[Math.floor(r() * edge.length)];
     const left = r() < 0.5, x = left ? 2.5 + r() * 2.5 : w - 2.5 - r() * 2.5, y = wallY + 3 + r() * (h - wallY - 6);
-    if (Math.hypot(x - warp.x, y - warp.y) < 4 || spawns.some((s) => Math.hypot(s.x - x, s.y - y) < 4) || distToPath(path, x, y) < 3.5) continue;
+    if (Math.hypot(x - warp.x, y - warp.y) < 4 || spawns.some((s) => Math.hypot(s.x - x, s.y - y) < 4) || dRoute(x, y) < 3.5) continue;
     const s = 0.8 + r() * 0.5;
     props.push({ k, x, y, r: (PROP_R[k] || 0) * s, s, rot: r() * 6 });
   }
@@ -177,7 +242,7 @@ function buildField(z) {
     const out = []; let t = 0;
     while (out.length < n && t++ < 4000) {
       const x = 5 + r() * (w - 10), y = wallY + 5 + r() * (h - wallY - 12);
-      const d = distToPath(path, x, y);
+      const d = dRoute(x, y);
       if (d < dmin || d > dmax) continue;
       if ([...out, ...spawns, warp].some((q) => Math.hypot(q.x - x, q.y - y) < gap)) continue;
       if (props.some((q) => q.r && Math.hypot(q.x - x, q.y - y) < q.r + 1.6)) continue;
@@ -232,7 +297,7 @@ function buildField(z) {
   }
   const bossName = D.MOBS[z.boss].name;
   return {
-    id: z.id, name: z.name, theme: z.theme, w, h, path, props, spawns, arena, wallY, dungeon, chests, shrines, nodes, gathers, meadow: [mx0, mx1], water,
+    id: z.id, name: z.name, theme: z.theme, layout, routes, w, h, path, props, spawns, arena, wallY, dungeon, chests, shrines, nodes, gathers, meadow: [mx0, mx1], water,
     portals: [
       { id: 'back', x: cx, y: h - 2.2, to: z.id - 1, label: D.ZONES[z.id - 1].name },
       { id: 'boss', x: gate.x, y: gate.y, to: z.id, label: `보스 던전 · ${bossName}`, dungeon: true },
@@ -252,4 +317,4 @@ function inWater(wt, x, y, pad = 0) {
   if (!wt || !wt.k) return false;
   return (wt.seaX && x < wt.seaX + pad && y > (wt.sy || 0) - pad) || wt.circles.some((c) => Math.hypot(c.x - x, c.y - y) < c.r + pad) || (wt.river && distToPath(wt.river, x, y) < wt.rw + pad);
 }
-module.exports = { MAPS, rng, distToPath, PROP_R, inWater };
+module.exports = { MAPS, rng, distToPath, PROP_R, inWater, LAYOUTS };

@@ -256,6 +256,7 @@ function paintGround(map, theme) {
   };
   drawPath(map.path, 4.6, shade(theme.path, 0.85), 0.5);
   drawPath(map.path, 3.4, theme.path, 0.95);
+  for (const q of map.routes || []) { drawPath(q, 4.6, shade(theme.path, 0.85), 0.5); drawPath(q, 3.4, theme.path, 0.95); }
   for (const s of map.side || []) drawPath([[s[0], s[1]], [s[2], s[3]]], 3, theme.path, 0.9);
   // 길 위 자갈
   for (let i = 0; i < map.h * 6; i++) {
@@ -356,8 +357,8 @@ function addFlowers(grp, map, rnd) {
   const mat = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: F.glow ? '#8070c0' : '#5068a0', emissiveIntensity: F.glow ? 0.35 + F.glow : 0.32 });
   const area = map.w * (map.h - (map.dungeon ? map.wallY : 0));
   const nSpike = Math.round(area * 0.9 * F.n), nDaisy = Math.round(area * 0.35 * F.n);
-  const path = map.path || [];
-  const distPath = (x, y) => { let best = 99; for (let i = 1; i < path.length; i++) { const [ax, ay] = path[i - 1], [bx, by] = path[i]; const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy; const t = L ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)) : 0; best = Math.min(best, Math.hypot(x - ax - dx * t, y - ay - dy * t)); } return best; };
+  const paths = [map.path || [], ...(map.routes || [])];
+  const distPath = (x, y) => { let best = 99; for (const path of paths) for (let i = 1; i < path.length; i++) { const [ax, ay] = path[i - 1], [bx, by] = path[i]; const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy; const t = L ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)) : 0; best = Math.min(best, Math.hypot(x - ax - dx * t, y - ay - dy * t)); } return best; };
   const okAt = (x, y) => x > 1 && y > 1 && x < map.w - 1 && y < map.h - 1 && !(map.dungeon && y < map.wallY + 1.2) && distPath(x, y) > (map.town ? 2.4 : 2.3) && !wet(map.water, x, y, 0.6)
     && !(map.arena && !map.dungeon && Math.hypot(map.arena.x - x, map.arena.y - y) < map.arena.r + 1)
     && !map.props.some((p) => p.r > 0.3 && Math.hypot(p.x - x, p.y - y) < p.r + 0.3)
@@ -392,8 +393,8 @@ function addGrass(grp, map, theme, rnd) {
   const n = Math.round(map.w * map.h / 5);
   const mesh = new THREE.InstancedMesh(tuft, new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: GRAD }), n);
   const m4 = new THREE.Matrix4(), c = new THREE.Color(), c0 = new THREE.Color(cols[0]), c1 = new THREE.Color(cols[1]);
-  const path = map.path || [];
-  const distPath = (x, y) => { let best = 99; for (let i = 1; i < path.length; i++) { const [ax, ay] = path[i - 1], [bx, by] = path[i]; const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy; const t = L ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)) : 0; best = Math.min(best, Math.hypot(x - ax - dx * t, y - ay - dy * t)); } return best; };
+  const paths = [map.path || [], ...(map.routes || [])];
+  const distPath = (x, y) => { let best = 99; for (const path of paths) for (let i = 1; i < path.length; i++) { const [ax, ay] = path[i - 1], [bx, by] = path[i]; const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy; const t = L ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)) : 0; best = Math.min(best, Math.hypot(x - ax - dx * t, y - ay - dy * t)); } return best; };
   let k = 0;
   for (let i = 0; i < n * 2 && k < n; i++) {
     const x = rnd() * map.w, y = rnd() * map.h;

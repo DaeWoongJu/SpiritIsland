@@ -691,7 +691,7 @@ function drawMinimap() {
     b.fillStyle = '#0a0810'; b.fillRect(0, 0, 180, 180);
     b.fillStyle = th.ground; b.fillRect(ox, oy, map.w * sc, map.h * sc);
     b.strokeStyle = th.path; b.lineWidth = 3.2 * sc; b.lineCap = 'round'; b.lineJoin = 'round';
-    b.beginPath(); map.path.forEach(([x, y], i) => (i ? b.lineTo(ox + x * sc, oy + y * sc) : b.moveTo(ox + x * sc, oy + y * sc))); b.stroke();
+    for (const pth of [map.path, ...(map.routes || [])]) { b.beginPath(); pth.forEach(([x, y], i) => (i ? b.lineTo(ox + x * sc, oy + y * sc) : b.moveTo(ox + x * sc, oy + y * sc))); b.stroke(); }
     if (map.arena) { b.fillStyle = th.path; b.beginPath(); b.arc(ox + map.arena.x * sc, oy + map.arena.y * sc, map.arena.r * sc, 0, 7); b.fill(); }
     b.fillStyle = '#00000055';
     for (const p of map.props) if (p.r > 0.5) { b.beginPath(); b.arc(ox + p.x * sc, oy + p.y * sc, Math.max(1, p.r * sc), 0, 7); b.fill(); }

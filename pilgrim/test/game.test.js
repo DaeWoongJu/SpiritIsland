@@ -991,3 +991,26 @@ test('캐스팅 스킬: 기를 모은 뒤 나가고, 움직이면 끊긴다 (SP�
   assert.ok(!p.casting && p.sp < 480, '나감');
   assert.ok(m.hp < hp0 || !z.mobs.includes(m), '맞음');
 });
+
+test('사냥터 모양: 지역마다 길과 지형이 다르고, 입구에서 보스 문 · 석상 · 몬스터 자리 · 보물까지 걸어갈 수 있다', () => {
+  const w = new World();
+  const fields = MAPS.filter((m) => !m.town);
+  const kinds = new Set(fields.map((m) => m.layout));
+  assert.ok(kinds.size >= 6, '모양 여섯 가지');
+  for (let i = 1; i < fields.length; i++) if (fields[i].layout === fields[i - 1].layout) assert.fail(`이웃 지역 모양이 같음: ${fields[i].name}`);
+  assert.ok(new Set(fields.map((m) => m.w)).size > 6, '크기도 여러 가지');
+  for (const m of fields) {
+    const z = w.zone(m.id), S = 0.5, W = Math.ceil(m.w / S), H = Math.ceil(m.h / S);
+    const seen = new Uint8Array(W * H), q = [];
+    const [sx, sy] = m.arrive.start;
+    const push = (i, j) => { if (i < 0 || j < 0 || i >= W || j >= H) return; const k = j * W + i; if (seen[k]) return; const x = i * S, y = j * S; if (y < m.wallY + 0.6 || w.blockedAt(z, x, y, 0.45)) return; seen[k] = 1; q.push(k); };
+    push(Math.round(sx / S), Math.round(sy / S));
+    while (q.length) { const k = q.pop(), i = k % W, j = (k / W) | 0; push(i + 1, j); push(i - 1, j); push(i, j + 1); push(i, j - 1); }
+    const ok = (x, y, rad = 1.2) => { for (let dj = -rad; dj <= rad; dj += S) for (let di = -rad; di <= rad; di += S) { const i = Math.round((x + di) / S), j = Math.round((y + dj) / S); if (i >= 0 && j >= 0 && i < W && j < H && seen[j * W + i]) return true; } return false; };
+    const gate = m.portals.find((p) => p.id === 'boss');
+    assert.ok(ok(gate.x, gate.y + 1.5), `${m.name}(${m.layout}) 보스 문`);
+    assert.ok(ok(m.warp.x, m.warp.y + 2), `${m.name} 석상`);
+    for (const s of m.spawns) assert.ok(ok(s.x, s.y, 2), `${m.name} 몬스터 자리 ${s.x | 0},${s.y | 0}`);
+    for (const c of m.chests) assert.ok(ok(c.x, c.y, 1.6), `${m.name} 보물 ${c.id}`);
+  }
+});
