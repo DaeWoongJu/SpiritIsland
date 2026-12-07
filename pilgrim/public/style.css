@@ -306,3 +306,4 @@ h3 { color: var(--gold2); font-size: 1.2em; }
   background: linear-gradient(90deg, transparent, rgba(60, 0, 15, 0.75) 20%, rgba(60, 0, 15, 0.75) 80%, transparent); border-top: 2px solid rgba(255, 80, 100, 0.6); border-bottom: 2px solid rgba(255, 80, 100, 0.6); }
 #bosscard .bc-lv { color: #ffd0a0; font-size: 18px; margin-top: 6px; text-shadow: 0 2px 4px #000; }
 @keyframes bosscard { 0% { opacity: 0; transform: scale(1.6); letter-spacing: 30px; } 12% { opacity: 1; transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: scale(0.96); } }
+input.vol { width: 110px; accent-color: #ffc860; vertical-align: middle; }

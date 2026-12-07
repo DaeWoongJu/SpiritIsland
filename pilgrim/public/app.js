@@ -223,6 +223,16 @@ function unlocked(zid) {
   return party.some((p) => !p.bot && p.mz >= zid) || (party.length > 0 && party.every((p) => p.mz >= zid));
 }
 
+/** 지금 있는 곳에 맞는 배경음악: 마을 · 지역 테마 · 보스 던전 · 보스전 · 미니게임 */
+function musicMood(v) {
+  const map = app.cat.maps[v.z], me = app.local;
+  if (!map) return 'town';
+  if (v.mg) return 'game';
+  if (v.boss && v.boss.eng !== 0 && me && map.wallY && me.y < map.wallY) return 'boss';
+  if (map.dungeon && me && me.y < map.wallY) return 'dungeon';
+  if (v.wb && v.wb.hp && v.wb.z === v.z) return 'boss';
+  return map.theme || 'field';
+}
 function onTick(v) {
   const first = !app.v;
   app.v = v;
@@ -245,6 +255,7 @@ function onTick(v) {
   app.meSpd = v.me.spd;
   W3.update(v, app.you);
   W3.setLocal(app.local);
+  Sound.music(musicMood(v));
   for (const n of v.notes || []) { log(n.text, n.kind); if (n.kind && n.kind.startsWith('loot')) Sound.play(Number(n.kind.slice(4)) >= 2 ? 'rare' : 'pickup'); }
   for (const m of v.msgs || []) { if (m.kind === 'bad' && m.text.startsWith('⚠')) { banner(m.text, 2200); Sound.play('warn'); } else log(m.text, m.kind); }
   const now = performance.now();
@@ -854,7 +865,8 @@ function winMenu() {
   return `<div style="display:flex;flex-direction:column;gap:8px">
     <button data-menu="save">💾 지금 저장하기 <span class="hint">(30초마다 자동 저장)</span></button>
     <button data-menu="guide">📖 게임 방법</button>
-    <button data-menu="sound">${Sound.on ? '🔊 소리 끄기' : '🔇 소리 켜기'}</button>
+    <div class="gfx-row">🎵 배경음악 <button class="small ${Sound.musicOn ? 'primary' : ''}" data-menu="music">${Sound.musicOn ? '켜짐' : '꺼짐'}</button> <input type="range" min="0" max="100" value="${Math.round(Sound.musVol * 100)}" data-vol="music" class="vol"></div>
+    <div class="gfx-row">🔊 효과음 <button class="small ${Sound.on ? 'primary' : ''}" data-menu="sound">${Sound.on ? '켜짐' : '꺼짐'}</button> <input type="range" min="0" max="100" value="${Math.round(Sound.sfxVol * 100)}" data-vol="sfx" class="vol"></div>
     ${['hp', 'sp'].map((k) => `<div class="gfx-row">${k === 'hp' ? '❤️ 자동 HP 물약 (이하)' : '💙 자동 SP 물약 (이하)'} ${[0, 25, 40, 60].map((n) => `<button class="small ${app.autoPot[k] === n ? 'primary' : ''}" data-autopot="${k}" data-n="${n}">${n ? n + '%' : '끔'}</button>`).join('')}</div>`).join('')}
     <div class="gfx-row">🎨 그래픽 ${Object.entries(W3.GFX_MODES).map(([k, n]) => `<button class="small ${W3.gfx === k ? 'primary' : ''}" data-gfx="${k}">${n}</button>`).join('')}</div>
     <button data-menu="invite">👥 방 코드 보기 (${esc(app.room?.code || '')})</button>
@@ -1098,12 +1110,14 @@ function bindWin(k, body) {
     for (const b of body.querySelectorAll('[data-emo]')) b.onclick = () => { cmd({ t: 'emote', e: Number(b.dataset.emo) }); closeWin('emote'); };
   }
   for (const b of body.querySelectorAll('[data-autopot]')) b.onclick = () => { setAutoPot(b.dataset.autopot, Number(b.dataset.n)); renderWin('menu'); };
+  for (const r of body.querySelectorAll('[data-vol]')) { r.oninput = () => Sound.setVol(r.dataset.vol, Number(r.value) / 100); r.onchange = () => { if (r.dataset.vol === 'sfx') Sound.play('hit'); }; }
   for (const b of body.querySelectorAll('[data-gfx]')) b.onclick = () => { W3.setGfx(b.dataset.gfx); renderWin('menu'); };
   for (const b of body.querySelectorAll('[data-menu]')) b.onclick = () => {
     const a = b.dataset.menu;
     if (a === 'save') send({ t: 'save' });
     if (a === 'guide') openGuide();
     if (a === 'sound') { Sound.toggle(); renderWin('menu'); }
+    if (a === 'music') { Sound.toggleMusic(); renderWin('menu'); }
     if (a === 'invite') { closeWin('menu'); $('#btn-copy').click(); toast(`방 코드: ${app.room.code}`); }
     if (a === 'leave') { closeAllWins(); send({ t: 'leave' }); }
   };

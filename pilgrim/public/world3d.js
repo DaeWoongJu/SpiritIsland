@@ -1281,7 +1281,7 @@ function update(v, meId) {
   for (const [id, e] of S.mobs) if (!seenM.has(id)) {
     S.mobs.delete(id);
     if (e.bossFx) { S.dyn.remove(e.bossFx); e.bossFx = null; }
-    e.dying = 0; S.dyingList = S.dyingList || []; S.dyingList.push(e);
+    e.dying = 0; e.id = id; S.dyingList = S.dyingList || []; S.dyingList.push(e);
     if (e.model && e.ctl.die) e.ctl.die();
   }
   // 투사체
@@ -1743,9 +1743,17 @@ function makeBubble() {
 const Snd3 = () => window.Sound;
 function entPos(id) { const e = S.players.get(id); return e ? e.root.position : null; }
 
+const EL_SND = { shield: 'buff', blood: 'hit', wind: 'wind', petal: 'wind', fire: 'fire', ice: 'ice', thunder: 'thunder', shadow: 'dark', focus: 'zap', earth: 'boom', feather: 'wind', rain: 'ice', holy: 'holy', chi: 'buff', talisman: 'holy', star: 'holy' };
+const DIE_SND = { mushroom: 'die_plant', plant: 'die_plant', bunny: 'die_beast', beast: 'die_beast', bird: 'die_beast', bat: 'die_beast', crab: 'die_bone', turtle: 'die_bone', skeleton: 'die_bone', golem: 'die_bone', knight: 'die_bone', ghost: 'die_spirit', queen: 'die_spirit', dragon: 'die_beast', goblin: 'die_beast', ogre: 'die_beast', humanoid: 'die_beast' };
 function effect(f) {
-  const Snd = window.Sound;
-  if (f.el && f.k !== 'dmg' && f.k !== 'combo') { try { elementFx(f); } catch { /* 효과만 빠짐 */ } }
+  // 멀리서 난 소리는 작게
+  const S0 = window.Sound, meE = S.players.get(S.meId);
+  const vd = meE && f.x != null ? Math.max(0.1, Math.min(1, 1.3 - Math.hypot(meE.x - f.x, meE.y - f.y) / 22)) : 1;
+  const Snd = S0 && { play: (n, v = 1) => S0.play(n, v * vd) };
+  if (f.el && f.k !== 'dmg' && f.k !== 'combo') {
+    try { elementFx(f); } catch { /* 효과만 빠짐 */ }
+    const es = EL_SND[EL_STYLE[f.el]]; if (Snd && es && f.k !== 'cast') Snd.play(es, 0.8);
+  }
   switch (f.k) {
     case 'dmg': {
       const mine = f.p === 0; // 몬스터가 맞음
@@ -1763,7 +1771,7 @@ function effect(f) {
       }
       if (byMe) { S.hitStop = Math.max(S.hitStop, f.c ? 0.085 : 0.045); S.shake = Math.max(S.shake, f.c ? 0.3 : 0.17); }
       if (!mine) { const pe = S.players.get(f.t) ? [f.t, S.players.get(f.t)] : [...S.players.entries()].find(([, e]) => Math.abs(e.x - f.x) < 0.4 && Math.abs(e.y - f.y) < 0.4); if (pe) { pe[1].hitT = 0; if (pe[1].model && f.v >= 1) pe[1].ctl.trigger('hit'); if (pe[0] === S.meId) { S.shake = Math.max(S.shake, 0.3); S.hurtT = 0; } } }
-      if (Snd) Snd.play(mine ? (f.c ? 'crit' : 'hit') : 'hurt');
+      if (Snd) Snd.play(mine ? (f.c ? 'crit' : 'hit') : 'hurt', mine && !byMe ? 0.6 : 1);
       break;
     }
     case 'miss': text(f.x, 2.0, f.y, '회피!', '#a0e8ff', { size: 22, life: 0.8, outline: '#10283a' }); break;
@@ -1776,6 +1784,7 @@ function effect(f) {
       break;
     }
     case 'cast': {
+      if (Snd) Snd.play(EL_SND[EL_STYLE[f.el]] === 'fire' ? 'fire' : 'cast', 0.7);
       const e = S.players.get(f.id);
       const x = e ? e.x : f.x, z = e ? e.y : f.y;
       if (f.r) { magicCircle(x, z, 1.5, f.c, 0.75); pillar(x, z, 0.7, 2.6, f.c, 0.45); }
@@ -1849,7 +1858,7 @@ function effect(f) {
       if (Snd) Snd.play('pickup');
       break;
     }
-    case 'die': { burst(f.x, 0.7, f.y, f.boss ? '#ffd060' : '#fff8e0', f.boss ? 50 : 12, f.boss ? 7 : 2.5, { life: f.boss ? 1.4 : 0.6 }); if (f.boss) { S.shake = 0.6; ring(f.x, f.y, 8, '#ffe080', { life: 1.2 }); } if (Snd) Snd.play(f.boss ? 'bossdie' : 'die'); break; }
+    case 'die': { if (!f.boss && Snd) { const dm = S.mobs.get(f.id) || (S.dyingList || []).find((x) => x.id === f.id); const ds = dm && (/jelly|slime|blob/.test(dm.def.id || '') ? 'die_slime' : DIE_SND[dm.def.shape]); if (ds) { Snd.play(ds); f.silent = 1; } } burst(f.x, 0.7, f.y, f.boss ? '#ffd060' : '#fff8e0', f.boss ? 50 : 12, f.boss ? 7 : 2.5, { life: f.boss ? 1.4 : 0.6 }); if (f.boss) { S.shake = 0.6; ring(f.x, f.y, 8, '#ffe080', { life: 1.2 }); } if (Snd && !f.silent) Snd.play(f.boss ? 'bossdie' : 'die'); break; }
     case 'silver': { if (S.meId) burst(f.x, 0.6, f.y, '#f0f0f0', 4, 1.2, { life: 0.5, size: 0.25 }); break; }
     case 'down': { const p = entPos(f.id); if (p) burst(p.x, 0.5, p.z, '#a0a0c0', 15, 2); if (Snd) Snd.play('down'); break; }
     case 'revive': { const p = entPos(f.id); if (p) { ring(p.x, p.z, 2, '#ffffff', { life: 0.9 }); for (let i = 0; i < 20; i++) particle(p.x + (Math.random() - 0.5), 0.2, p.z + (Math.random() - 0.5), '#fff8d0', { vy: 4, grav: -1, life: 1.2 }); } if (Snd) Snd.play('revive'); break; }
