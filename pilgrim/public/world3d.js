@@ -10,7 +10,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { A, loadAll, makeHero, heroSpec, makeMob, propModel, propPieces, toon, GRAD, RARITY_COLORS } from './assets.js';
-import { animCosmetics } from './cosmetics.js';
+import { animCosmetics, splitKey, applyTheme } from './cosmetics.js';
+/** 테마 펫 ('판다~3'): 물들이고 장식 */
+function themedPet(k) { const [bk, th] = splitKey(k); const C = buildCutePet(bk); if (C && th && typeof th === 'object') applyTheme(C.inner, th, { size: 1.4 }); return C; }
 import { buildCutePet } from './pets.js';
 
 const S = {
@@ -1750,11 +1752,15 @@ const AURA = {
   flame: { tex: () => glowTex, c: '#ff8030', add: true, rate: 16 }, star: { tex: () => starTex, c: '#ffd040', add: true, rate: 12 }, void: { tex: () => glowTex, c: '#a050ff', add: true, rate: 14, spin: true },
   evrainbow: { tex: () => starTex, rainbow: true, add: true, rate: 14, spin: true },
 };
+const THEME_EMO = { flower: '🌸', leaf: '🍃', star: '⭐', gem: '💎', bubble: '🫧', heart: '💗', snow: '❄️' };
 function auraTick(e, kind, dt, moving) {
-  const A2 = AURA[kind];
+  const [k0, th] = splitKey(kind);
+  const A2 = AURA[k0];
   if (!A2 || Math.random() > dt * A2.rate * (moving ? 1.4 : 1)) return;
-  const map = A2.e ? emojiTex(A2.e) : A2.tex();
-  const col = A2.rainbow ? `hsl(${Math.floor(Math.random() * 360)}, 90%, 70%)` : A2.c || '#ffffff';
+  // 테마 오라: 절반은 테마 장식(꽃잎 · 별 · 하트…)이 섞여 나오고, 빛 알갱이는 테마 색
+  const useT = th && typeof th === 'object' && Math.random() < 0.5;
+  const map = useT ? emojiTex(THEME_EMO[th.d] || '✨') : A2.e ? emojiTex(A2.e) : A2.tex();
+  const col = useT ? '#ffffff' : A2.rainbow || (th && th.rb) ? `hsl(${Math.floor(Math.random() * 360)}, 90%, 70%)` : th && !A2.e ? th.c : A2.c || '#ffffff';
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map, color: col, transparent: true, depthWrite: false, blending: A2.add ? THREE.AdditiveBlending : THREE.NormalBlending }));
   const a0 = Math.random() * 6.28, r0 = 0.35 + Math.random() * 0.4, y0 = A2.fall ? 2.2 + Math.random() * 0.4 : 0.2 + Math.random() * 1.2, x0 = e.x, z0 = e.y;
   const sz = A2.e ? 0.32 : A2.big ? 0.45 : 0.4;
@@ -1869,15 +1875,15 @@ function buildMount(k, M) {
 }
 function makePet(k, x, y) {
   if (!k || k === 'none' || !A.ready) return null;
-  const C = buildCutePet(k);
-  const M = C ? { inner: C.inner, anim: C.anim } : makeMob({ id: k, size: k === 'hawk' ? 0.55 : 0.46 });
+  const C = themedPet(k), k0 = splitKey(k)[0];
+  const M = C ? { inner: C.inner, anim: C.anim } : makeMob({ id: k0, size: k0 === 'hawk' ? 0.55 : 0.46 });
   if (!M) return null;
   const root = new THREE.Group(), body = new THREE.Group();
   body.add(M.inner); root.add(body); root.position.set(x - 1, 0, y);
   const cu = C ? petStar(C.inner) : cutifyPet(M); body.add(cu.deco);
   const sh = shadowDisc(0.25); root.add(sh);
   S.dyn.add(root);
-  return { ...M, root, body, cu, x: x - 1, y, f: 0, fly: C ? C.fly : ['hawk', 'bat', 'wraith', 'starsp', 'voidb'].includes(k), sp: 0, emo: 4 + Math.random() * 6 };
+  return { ...M, root, body, cu, x: x - 1, y, f: 0, fly: C ? C.fly : ['hawk', 'bat', 'wraith', 'starsp', 'voidb'].includes(k0), sp: 0, emo: 4 + Math.random() * 6 };
 }
 function petTick(P, e, dt, now) {
   // 주인 뒤쪽 옆에서 졸졸 따라옴
@@ -2732,8 +2738,8 @@ function preview(canvas, base, cls, look, eq) {
     PV.scene.add(root); PV.hero = { ...H, root, t: 0 };
     PV.hero.wsk = applyWSkin(H, look.wskin);
     PV.petK = look.pet;
-    const PC = look.pet && look.pet !== 'none' ? buildCutePet(look.pet) : null;
-    const PM = PC ? { inner: PC.inner, anim: PC.anim, fly: PC.fly } : look.pet && look.pet !== 'none' ? makeMob({ id: look.pet, size: look.pet === 'hawk' ? 0.55 : 0.46 }) : null;
+    const PC = look.pet && look.pet !== 'none' ? themedPet(look.pet) : null, pk0 = splitKey(look.pet)[0];
+    const PM = PC ? { inner: PC.inner, anim: PC.anim, fly: PC.fly } : look.pet && look.pet !== 'none' ? makeMob({ id: pk0, size: pk0 === 'hawk' ? 0.55 : 0.46 }) : null;
     if (PM) { const pr = new THREE.Group(); pr.add(PM.inner); pr.add(PC ? petStar(PM.inner).deco : cutifyPet(PM).deco); pr.position.set(0.95, 0, 0.35); pr.rotation.y = -Math.PI / 2 - 0.4; PV.scene.add(pr); PV.pet = { ...PM, root: pr }; }
     H.ctl.trigger('cheer');
   }

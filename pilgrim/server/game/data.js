@@ -784,10 +784,14 @@ const it = (n, p, extra) => ({ n, p, ...extra });
 const STYLE = {
   faces: 5,
   price: { face: 300, cloth: 150, acc: 100, hc: 100, ec: 100 },
-  slots: ['hair', 'eyes', 'brow', 'mouth', 'hat', 'head', 'facc', 'suit', 'back', 'tail', 'cape', 'aura', 'pet', 'title'],
-  names: { hair: '머리 모양', eyes: '눈', brow: '눈썹', mouth: '입', hat: '모자', head: '머리 장식', facc: '얼굴 장식', suit: '코스튬', back: '등 장식', tail: '꼬리', cape: '망토', aura: '오라', pet: '펫', title: '칭호' },
-  icons: { hair: '💇', eyes: '👀', brow: '〰', mouth: '👄', hat: '🎩', head: '🎀', facc: '👓', suit: '👘', back: '🪽', tail: '🦊', cape: '🧣', aura: '✨', pet: '🐾', title: '🏷' },
+  slots: ['hair', 'eyes', 'brow', 'mouth', 'top', 'bottom', 'hat', 'head', 'facc', 'suit', 'back', 'tail', 'cape', 'aura', 'pet', 'title'],
+  names: { top: '상의', bottom: '하의', hair: '머리 모양', eyes: '눈', brow: '눈썹', mouth: '입', hat: '모자', head: '머리 장식', facc: '얼굴 장식', suit: '코스튬', back: '등 장식', tail: '꼬리', cape: '망토', aura: '오라', pet: '펫', title: '칭호' },
+  icons: { top: '👕', bottom: '👖', hair: '💇', eyes: '👀', brow: '〰', mouth: '👄', hat: '🎩', head: '🎀', facc: '👓', suit: '👘', back: '🪽', tail: '🦊', cape: '🧣', aura: '✨', pet: '🐾', title: '🏷' },
   items: {
+    top: { auto: it('기본 (얼굴 따라)', 0), knight: it('기사 갑옷', 300), barb: it('전사 털옷', 300), mage: it('마법사 로브', 300), rogue: it('모험가 조끼', 300),
+      skelwar: it('해골 기사 갑옷', 900), skelmage: it('해골 마법사 로브', 900), skelrogue: it('해골 도적 옷', 900), skelmin: it('해골 졸병 망토옷', 700) },
+    bottom: { auto: it('기본 (얼굴 따라)', 0), knight: it('기사 각반', 200), barb: it('전사 바지', 200), mage: it('마법사 바지', 200), rogue: it('모험가 바지', 200),
+      skelwar: it('해골 기사 각반', 600), skelmage: it('해골 마법사 바지', 600), skelrogue: it('해골 도적 바지', 600), skelmin: it('해골 졸병 바지', 500) },
     hair: {
       none: it('기본', 0), twin: it('양갈래', 300), pony: it('포니테일', 300), buns: it('똥머리', 350), long: it('긴 생머리', 400), side: it('별 사이드테일', 450),
       ahoge: it('바보털', 150), spiky: it('삐죽 머리', 350), bob: it('단발 볼륨', 350), braid: it('땋은 머리', 400),
@@ -859,7 +863,36 @@ const STYLE = {
   hairColors: ['#5a3a28', '#2a2028', '#8a5a30', '#e8c060', '#f4e8d0', '#ff8ab0', '#e84848', '#ffa040', '#90e070', '#60b8ff', '#a070f0', '#c0c8d8'],
   eyeColors: ['#4a78d8', '#3a2a20', '#40a060', '#e84848', '#a070f0', '#ffb020', '#ff6aa0', '#40c0c0', '#8a8a98'],
   emotes: ['👋', '😊', '😂', '😍', '😢', '😮', '😡', '👍', '🎉', '💤', '❓', '❗', '💖', '🙏'],
+  // 테마: 꾸미기마다 색 · 장식이 다른 세 가지 판이 더 있어요 (열쇠 '원래~번호')
+  themes: [
+    { n: '벚꽃', c: '#ffb0c8', d: 'flower' }, { n: '민트', c: '#8ee8c8', d: 'leaf' }, { n: '밤하늘', c: '#4a4aa8', d: 'star', g: 1 }, { n: '황금', c: '#ffd040', d: 'gem', g: 1 },
+    { n: '바닷빛', c: '#60b8ff', d: 'bubble' }, { n: '딸기우유', c: '#ff8aa8', d: 'heart' }, { n: '라벤더', c: '#b890f0', d: 'star' }, { n: '눈꽃', c: '#e0f0ff', d: 'snow', g: 1 },
+    { n: '단풍', c: '#ff8040', d: 'leaf' }, { n: '초코', c: '#8a5a3a', d: 'heart' }, { n: '레몬', c: '#fff080', d: 'flower' }, { n: '무지개', c: '#ff8ab0', d: 'star', g: 1, rb: 1 },
+  ],
+  // 눈 · 눈썹 · 입은 모양을 살짝 바꾼 판
+  faceMods: { eyes: [['속눈썹', 'lash'], ['반짝', 'glint'], ['발그레', 'blush']], brow: [['가는', 'thin'], ['긴', 'long'], ['올라간', 'up']], mouth: [['작은', 'small'], ['큰', 'big'], ['발그레', 'blush']] },
 };
+/** 꾸미기 4배: 모든 꾸미기에 테마 판 3개씩 (눈 · 눈썹 · 입은 모양 판) */
+(function themeVariants() {
+  const hash = (k) => { let h = 7; for (const ch of k) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
+  for (const [slot, items] of Object.entries(STYLE.items)) {
+    if (slot === 'title') continue;
+    for (const [k, b] of Object.entries({ ...items })) {
+      if (k === 'none' || k === 'auto' || k.includes('~')) continue;
+      const base = b.p > 0 ? b.p : b.ev ? b.ev * 60 : b.tok ? b.tok * 60 : 300;
+      const mods = STYLE.faceMods[slot];
+      for (let i = 0; i < 3; i++) {
+        let key, name;
+        if (mods) { key = `${k}~${mods[i][1]}`; name = `${mods[i][0]} ${b.n}`; }
+        else { const t = (hash(slot + k) + i * 4) % STYLE.themes.length; key = `${k}~${t}`; name = `${STYLE.themes[t].n} ${b.n}`; }
+        if (b.ev) items[key] = it(name, 0, { ev: Math.round(b.ev * 1.3) });
+        else if (b.r) items[key] = it(name, Math.round((base * 1.4) / 50) * 50, { r: 1 });
+        else if (i === 2 || b.tok) items[key] = it(name, 0, { tok: Math.max(6, Math.min(45, Math.round(base / 70) + (b.tok || 0))) });
+        else items[key] = it(name, Math.max(150, Math.round((base * (1.3 + i * 0.3)) / 50) * 50));
+      }
+    }
+  }
+})();
 
 // ───────────── 퀘스트 ─────────────
 const QUEST_TEXT = {

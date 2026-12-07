@@ -2,6 +2,7 @@
 import './world3d.js';
 import { loadAll, BODIES, BODY_NAMES } from './assets.js';
 import { openMinigame } from './minigames.js';
+import { setThemes } from './cosmetics.js';
 
 // 3D 모델은 첫 화면에서부터 미리 불러 둠 (캐릭터 미리보기 · 게임 화면에서 씀)
 loadAll().then(() => { if (!document.querySelector('#creator').classList.contains('hidden')) renderCreator(); });
@@ -21,6 +22,7 @@ window.app = app;
 // ───────────── 연결 ─────────────
 async function boot() {
   app.cat = await (await fetch('/catalog.json')).json();
+  setThemes(app.cat.style && app.cat.style.themes);
   { const v = document.createElement('div'); v.className = 'build-tag'; v.textContent = '버전 ' + (app.cat.build || '?'); document.body.appendChild(v); }
   app.cat.skills = {};
   for (const c of Object.values(app.cat.classes)) for (const s of c.skills) app.cat.skills[s.id] = s;
@@ -537,7 +539,7 @@ function interactable() {
     for (const q of map.shrines || []) cands.push({ d: Math.hypot(q.x - me.x, q.y - me.y), max: 2.6, label: ac.has(q.id) ? `${app.cat.shrines[q.k].name} (다시 차오르는 중)` : `${app.cat.shrines[q.k].icon} ${app.cat.shrines[q.k].name} — ${app.cat.shrines[q.k].desc}`, act: () => cmd({ t: 'act', id: q.id }) });
     for (const q of map.nodes || []) if (!ac.has(q.id)) cands.push({ d: Math.hypot(q.x - me.x, q.y - me.y), max: 2.6, label: '💠 별조각 캐기', act: () => cmd({ t: 'act', id: q.id }) });
     const gc = new Set(app.v.gc || []);
-    for (const q of map.gathers || []) { const G = app.cat.gather[q.k], M = app.cat.mats[q.mat] || {}, mylv = app.sheet?.glv?.[q.k] || 1; cands.push({ d: Math.hypot(q.x - me.x, q.y - me.y), max: 2.4, label: gc.has(q.id) ? `${G.icon} ${M.name || ''} 다시 자라는 중…` : app.v.me.ga ? `${G.icon} ${G.verb}… (움직이면 멈춰요)` : q.need > mylv ? `🔒 ${M.name} — ${G.name} 숙련도 ${q.need} 필요 (지금 ${mylv})` : `${M.icon || G.icon} ${M.name || G.name} ${q.k === 'fish' ? '낚기' : G.name.split(' ')[1] || ''} (가만히 서 있어야 해요)`, act: () => { if (!gc.has(q.id) && !app.v.me.ga) cmd({ t: 'gather', id: q.id }); } }); }
+    for (const q of map.gathers || []) { const G = app.cat.gather[q.k], M = app.cat.mats[q.mat] || {}, mylv = app.sheet?.glv?.[q.k] || 1; cands.push({ d: Math.hypot(q.x - me.x, q.y - me.y), max: 2.4, label: gc.has(q.id) ? `${G.icon} ${M.name || ''} 다시 자라는 중…` : app.v.me.ga ? `${G.icon} ${G.verb}… (움직이면 멈춰요)` : q.need > mylv ? `🔒 ${M.name} — ${G.name} 숙련도 ${q.need} 필요 (지금 ${mylv})` : `${M.icon || G.icon} ${M.name || G.name} ${q.k === 'fish' ? '낚기' : G.name.split(' ')[1] || ''} ${mylv - (q.need || 1) >= 3 ? ` ⚡${Math.round(Math.min(70, (mylv - (q.need || 1)) * 4.5))}% 빨리` : ""} (가만히 서 있어야 해요)`, act: () => { if (!gc.has(q.id) && !app.v.me.ga) cmd({ t: 'gather', id: q.id }); } }); }
   }
   if (map.town) for (const n of npcsHere()) cands.push({ d: Math.hypot(n.x - me.x, n.y - me.y), max: 3.4, label: `${n.name}와(과) 이야기하기`, act: () => talk(n) });
   const best = cands.filter((c) => c.d < c.max).sort((a, b) => a.d - b.d)[0];
@@ -944,7 +946,7 @@ function winTrade() {
 /** 의상실: 고른 모습을 미리 보고, 바뀐 것만 값을 냄 */
 function styleCur() {
   const L = app.sheet.look, ST = app.cat.style, o = { face: L.face | 0, cloth: L.cloth, acc: L.acc || '', hc: L.hc || '', ec: L.ec || '' };
-  for (const k of ST.slots) o[k] = L[k] || (k === 'hat' || k === 'cape' ? 'auto' : 'none');
+  for (const k of ST.slots) o[k] = L[k] || (['hat', 'cape', 'top', 'bottom'].includes(k) ? 'auto' : 'none');
   return o;
 }
 /** 지금 있는 마을의 NPC들 (마을마다 다른 사람들) */
@@ -984,7 +986,7 @@ function winStyle() {
     const sw = (key, c, title = '') => `<span class="sw ${sel[key] === c ? 'on' : ''}" data-sty="${key}" data-v="${c}" title="${title}" style="background:${c || 'conic-gradient(#ff8ab0,#ffd040,#90e070,#60b8ff,#a070f0,#ff8ab0)'}"></span>`;
     const cloths = [app.cat.base[s.base].color, ...CLOTHS].map((c) => sw('cloth', c)).join('');
     const accs = ['', ...ST.accColors].map((c) => sw('acc', c, c ? '' : '장식마다 기본 색')).join('');
-    body = `<div class="st-row"><b>얼굴·체형</b> <span class="hint">🪙${ST.price.face}</span><div class="st-opts">${faces}</div></div>
+    body = `<div class="st-row"><b>얼굴</b> <span class="hint">🪙${ST.price.face} · 옷은 👕 상의 · 👖 하의 탭에서 따로 갈아입어요</span><div class="st-opts">${faces}</div></div>
       <div class="st-row"><b>옷 색</b> <span class="hint">🪙${ST.price.cloth}</span><div class="st-opts">${cloths}</div></div>
       <div class="st-row"><b>장식 색</b> <span class="hint">🪙${ST.price.acc} · 리본·가방·꼬리·날개 등 색이 바뀌어요</span><div class="st-opts">${accs}</div></div>
       <div class="st-row"><b>머리·눈썹 색</b> <span class="hint">🪙${ST.price.hc} · 💇 머리 모양·〰 눈썹에 적용</span><div class="st-opts">${['', ...ST.hairColors].map((c) => sw('hc', c, c ? '' : '기본 갈색')).join('')}</div></div>
@@ -1029,7 +1031,7 @@ function winCraft() {
     const have = Object.keys(mats).filter((k) => mats[k] > 0 && C.mats[k]);
     body = `<p class="hint">사냥터 양옆의 꽃 들판(몬스터가 오지 않는 곳)에서 약초 🌿 · 광석 ⛏️ · 나무 🪓 를, 물가에서 낚시 🎣 를 [F]로 해요. 🔮 정수는 몬스터가 가끔 떨어뜨려요. 맞거나 움직이면 멈춰요.</p>
       <h3>채집 숙련도</h3><div class="mats">${Object.entries(C.gather).map(([k, G]) => `<span class="mat">${G.icon} ${G.name} <b>Lv.${s.glv?.[k] || 1}</b>${s.gxp?.[k]?.[1] ? ` <small>${s.gxp[k][0]}/${s.gxp[k][1]}</small>` : ''}</span>`).join('')}</div>
-      <p class="hint">숙련도가 오를수록 더 깊은 지역의 채집물 · 희귀 채집물(✨)을 캘 수 있어요. 지역마다 나는 약초 · 광석 · 물고기 · 나무가 달라요. 🎣 낚시는 강 · 호수 · 바다가 있는 지역의 물가에서만 돼요. 제작 재료는 "그 장의 같은 종류 아무거나"로 쓸 수 있고, 희귀 채집물은 2개 몫이에요.</p>
+      <p class="hint">숙련도가 오를수록 더 깊은 지역의 채집물 · 희귀 채집물(✨)을 캘 수 있고, 내 숙련도보다 낮은 채집터일수록 훨씬 빨리 캐요(최대 70% 단축). 지역마다 나는 약초 · 광석 · 물고기 · 나무가 달라요. 🎣 낚시는 강 · 호수 · 바다가 있는 지역의 물가에서만 돼요. 제작 재료는 "그 장의 같은 종류 아무거나"로 쓸 수 있고, 희귀 채집물은 2개 몫이에요.</p>
       <h3>가진 재료</h3><div class="mats">${have.length ? have.map((k) => matCell(k)).join('') : '<span class="hint">아직 없어요.</span>'}</div>`;
   } else if (tab === 'prof') {
     const mine = Object.keys(s.profs || {});
@@ -1112,9 +1114,12 @@ function winMedal() {
 function winPlay() {
   const s = app.sheet, C = app.cat, left = s.mg || {}, own = new Set(s.wskins || []), cur = s.look.wskin || 'none';
   const n = npcsHere().find((x) => x.role === 'play'), ownS = new Set(s.owned || []);
-  const tokItems = Object.entries(C.style.items).flatMap(([sl, items]) => Object.entries(items).filter(([, it]) => it.tok).map(([k, it]) => ({ sl, k, it }))).sort((a, b) => a.it.tok - b.it.tok).map(({ sl, k, it }) => {
+  const tokAll = Object.entries(C.style.items).flatMap(([sl, items]) => Object.entries(items).filter(([, it]) => it.tok).map(([k, it]) => ({ sl, k, it })));
+  const tokSlots = [...new Set(tokAll.map((x) => x.sl))], tab = tokSlots.includes(app.tokTab) ? app.tokTab : '';
+  const tokTabs = [['', '전체'], ...tokSlots.map((sl) => [sl, C.style.icons[sl] + ' ' + C.style.names[sl]])].map(([sl, nm]) => `<button class="small ${tab === sl ? 'primary' : ''}" data-toktab="${sl}">${nm}</button>`).join('');
+  const tokItems = tokAll.filter((x) => !tab || x.sl === tab).sort((a, b) => a.it.tok - b.it.tok).map(({ sl, k, it }) => {
     const has = ownS.has(`${sl}:${k}`), on = s.look[sl] === k;
-    return `<button class="st-card tk ${on ? 'on' : ''}" ${has && on ? 'disabled' : ''} data-tokst="${sl}:${k}"><b>${C.style.icons[sl]} ${esc(it.n)}</b>${on ? '<i class="worn">입는 중</i>' : has ? '<i class="own">보유 · 입기</i>' : `<i class="tokt">⭐${it.tok}</i>`}</button>`;
+    return `<button class="st-card tk ${on ? 'on' : ''} ${app.tokPrev === `${sl}:${k}` ? 'sel' : ''}" data-tokst="${sl}:${k}"><b>${C.style.icons[sl]} ${esc(it.n)}</b>${on ? '<i class="worn">입는 중</i>' : has ? '<i class="own">보유 · 입기</i>' : `<i class="tokt">⭐${it.tok}</i>`}</button>`;
   }).join('');
   const games = Object.entries(C.minigames).map(([k, G]) => `<div class="shop-item"><span class="ic">${G.icon}</span><span class="nm">${esc(G.name)} ${G.together ? '<span class="tag">혼자 · 둘이</span>' : '<span class="tag">혼자</span>'}<br><span class="hint">${esc(G.desc)}</span></span><span class="hint">오늘 ${left[k] ?? G.daily}/${G.daily}</span><button class="small primary" data-mg="${k}" ${(left[k] ?? 1) > 0 ? '' : 'disabled'}>${(left[k] ?? 1) > 0 ? '시작' : '내일 또'}</button></div>`).join('');
   const skins = Object.entries(C.wskins).map(([k, W]) => {
@@ -1125,7 +1130,18 @@ function winPlay() {
   return `<p class="hint">${esc(n ? n.line : '')}</p><div class="money"><span>⭐ 별 토큰 ${s.tokens || 0}</span><span class="hint">토큰은 미니게임 · 오늘의 임무로 모아요</span></div>
     <h3>🎲 놀이 (하루에 게임마다 ${Object.values(C.minigames)[0].daily}판)</h3>${games}
     <h3>⚔ 무기 외형 <span class="hint">무기 색과 빛이 바뀌어요 (능력치는 그대로)</span></h3><div class="wsk-grid">${skins}</div>
-    <h3>🎀 토큰 꾸미기 <span class="hint">사면 바로 입어요 · 옷장(👗)에서 언제든 바꿔 입기</span></h3><div class="st-grid">${tokItems}</div>`;
+    <h3>🎀 토큰 꾸미기 <span class="hint">사면 바로 입어요 · 옷장(👗)에서 언제든 바꿔 입기</span></h3><div class="mats tk-tabs">${tokTabs}</div><div class="tk-wrap"><div class="tk-side"><div class="st-prev" id="tk-prev"></div>${tokSel()}</div><div class="st-grid">${tokItems}</div></div>`;
+}
+/** 토큰 꾸미기: 고른 것을 미리 입혀 보고 사기/입기 */
+function tokSel() {
+  const s = app.sheet, C = app.cat;
+  if (!app.tokPrev) return '<p class="hint">아이템을 누르면 미리 입어 봐요</p>';
+  const [sl, k] = app.tokPrev.split(':'), it = C.style.items[sl] && C.style.items[sl][k];
+  if (!it) return '';
+  const has = (s.owned || []).includes(app.tokPrev), on = s.look[sl] === k;
+  const btn = on ? '<button class="small" disabled>입는 중</button>' : has ? '<button class="small primary" data-tokbuy>입기</button>'
+    : `<button class="small primary" data-tokbuy ${(s.tokens || 0) >= it.tok ? '' : 'disabled'}>⭐${it.tok} 사서 입기</button>`;
+  return `<div class="tk-sel"><b>${C.style.icons[sl]} ${esc(it.n)}</b><div>${btn} <button class="small" data-tokclr>그만 보기</button></div></div>`;
 }
 function setPicker(g) {
   const s = app.sheet, C = app.cat, chap = C.zones[s.maxZone].chapter || 1;
@@ -1141,7 +1157,17 @@ function bindWin(k, body) {
   for (const b of body.querySelectorAll('[data-mbuy]')) b.onclick = () => cmd({ t: 'medal', id: b.dataset.mbuy });
   for (const b of body.querySelectorAll('[data-mg]')) b.onclick = () => cmd({ t: 'mgStart', g: b.dataset.mg });
   for (const b of body.querySelectorAll('[data-tok]')) b.onclick = () => cmd({ t: 'tokBuy', k: b.dataset.tok });
-  for (const b of body.querySelectorAll('[data-tokst]')) b.onclick = () => { const [sl, k] = b.dataset.tokst.split(':'); const it = app.cat.style.items[sl][k]; if (!(app.sheet.owned || []).includes(`${sl}:${k}`) && !confirm(`⭐${it.tok} 토큰으로 「${it.n}」을(를) 살까요?`)) return; cmd({ t: 'restyle', look: { [sl]: k } }); app.style = null; };
+  for (const b of body.querySelectorAll('[data-tokst]')) b.onclick = () => { app.tokPrev = app.tokPrev === b.dataset.tokst ? null : b.dataset.tokst; renderWin('play'); };
+  const tb = body.querySelector('[data-tokbuy]'); if (tb) tb.onclick = () => { const [sl, k] = app.tokPrev.split(':'); const it = app.cat.style.items[sl][k]; if (!(app.sheet.owned || []).includes(app.tokPrev) && !confirm(`⭐${it.tok} 토큰으로 「${it.n}」을(를) 살까요?`)) return; cmd({ t: 'restyle', look: { [sl]: k } }); app.style = null; };
+  for (const b of body.querySelectorAll('[data-toktab]')) b.onclick = () => { app.tokTab = b.dataset.toktab; renderWin('play'); };
+  const tc = body.querySelector('[data-tokclr]'); if (tc) tc.onclick = () => { app.tokPrev = null; renderWin('play'); };
+  const tkh = body.querySelector('#tk-prev');
+  if (tkh) {
+    if (!app.styleCanvas) { app.styleCanvas = document.createElement('canvas'); app.styleCanvas.className = 'cr-preview'; }
+    tkh.appendChild(app.styleCanvas);
+    const [sl, kk] = (app.tokPrev || ':').split(':');
+    W3.preview(app.styleCanvas, app.sheet.base, app.sheet.classes[app.sheet.classes.length - 1].id, { ...app.sheet.look, ...(sl ? { [sl]: kk } : {}) }, myEq());
+  }
   for (const b of body.querySelectorAll('[data-wsk]')) b.onclick = () => cmd({ t: 'wskin', k: b.dataset.wsk });
   for (const b of body.querySelectorAll('[data-setpick]')) b.onclick = () => { const [set, slot] = b.dataset.setpick.split(':'); cmd({ t: 'medal', id: 'setbox', set, slot }); };
   for (const b of body.querySelectorAll('[data-mount]')) b.onclick = () => cmd({ t: 'mount', id: b.dataset.mount || null });

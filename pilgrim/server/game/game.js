@@ -2357,7 +2357,7 @@ class World {
   }
 
   // ───────── 꾸미기 ─────────
-  defSlot(slot) { return slot === 'hat' || slot === 'cape' ? 'auto' : 'none'; }
+  defSlot(slot) { return ['hat', 'cape', 'top', 'bottom'].includes(slot) ? 'auto' : 'none'; }
   owned(ch) { return new Set(ch.owned || []); }
   /** 칭호 얻기: 조건을 채운 칭호를 옷장에 넣음 */
   checkTitles(p) {
@@ -2877,7 +2877,9 @@ class World {
     const G = D.GATHER[spot.k];
     const lv = gatherLv(p.char, spot.k);
     if (spot.need && lv < spot.need) return `${G.name} 숙련도 ${spot.need}이(가) 필요해요. (지금 ${lv}) 더 쉬운 곳에서 숙련도를 올려 보세요.`;
-    const T = G.time * Math.max(0.55, 1 - (lv - 1) * 0.03);
+    // 숙련도가 높을수록 조금 빨라지고, 내 숙련도보다 한참 낮은 곳은 훨씬 빨리 캠 (차이 1마다 4.5%, 최대 70% 단축)
+    const gap = Math.max(0, lv - (spot.need || 1));
+    const T = G.time * Math.max(0.7, 1 - (lv - 1) * 0.01) * Math.max(0.3, 1 - gap * 0.045);
     p.gather = { id, k: spot.k, x0: p.x, y0: p.y, start: this.time, until: this.time + T, dur: T };
     p.f = Math.atan2(spot.y - p.y, spot.x - p.x);
     p.dirty = true;

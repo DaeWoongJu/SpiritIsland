@@ -695,6 +695,13 @@ test('채집 · 제작: 들판에서 캐고, 마을에서 기술을 배워 만�
   assert.ok(!p.gather && c.mats.herb_z1 >= 1, '이 지역의 약초를 캤다');
   assert.ok(c.glv.herb > 0, '숙련 경험이 쌓였다');
   assert.match(w.command('a', { t: 'gather', id: herb.id }) || '', /자라는/);
+  // 숙련도가 채집터보다 한참 높으면 훨씬 빨리 캔다
+  const herb2 = m.gathers.find((g) => g.k === 'herb' && !g.rare && g.id !== herb.id);
+  const slow = (() => { p.x = herb2.x; p.y = herb2.y + 1; w.command('a', { t: 'gather', id: herb2.id }); const d = p.gather.dur; p.gather = null; return d; })();
+  const saveG = c.glv.herb; c.glv.herb = 2 * 21 * 21;
+  p.x = herb2.x; p.y = herb2.y + 1; w.command('a', { t: 'gather', id: herb2.id });
+  assert.ok(p.gather.dur < slow * 0.5, `숙련도 차이가 크면 빨리 캔다 (${p.gather.dur} < ${slow})`);
+  p.gather = null; c.glv.herb = saveG;
   // 움직이면 멈춤
   const ore = m.gathers.find((g) => g.k === 'ore'); p.x = ore.x; p.y = ore.y + 1;
   w.command('a', { t: 'gather', id: ore.id }); p.x += 2; run(w, 0.2);

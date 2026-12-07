@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { attachCosmetics } from './cosmetics.js';
+import { attachCosmetics, splitKey, applyTheme } from './cosmetics.js';
 
 export const A = { ready: false, failed: false, chars: {}, mobs: {}, packs: {}, clips: {}, gear: {} };
 
@@ -252,6 +252,8 @@ const ACC = {
   hat: { knight: ['Knight', 'Knight_Helmet'], barb: ['Barbarian', 'Barbarian_Hat'], mage: ['Mage', 'Mage_Hat'], skel: ['Skeleton_Warrior', 'Skeleton_Warrior_Helmet'], hood: ['Skeleton_Rogue', 'Skeleton_Rogue_Hood'], witch: ['Skeleton_Mage', 'Skeleton_Mage_Hat'] },
   cape: { knight: ['Knight', 'Knight_Cape'], barb: ['Barbarian', 'Barbarian_Cape'], mage: ['Mage', 'Mage_Cape'], rogue: ['Rogue', 'Rogue_Cape'], dark: ['Skeleton_Rogue', 'Skeleton_Rogue_Cape'] },
 };
+/** 옷 갈아입기: 상의 · 하의를 빌려 올 몸 */
+const OUTFIT = { knight: 'Knight', barb: 'Barbarian', mage: 'Mage', rogue: 'Rogue', skelwar: 'Skeleton_Warrior', skelmage: 'Skeleton_Mage', skelrogue: 'Skeleton_Rogue', skelmin: 'Skeleton_Minion' };
 export function heroSpec(base, cls, look, eq) {
   const list = BODIES[base] || BODIES.sw;
   const body = list[Math.abs(look.face | 0) % list.length];
@@ -271,15 +273,46 @@ export function heroSpec(base, cls, look, eq) {
 export function makeHero({ body, r, l, st, cloth, tint, hideHat, scale = 0.78, emissive, fx, hat, cape, wRar = 0, aRar = 0, cos }) {
   const src = A.chars[body];
   const model = SkeletonUtils.clone(src.scene);
+  const themed = []; // [메시, 테마]: 재질을 만든 뒤 물들임
   // 모자 · 망토 바꿔 끼우기 (재질은 아래에서 같이 다듬음)
-  for (const [kind, choice, bone, re] of [['hat', hat, 'head', /Hat|Helmet|Hood/], ['cape', cape, 'chest', /Cape/]]) {
-    if (!choice || choice === 'auto') continue;
+  for (const [kind, choice0, bone, re] of [['hat', hat, 'head', /Hat|Helmet|Hood/], ['cape', cape, 'chest', /Cape/]]) {
+    if (!choice0 || choice0 === 'auto') continue;
+    const [choice, th] = splitKey(choice0);
     const b = model.getObjectByName(bone);
     if (!b) continue;
     for (const c of [...b.children]) if (c.isMesh && !c.isSkinnedMesh && re.test(c.name)) b.remove(c);
     const a = ACC[kind][choice];
     const tpl = a && A.chars[a[0]]?.scene.getObjectByName(a[1]);
-    if (tpl) b.add(tpl.clone());
+    if (tpl) { const m = tpl.clone(); b.add(m); if (th && typeof th === 'object') themed.push([m, th]); }
+  }
+  // 옷 갈아입기: 상의(몸통 · 팔) · 하의(다리)를 다른 몸에서 빌려 입음 (같은 뼈대라 그대로 맞음)
+  for (const [part, re] of [['top', /_(Body|ArmLeft|ArmRight|Cloak)$/], ['bottom', /_(LegLeft|LegRight)$/]]) {
+    const [ok, th] = splitKey(cos && cos[part]);
+    const from = OUTFIT[ok];
+    if (!from || !A.chars[from]) continue;
+    const rig = model.getObjectByName('Rig') || model;
+    const old = []; model.traverse((o) => { if (o.isSkinnedMesh && re.test(o.name)) old.push(o); });
+    if (from !== body) {
+      for (const o of old) o.parent.remove(o);
+      const donor = SkeletonUtils.clone(A.chars[from].scene), add = [];
+      donor.traverse((o) => { if (o.isSkinnedMesh && re.test(o.name)) add.push(o); });
+      for (const o of add) {
+        const bones = o.skeleton.bones.map((bn) => model.getObjectByName(bn.name));
+        if (bones.some((x) => !x)) continue;
+        o.bind(new THREE.Skeleton(bones, o.skeleton.boneInverses.map((m) => m.clone())), o.bindMatrix.clone());
+        o.parent.remove(o); rig.add(o);
+        if (th && typeof th === 'object') themed.push([o, th]);
+      }
+      // 망토를 따로 고르지 않았으면 망토도 상의를 따라감
+      if (part === 'top' && (!cape || cape === 'auto')) {
+        const ch = model.getObjectByName('chest');
+        if (ch) {
+          for (const c of [...ch.children]) if (c.isMesh && !c.isSkinnedMesh && /Cape/.test(c.name)) ch.remove(c);
+          const dc = A.chars[from].scene.getObjectByName('chest'), tp = dc && dc.children.find((c) => c.isMesh && /Cape/.test(c.name));
+          if (tp) { const m = tp.clone(); ch.add(m); if (th && typeof th === 'object') themed.push([m, th]); }
+        }
+      }
+    } else if (th && typeof th === 'object') for (const o of old) themed.push([o, th]);
   }
   const mats = [];
   model.traverse((o) => {
@@ -294,6 +327,7 @@ export function makeHero({ body, r, l, st, cloth, tint, hideHat, scale = 0.78, e
     o.material = t; mats.push(t);
     o.castShadow = true; o.frustumCulled = false;
   });
+  for (const [m, th] of themed) applyTheme(m, th, { deco: false, tint: true });
   // 원래 들고 있던 물건 · 모자 정리
   for (const slot of ['handslotl', 'handslotr']) { const hs = model.getObjectByName(slot); if (hs) for (const c of [...hs.children]) hs.remove(c); }
   // 마법사 모자는 챙이 넓어서 위에서 보면 몸을 가려요 → 조금 작게

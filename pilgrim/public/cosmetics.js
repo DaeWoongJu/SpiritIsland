@@ -360,11 +360,70 @@ function hugFace(obj, surf) {
   });
 }
 /** 꾸미기를 모델 뼈에 붙임. 돌려주는 것: 움직이는 장식 목록 (날개·꼬리·둥실) */
+// ───────── 테마 판 (열쇠 '원래~번호'): 색을 물들이고 작은 장식을 붙임 ─────────
+export let THEMES = [];
+export function setThemes(t) { if (Array.isArray(t)) THEMES = t; }
+/** 열쇠 → [원래 열쇠, 테마 또는 모양 바꿈] */
+export function splitKey(key) { if (!key || !String(key).includes('~')) return [key, null]; const [k, v] = String(key).split('~'); return [k, /^\d+$/.test(v) ? THEMES[+v] || null : v]; }
+function decoMesh(d, c) {
+  switch (d) {
+    case 'flower': { const g = G(mesh(sph(0.3, 8, 6), M('#ffe060'), [0, 0, 0.05])); for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; g.add(mesh(sph(0.32, 8, 6), M(c), [Math.cos(a) * 0.45, Math.sin(a) * 0.45, 0], [0, 0, 0], [1, 1, 0.5])); } return g; }
+    case 'leaf': return mesh(sph(0.5, 8, 6), M(c), [0, 0, 0], [0, 0, 0.6], [0.5, 1, 0.25]);
+    case 'star': return mesh(starGeo(0.7, 0.3, 0.2), glowM(c === '#4a4aa8' ? '#ffe680' : c, 0.8));
+    case 'gem': return mesh(new THREE.OctahedronGeometry(0.5), M(c, { emissive: c, emissiveIntensity: 0.6 }), [0, 0, 0], [0, 0, 0], [0.8, 1.2, 0.8]);
+    case 'bubble': return mesh(sph(0.5, 12, 8), M('#c0f0ff', { transparent: true, opacity: 0.55, emissive: '#80d0ff', emissiveIntensity: 0.4 }));
+    case 'heart': return mesh(heartGeo(0.55, 0.2), M(c === '#8a5a3a' ? '#ff7aa0' : c, { emissive: c, emissiveIntensity: 0.2 }));
+    case 'snow': return G(...[0, 1, 2].map((i) => mesh(new THREE.BoxGeometry(1.1, 0.14, 0.1), glowM('#ffffff', 0.6), [0, 0, 0], [0, 0, (i * Math.PI) / 3])));
+    default: return null;
+  }
+}
+/** 테마 입히기: 재질 색을 테마 쪽으로 물들이고(검정 · 흰색 눈 같은 건 그대로), 위쪽에 장식 3개 */
+export function applyTheme(obj, T, { recolor = true, deco = true, size = 1, tint = false } = {}) {
+  if (!obj || !T) return obj;
+  const tc = new THREE.Color(T.c), hsl = { h: 0, s: 0, l: 0 };
+  let i = 0;
+  obj.traverse((o) => {
+    if (!o.isMesh) return;
+    o.material = o.material.clone();
+    if (!recolor || !o.material.color) return;
+    o.material.color.getHSL(hsl);
+    if (!tint && (hsl.l < 0.16 || (hsl.l > 0.93 && hsl.s < 0.2))) return;
+    if (T.rb) o.material.color.setHSL((i++ * 0.14) % 1, 0.75, Math.max(0.55, hsl.l));
+    else o.material.color.lerp(tc, tint ? 0.5 : 0.62);
+    if (T.g && o.material.emissive) { o.material.emissive.copy(T.rb ? o.material.color : tc); o.material.emissiveIntensity = Math.max(o.material.emissiveIntensity || 0, 0.22); }
+  });
+  if (deco && T.d) {
+    obj.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(obj);
+    if (!box.isEmpty()) {
+      const sz = box.getSize(new THREE.Vector3()), k = Math.min(0.14, Math.max(0.06, Math.max(sz.x, sz.y) * 0.12)) * size;
+      const pts = [[box.min.x + sz.x * 0.2, box.max.y - sz.y * 0.15, box.max.z], [box.max.x - sz.x * 0.2, box.max.y - sz.y * 0.3, box.max.z], [(box.min.x + box.max.x) / 2, box.max.y + k * 0.3, (box.min.z + box.max.z) / 2]];
+      pts.forEach((p, j) => { const d = decoMesh(T.d, T.rb ? ['#ff7a9a', '#ffd060', '#70d0ff'][j] : T.c); if (!d) return; d.scale.setScalar(k); d.position.set(...p); d.rotation.z = (j - 1) * 0.4; d.traverse((o) => { if (o.isMesh) o.castShadow = true; }); obj.add(d); });
+    }
+  }
+  return obj;
+}
+/** 눈 · 눈썹 · 입 모양 바꿈 */
+function faceMod(slot, obj, mod) {
+  if (slot === 'eyes') {
+    if (mod === 'lash') obj.add(mirror((s) => G(...[-1, 0, 1].map((j) => flat(new THREE.PlaneGeometry(0.014, 0.06), flatM('#1e1a28'), s * EX + j * 0.035 + s * 0.04, FY + 0.09 - Math.abs(j) * 0.01, -s * (0.3 + j * 0.25), 1, 1, 0.01)))));
+    if (mod === 'glint') obj.add(mirror((s) => G(flat(starGeo(0.028, 0.011, 0.004), glowM('#ffffff', 1), s * EX + 0.03, FY + 0.03, 0, 1, 1, 0.012), flat(starGeo(0.018, 0.007, 0.004), glowM('#fff4b0', 1), s * EX - 0.035, FY - 0.03, 0, 1, 1, 0.012))));
+    if (mod === 'blush') obj.add(mirror((s) => flat(disc(0.06, 16), flatM('#ff9ab0', { transparent: true, opacity: 0.8 }), s * (EX + 0.09), FY - 0.12, 0, 1.3, 0.7, 0.004)));
+  } else if (slot === 'brow') {
+    for (const c of obj.children) { if (mod === 'thin') c.scale.y *= 0.55; if (mod === 'long') c.scale.x *= 1.35; }
+    if (mod === 'up') obj.position.y += 0.04;
+  } else if (slot === 'mouth') {
+    if (mod === 'small' || mod === 'big') { const k = mod === 'small' ? 0.7 : 1.35; obj.scale.set(k, k, 1); obj.position.set(0, MOUTH_Y * (1 - k), 0); }
+    if (mod === 'blush') obj.add(mirror((s) => flat(disc(0.06, 16), flatM('#ff9ab0', { transparent: true, opacity: 0.8 }), s * 0.3, MOUTH_Y + 0.1, 0, 1.3, 0.7, 0.004)));
+  }
+  return obj;
+}
 const MASCOTS = new Set(['bunnyhood', 'catcap', 'evbunny', 'bearhood', 'pandahood', 'foxhood', 'chickhood', 'dinohood', 'sheephood', 'pighood', 'unicornhood', 'pumpkin']);
 export function attachCosmetics(model, look, mats) {
   const live = [];
   for (const slot of ['hair', 'brow', 'eyes', 'mouth', 'hat', 'head', 'facc', 'suit', 'back', 'tail']) {
-    let key = look && look[slot];
+    let key = look && look[slot], theme = null;
+    [key, theme] = splitKey(key);
     // 눈동자 · 눈썹 색을 골랐는데 '기본'이면 색이 보이는 모양을 대신 씀
     if (slot === 'eyes' && look.ec && (!key || key === 'none')) key = 'round';
     if (slot === 'brow' && look.hc && (!key || key === 'none')) key = 'soft';
@@ -373,12 +432,14 @@ export function attachCosmetics(model, look, mats) {
     if (!fn) continue;
     // 모자를 쓰면 정수리로 솟는 머리(똥머리 · 삐죽 · 바보털)는 모자 속으로
     if (slot === 'hair' && ['buns', 'spiky', 'ahoge'].includes(key) && look.hat && !['none', 'auto'].includes(look.hat)) continue;
-    if (slot === 'hair' && MASCOTS.has(look.hat)) continue; // 탈을 쓰면 머리카락은 안에 쏙
-    if (['brow', 'eyes', 'mouth', 'facc'].includes(slot) && MASCOTS.has(look.hat)) continue; // 얼굴 장식도 탈 속으로
+    if (slot === 'hair' && MASCOTS.has(splitKey(look.hat)[0])) continue; // 탈을 쓰면 머리카락은 안에 쏙
+    if (['brow', 'eyes', 'mouth', 'facc'].includes(slot) && MASCOTS.has(splitKey(look.hat)[0])) continue; // 얼굴 장식도 탈 속으로
     const b = model.getObjectByName(bone);
     if (!b) continue;
     const hc = look.hc || HAIR_COLOR, ec = look.ec || '#4a78d8';
     const obj = slot === 'hair' || slot === 'brow' ? fn(hc) : slot === 'eyes' ? fn(ec) : fn(look.acc);
+    if (theme && typeof theme === 'string') faceMod(slot, obj, theme);
+    else if (theme) applyTheme(obj, theme, { recolor: slot !== 'hair', size: slot === 'hair' ? 1.2 : 1 });
     if (slot === 'facc' && FACE_POS[key]) { obj.position.set(...FACE_POS[key].p); obj.rotation.set(...FACE_POS[key].r); }
     if (slot === 'hat' && HAT_FIT[key]) {
       const [kx, ky, py, dy] = HAT_FIT[key], wrap = new THREE.Group();
