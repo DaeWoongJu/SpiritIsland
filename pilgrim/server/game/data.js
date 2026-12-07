@@ -758,9 +758,9 @@ const MISSIONS = {
 };
 // ───────────── 마을 놀이터: 미니게임 (하루 3판씩) → 별 토큰 ─────────────
 const MINIGAMES = {
-  stars: { name: '별똥별 받기', icon: '🌠', daily: 3, dur: 40, ready: 6, together: true, desc: '놀이터에 쏟아지는 별을 받아요. 금별은 3점, 먹구름은 -2점! 친구와 같이 하면 보너스 토큰.' },
-  memory: { name: '짝 맞추기', icon: '🃏', daily: 3, desc: '카드 16장을 뒤집어 짝을 맞춰요. 적게 뒤집을수록 토큰이 많아요.' },
-  mole: { name: '말랑이 톡톡', icon: '🐹', daily: 3, dur: 30, desc: '구멍에서 튀어나오는 말랑이를 30초 동안 톡톡! 폭탄 말랑이는 피해요.' },
+  stars: { name: '별똥별 받기', icon: '🌠', daily: 5, dur: 40, ready: 6, together: true, desc: '놀이터에 쏟아지는 별을 받아요. 금별은 3점, 먹구름은 -2점! 친구와 같이 하면 보너스 토큰.' },
+  memory: { name: '짝 맞추기', icon: '🃏', daily: 5, desc: '카드 16장을 뒤집어 짝을 맞춰요. 적게 뒤집을수록 토큰이 많아요.' },
+  mole: { name: '말랑이 톡톡', icon: '🐹', daily: 5, dur: 30, desc: '구멍에서 튀어나오는 말랑이를 30초 동안 톡톡! 폭탄 말랑이는 피해요.' },
 };
 /** 무기 외형 (별 토큰으로 사요): c 색, glow 빛 세기, rainbow 무지개로 바뀜, sparkle 반짝이 */
 const WSKINS = {
@@ -784,9 +784,9 @@ const it = (n, p, extra) => ({ n, p, ...extra });
 const STYLE = {
   faces: 5,
   price: { face: 300, cloth: 150, acc: 100, hc: 100, ec: 100 },
-  slots: ['hair', 'eyes', 'brow', 'mouth', 'hat', 'head', 'facc', 'back', 'tail', 'cape', 'aura', 'pet', 'title'],
-  names: { hair: '머리 모양', eyes: '눈', brow: '눈썹', mouth: '입', hat: '모자', head: '머리 장식', facc: '얼굴 장식', back: '등 장식', tail: '꼬리', cape: '망토', aura: '오라', pet: '펫', title: '칭호' },
-  icons: { hair: '💇', eyes: '👀', brow: '〰', mouth: '👄', hat: '🎩', head: '🎀', facc: '👓', back: '🪽', tail: '🦊', cape: '🧣', aura: '✨', pet: '🐾', title: '🏷' },
+  slots: ['hair', 'eyes', 'brow', 'mouth', 'hat', 'head', 'facc', 'suit', 'back', 'tail', 'cape', 'aura', 'pet', 'title'],
+  names: { hair: '머리 모양', eyes: '눈', brow: '눈썹', mouth: '입', hat: '모자', head: '머리 장식', facc: '얼굴 장식', suit: '코스튬', back: '등 장식', tail: '꼬리', cape: '망토', aura: '오라', pet: '펫', title: '칭호' },
+  icons: { hair: '💇', eyes: '👀', brow: '〰', mouth: '👄', hat: '🎩', head: '🎀', facc: '👓', suit: '👘', back: '🪽', tail: '🦊', cape: '🧣', aura: '✨', pet: '🐾', title: '🏷' },
   items: {
     hair: {
       none: it('기본', 0), twin: it('양갈래', 300), pony: it('포니테일', 300), buns: it('똥머리', 350), long: it('긴 생머리', 400), side: it('별 사이드테일', 450),
@@ -805,6 +805,11 @@ const STYLE = {
       frog: it('개구리 모자', 600), shroom: it('버섯 모자', 600), chef: it('요리사 모자', 400), tophat: it('신사 모자', 700), bunnyhood: it('토끼 후드', 800),
       catcap: it('고양이 모자', 800), cloud: it('구름 모자', 1200, { r: 1 }), starhat: it('별빛 마법모', 1500, { r: 1 }),
       evcrown: it('별똥별 왕관', 0, { ev: 20 }), evbunny: it('황금 토끼 모자', 0, { ev: 35 }),
+      beanie: it('털실 비니', 350), cowboy: it('카우보이 모자', 600), sailor: it('수병 모자', 500), bucket: it('벙거지 모자', 400), viking: it('바이킹 투구', 900), gradcap: it('학사모', 700),
+      bearhood: it('곰돌이 탈', 900), foxhood: it('여우 탈', 900), pighood: it('아기 돼지 탈', 900),
+      nightcap: it('잠꾸러기 모자', 0, { tok: 8 }), propeller: it('프로펠러 모자', 0, { tok: 12 }), strawberry: it('딸기 모자', 0, { tok: 12 }), cake: it('생일 케이크 모자', 0, { tok: 15 }),
+      pandahood: it('판다 탈', 0, { tok: 18 }), chickhood: it('병아리 탈', 0, { tok: 18 }), sheephood: it('아기 양 탈', 0, { tok: 20 }), dinohood: it('아기 공룡 탈', 0, { tok: 22 }),
+      pumpkin: it('호박 탈', 0, { tok: 22 }), unicornhood: it('유니콘 탈', 0, { tok: 35 }),
     },
     head: {
       none: it('없음', 0), cat: it('고양이 귀', 400), bunny: it('토끼 귀', 400), fox: it('여우 귀', 450), bear: it('곰 귀', 400), ribbon: it('큰 리본', 350),
@@ -814,6 +819,12 @@ const STYLE = {
     facc: {
       none: it('없음', 0), glasses: it('동그란 안경', 250), shades: it('선글라스', 400), blush: it('발그레 볼', 150), patch: it('안대', 300), mustache: it('콧수염', 200),
       heart: it('하트 안경', 500), star: it('별 스티커', 200), mask: it('여우 가면', 700), mono: it('외알 안경', 600, { r: 1 }),
+    },
+    suit: {
+      none: it('없음', 0), scarf: it('포근 목도리', 300), bowtie: it('나비넥타이', 250), apron: it('하트 앞치마', 400), sailor: it('세일러 깃', 500), hanbok: it('한복 고름', 600),
+      armor: it('꼬마 갑옷', 900), poncho: it('알록달록 판초', 700),
+      bell: it('방울 목걸이', 0, { tok: 8 }), lei: it('꽃 목걸이', 0, { tok: 10 }), medal: it('금메달', 0, { tok: 12 }), tutu: it('발레 치마', 0, { tok: 15 }), floatie: it('튜브', 0, { tok: 15 }),
+      bearsuit: it('곰돌이 잠옷', 0, { tok: 18 }), dinosuit: it('공룡 잠옷', 0, { tok: 20 }), flowerskirt: it('꽃잎 치마', 0, { tok: 20 }), royal: it('임금님 망토', 0, { tok: 30 }), starcape: it('별밤 망토', 0, { tok: 40 }),
     },
     back: {
       none: it('없음', 0), bag: it('모험 가방', 300), angel: it('천사 날개', 1500), bat: it('박쥐 날개', 1200), fairy: it('요정 날개', 1200), butterfly: it('나비 날개', 1000),

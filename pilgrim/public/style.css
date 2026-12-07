@@ -274,6 +274,8 @@ h3 { color: var(--gold2); font-size: 1.2em; }
 @keyframes evglow { 50% { box-shadow: 0 0 12px rgba(255,210,100,0.6); } }
 .st-card.ev { border-color: #ff9ad8; background: linear-gradient(160deg, rgba(255,150,220,0.18), rgba(255,230,120,0.12)); }
 .st-card i.evt { color: #ffb0e8; }
+.st-card.tk { border-color: #ffd860; background: linear-gradient(160deg, rgba(255,220,100,0.18), rgba(180,220,255,0.12)); }
+.st-card i.tokt { color: #ffe070; }
 
 /* 채집 · 제작 */
 .mats { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }

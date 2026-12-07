@@ -592,7 +592,7 @@ class World {
         const want = c.look || {}, look = ch.look, ST = D.STYLE, P = ST.price;
         const owned = this.owned(ch);
         const next = { ...look };
-        let cost = 0, evCost = 0; const buy = [];
+        let cost = 0, evCost = 0, tokCost = 0; const buy = [];
         if (want.face !== undefined) { const f = Math.abs(Number(want.face) | 0) % ST.faces; if (f !== (look.face | 0)) { next.face = f; cost += P.face; } }
         for (const k of ['cloth', 'acc', 'hc', 'ec']) if (typeof want[k] === 'string' && (want[k] === '' || /^#[0-9a-fA-F]{6}$/.test(want[k])) && want[k] !== (look[k] || '')) { next[k] = want[k]; if (want[k]) cost += P[k]; }
         for (const slot of ST.slots) {
@@ -602,6 +602,8 @@ class World {
           if (!item) return '없는 꾸미기예요.';
           if (!owned.has(`${slot}:${v}`) && item.ev) {
             evCost += item.ev; buy.push(`${slot}:${v}`);
+          } else if (!owned.has(`${slot}:${v}`) && item.tok) {
+            tokCost += item.tok; buy.push(`${slot}:${v}`);
           } else if (!owned.has(`${slot}:${v}`) && item.p !== 0) {
             if (slot === 'title') return `아직 얻지 못한 칭호예요. (${item.how})`;
             if (item.r) return `「${item.n}」은(는) 보스나 필드 보스에게서만 얻을 수 있어요.`;
@@ -611,9 +613,11 @@ class World {
         }
         if (JSON.stringify(next) === JSON.stringify(look)) return '바뀐 곳이 없어요.';
         if (evCost && (ch.evc || 0) < evCost) return `이벤트 코인이 부족해요. (🎟${evCost} 필요 · 가진 것 ${ch.evc || 0}) 이벤트에 성공하면 받을 수 있어요.`;
+        if (tokCost && (ch.tokens || 0) < tokCost) return `별 토큰이 부족해요. (⭐${tokCost} 필요 · 가진 것 ${ch.tokens || 0}) 놀이터 미니게임으로 모아요.`;
         if ((cost || evCost) && !this.nearNpc(p, 'style')) return '새 꾸미기는 의상실 루루에게서 살 수 있어요. 가진 것만 바꿔 입을 수 있어요.';
+        if (tokCost && !this.nearNpc(p, 'style') && !this.nearNpc(p, 'play')) return '⭐ 토큰 꾸미기는 의상실이나 놀이터지기에게서 살 수 있어요.';
         if (ch.silver < cost) return `실버가 부족해요. (${cost.toLocaleString()} 필요)`;
-        ch.silver -= cost; ch.evc = (ch.evc || 0) - evCost;
+        ch.silver -= cost; ch.evc = (ch.evc || 0) - evCost; ch.tokens = (ch.tokens || 0) - tokCost;
         ch.owned = [...new Set([...(ch.owned || []), ...buy])];
         ch.look = next;
         this.checkTitles(p);

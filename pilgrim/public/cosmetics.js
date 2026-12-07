@@ -18,9 +18,9 @@ function mesh(geo, mat, p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1]) {
   m.castShadow = true;
   return m;
 }
-const sph = (r, w = 16, h = 12) => new THREE.SphereGeometry(r, w, h);
-const cyl = (a, b, h, n = 20) => new THREE.CylinderGeometry(a, b, h, n);
-const cone = (r, h, n = 16) => new THREE.ConeGeometry(r, h, n);
+const sph = (r, w = 16, h = 12, ...rest) => new THREE.SphereGeometry(r, w, h, ...rest);
+const cyl = (a, b, h, n = 20, ...rest) => new THREE.CylinderGeometry(a, b, h, n, ...rest);
+const cone = (r, h, n = 16, ...rest) => new THREE.ConeGeometry(r, h, n, ...rest);
 const tor = (r, t, arc = Math.PI * 2) => new THREE.TorusGeometry(r, t, 10, 32, arc);
 const cap = (r, l) => new THREE.CapsuleGeometry(r, l, 6, 12);
 function starGeo(R = 0.12, r = 0.055, d = 0.04) {
@@ -123,7 +123,9 @@ function mascotFace(kind) {
     g.add(mesh(sph(0.08, 12, 8), M('#ffa0b8', { transparent: true, opacity: 0.85 }), onHood(s * 0.36, 0.5, -0.025), [0, s * 0.5, 0], [1, 0.6, 0.35]));
     if (kind === 'cat') for (const dy of [0.025, -0.03]) g.add(mesh(cyl(0.007, 0.007, 0.26, 4), M('#5a4030'), onHood(s * 0.33, 0.5 + dy, 0.01), [0, 0, Math.PI / 2 + s * dy * 4]));
   }
-  g.add(mesh(sph(0.045, 10, 8), M(kind === 'cat' ? '#e87890' : '#ff8aa8'), onHood(0, 0.53, 0.0), [0, 0, 0], [1.2, 0.8, 0.8]));
+  if (kind === 'chick') g.add(mesh(cone(0.07, 0.14, 8), M('#ff9030'), onHood(0, 0.5, 0.05), [Math.PI / 2, 0, 0]));
+  else if (kind === 'bear' || kind === 'panda' || kind === 'dino') g.add(mesh(sph(0.055, 10, 8), M('#3a2a28'), onHood(0, 0.53, 0.0), [0, 0, 0], [1.3, 0.85, 0.8]));
+  else if (kind !== 'pig') g.add(mesh(sph(0.045, 10, 8), M(kind === 'cat' ? '#e87890' : '#ff8aa8'), onHood(0, 0.53, 0.0), [0, 0, 0], [1.2, 0.8, 0.8]));
   for (const s of [-1, 1]) g.add(mesh(tor(0.04, 0.011, Math.PI), M('#5a3040'), onHood(s * 0.04, 0.47, -0.005), [0, 0, Math.PI]));
   return g;
 }
@@ -131,6 +133,31 @@ for (const k of ['bunnyhood', 'catcap', 'evbunny']) {
   const f = HATS[k];
   HATS[k] = (c) => { const g = f(c); g.add(mascotFace(k === 'catcap' ? 'cat' : 'bunny')); return g; };
 }
+
+/** 인형 탈 하나: 둥근 머리 + 얼굴 + 귀나 장식(parts) */
+function mascot(col, parts = [], face = 'bunny', mo = {}) { return G(mesh(hoodGeo(), M(col, mo), HC), ...parts, mascotFace(face)); }
+const onH = (x, y, out) => onHood(x, y, out);
+Object.assign(HATS, {
+  bearhood: (c) => mascot(c || '#b07848', [mirror((s) => G(mesh(sph(0.2, 14, 10), M(c || '#b07848'), [s * 0.42, 1.08, -0.06], [0, 0, 0], [1, 1, 0.65]), mesh(sph(0.11, 12, 8), M('#f0c8a0'), [s * 0.42, 1.08, 0.04], [0, 0, 0], [1, 1, 0.4]))), mesh(sph(0.17, 16, 10), M('#f4dcc0'), onH(0, 0.5, -0.1), [0, 0, 0], [1.25, 0.85, 0.6])], 'bear'),
+  pandahood: () => mascot('#ffffff', [mirror((s) => G(mesh(sph(0.18, 14, 10), M('#2a2a32'), [s * 0.42, 1.08, -0.06], [0, 0, 0], [1, 1, 0.65]), mesh(sph(0.14, 14, 10), M('#2a2a32'), onH(s * 0.22, 0.62, -0.025), [0, s * 0.35, s * 0.5], [1, 1.3, 0.3])))], 'panda'),
+  foxhood: (c) => mascot(c || '#ff9040', [mirror((s) => G(mesh(cone(0.22, 0.42, 12), M(c || '#ff9040'), [s * 0.36, 1.16, -0.06], [0, 0, -s * 0.3]), mesh(cone(0.12, 0.24, 12), M('#fff0e0'), [s * 0.35, 1.13, 0.02], [0, 0, -s * 0.3]), mesh(sph(0.14, 12, 8), M('#fff6ec'), onH(s * 0.26, 0.44, -0.07), [0, 0, 0], [1.2, 0.8, 0.5])))], 'cat'),
+  chickhood: () => mascot('#ffe060', [...[-0.1, 0, 0.1].map((x, i) => mesh(sph(0.09 - Math.abs(x) * 0.25, 10, 8), M('#ff7050'), [x, 1.17 + (i === 1 ? 0.05 : 0), 0.05])), mirror((s) => mesh(sph(0.12, 10, 8), M('#ffd040'), [s * 0.6, 0.5, -0.08], [0, 0, s * 0.6], [0.5, 1, 0.9]))], 'chick'),
+  dinohood: (c) => mascot(c || '#78c860', [...[0, 1, 2, 3, 4].map((i) => mesh(cone(0.11 - i * 0.008, 0.24, 6), M('#ffd860'), [0, 1.17 - i * i * 0.035, -0.08 - i * 0.17], [-i * 0.35, 0, 0])), mesh(sph(0.15, 14, 10), M('#b8f0a0'), onH(0, 0.48, -0.1), [0, 0, 0], [1.4, 0.75, 0.6])], 'dino'),
+  sheephood: () => { const wool = []; for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; wool.push(mesh(sph(0.17, 10, 8), M('#ffffff'), [Math.cos(a) * 0.38, 1.05 + Math.sin(i * 1.7) * 0.05, -0.1 + Math.sin(a) * 0.32])); } wool.push(mesh(sph(0.2, 10, 8), M('#ffffff'), [0, 1.2, -0.05])); return mascot('#fff4e0', [...wool, mirror((s) => mesh(tor(0.13, 0.05), M('#d8b888'), [s * 0.62, 0.72, -0.05], [0, s * Math.PI / 2, 0]))], 'bunny'); },
+  pighood: () => mascot('#ffb8cc', [mirror((s) => mesh(cone(0.14, 0.24, 4), M('#ff98b0'), [s * 0.36, 1.1, -0.02], [0, 0, -s * 0.35])), mesh(cyl(0.11, 0.11, 0.08, 16), M('#ff98b0'), onH(0, 0.5, 0.0), [Math.PI / 2, 0, 0], [1.25, 1, 1]), mirror((s) => mesh(sph(0.025, 6, 4), M('#c05070'), onH(s * 0.04, 0.5, 0.045)))], 'pig'),
+  unicornhood: () => mascot('#fffaff', [mesh(cone(0.08, 0.42, 12), M('#ffd860', { emissive: '#ffb020', emissiveIntensity: 0.35 }), [0, 1.3, 0.18], [0.35, 0, 0]), mirror((s) => mesh(cone(0.11, 0.24, 10), M('#fffaff'), [s * 0.3, 1.15, -0.08], [0, 0, -s * 0.3])), ...['#ff8ab0', '#ffd060', '#90e070', '#60b8ff', '#c080ff'].map((c, i) => mesh(sph(0.13, 10, 8), M(c), [0, 1.13 - i * 0.12, -0.25 - i * 0.1]))], 'bunny'),
+  pumpkin: () => { const g = G(); for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; g.add(mesh(sph(0.42, 16, 12), M('#ff9030'), [Math.cos(a) * 0.26, 0.58, -0.04 + Math.sin(a) * 0.26], [0, -a, 0], [0.6, 1.15, 1])); } g.add(mesh(cyl(0.05, 0.07, 0.2, 8), M('#5a8a30'), [0, 1.18, -0.04], [0.2, 0, 0.2])); const f = mascotFace('bunny'); f.position.z = 0.08; g.add(f); return g; },
+  beanie: (c) => G(mesh(sph(0.62, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), M(c || '#ff7a7a'), [0, 0.92, 0], [0, 0, 0], [1, 0.75, 1]), mesh(cyl(0.63, 0.63, 0.18, 28), M('#fff4e8'), [0, 0.95, 0]), mesh(sph(0.14, 12, 10), M('#fff4e8'), [0, 1.42, 0])),
+  cowboy: (c) => G(mesh(cyl(0.95, 0.95, 0.05, 32), M(c || '#b07848'), [0, 1.0, 0], [0, 0, 0], [1, 1, 0.85]), mesh(cyl(0.42, 0.48, 0.5, 20), M(c || '#b07848'), [0, 1.25, 0]), mesh(cyl(0.49, 0.49, 0.09, 20), M('#5a3a28'), [0, 1.06, 0]), mirror((s) => mesh(new THREE.BoxGeometry(0.3, 0.05, 1.4), M(c || '#b07848'), [s * 0.8, 1.06, 0], [0, 0, -s * 0.5]))),
+  gradcap: () => G(mesh(cyl(0.48, 0.5, 0.3, 20), M('#24242c'), [0, 1.08, 0]), mesh(new THREE.BoxGeometry(1.05, 0.05, 1.05), M('#24242c'), [0, 1.25, 0], [0, Math.PI / 4, 0]), mesh(sph(0.05, 8, 6), M('#ffd040'), [0, 1.29, 0]), mesh(cyl(0.012, 0.012, 0.42, 4), M('#ffd040'), [0.34, 1.08, 0.34]), mesh(cone(0.05, 0.12, 8), M('#ffd040'), [0.34, 0.85, 0.34], [Math.PI, 0, 0])),
+  viking: () => G(mesh(sph(0.6, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), M('#a8acb8'), [0, 0.9, 0], [0, 0, 0], [1, 0.8, 1]), mesh(cyl(0.61, 0.61, 0.12, 28), M('#c89040'), [0, 0.93, 0]), mesh(new THREE.BoxGeometry(0.1, 0.5, 0.08), M('#c89040'), [0, 1.13, 0.52], [-0.45, 0, 0]), mirror((s) => mesh(cone(0.1, 0.5, 10), M('#fff4e0'), [s * 0.62, 1.2, 0], [0, 0, -s * 0.9]))),
+  propeller: () => { const pr = G(mirror((s) => mesh(new THREE.BoxGeometry(0.5, 0.02, 0.12), M(s > 0 ? '#ff6060' : '#60b8ff'), [s * 0.25, 0, 0], [s * 0.25, 0, 0]))); pr.position.y = 1.42; const g = G(mesh(sph(0.6, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), M('#ffd040'), [0, 0.92, 0], [0, 0, 0], [1, 0.72, 1]), ...[0, 1, 2, 3].map((i) => mesh(sph(0.605, 6, 14, (i * Math.PI) / 2, Math.PI / 4, 0, Math.PI / 2), M(i % 2 ? '#ff6060' : '#60b8ff'), [0, 0.92, 0], [0, 0, 0], [1, 0.72, 1])), mesh(new THREE.BoxGeometry(0.7, 0.04, 0.4), M('#ffd040'), [0, 0.94, 0.55]), mesh(cyl(0.025, 0.025, 0.12, 6), M('#808088'), [0, 1.36, 0]), pr); g.userData.spin = pr; return g; },
+  sailor: () => G(mesh(cyl(0.5, 0.46, 0.3, 24), M('#ffffff'), [0, 1.08, 0]), mesh(cyl(0.47, 0.47, 0.1, 24), M('#2a3a78'), [0, 0.98, 0]), mesh(cyl(0.53, 0.53, 0.04, 24), M('#ffffff'), [0, 1.24, 0]), mirror((s) => mesh(new THREE.BoxGeometry(0.08, 0.3, 0.02), M('#2a3a78'), [s * 0.08, 0.86, -0.48], [0, 0, s * 0.2]))),
+  nightcap: (c) => { const tip = G(mesh(cone(0.3, 0.75, 16), M(c || '#8ab0ff'), [0, 0.35, 0]), mesh(sph(0.12, 10, 8), M('#ffffff'), [0, 0.75, 0])); tip.position.set(0, 1.2, -0.1); tip.rotation.set(-0.3, 0, 0.9); return G(mesh(sph(0.6, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), M(c || '#8ab0ff'), [0, 0.92, 0], [0, 0, 0], [1, 0.6, 1]), mesh(tor(0.6, 0.07), M('#ffffff'), [0, 0.94, 0], [Math.PI / 2, 0, 0]), tip, ...[[0.2, 1.05, 0.45], [-0.3, 1.1, 0.35], [0.35, 1.15, -0.2]].map((p) => mesh(starGeo(0.05, 0.022, 0.02), M('#ffe060'), p))); },
+  strawberry: () => { const g = G(mesh(sph(0.62, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.6), M('#ff4a5a'), [0, 0.95, 0], [0, 0, 0], [1, 0.85, 1])); for (let i = 0; i < 18; i++) { const a = i * 2.4, h = 0.15 + (i % 5) * 0.08; g.add(mesh(sph(0.025, 5, 4), M('#ffe8a0'), [Math.cos(a) * 0.55 * Math.cos(h), 0.95 + Math.sin(h) * 0.5, Math.sin(a) * 0.55 * Math.cos(h)])); } for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; g.add(mesh(cone(0.1, 0.35, 4), M('#58b040'), [Math.cos(a) * 0.14, 1.4, Math.sin(a) * 0.14], [Math.sin(a) * 1.2, 0, -Math.cos(a) * 1.2])); } g.add(mesh(cyl(0.03, 0.04, 0.2, 6), M('#58b040'), [0, 1.5, 0])); return g; },
+  cake: () => G(mesh(cyl(0.5, 0.5, 0.26, 24), M('#ffe0b8'), [0, 1.08, 0]), mesh(cyl(0.52, 0.52, 0.07, 24), M('#ff9ab8'), [0, 1.22, 0]), mesh(cyl(0.34, 0.34, 0.2, 24), M('#fff4e8'), [0, 1.35, 0]), mesh(cyl(0.36, 0.36, 0.05, 24), M('#ff9ab8'), [0, 1.45, 0]), ...[0, 1, 2, 3, 4, 5].map((i) => mesh(sph(0.05, 6, 5), M('#ff3048'), [Math.cos(i) * 0.42, 1.27, Math.sin(i) * 0.42])), mesh(cyl(0.025, 0.025, 0.2, 6), M('#80c8ff'), [0, 1.57, 0]), mesh(sph(0.045, 8, 6), glowM('#ffb030', 1), [0, 1.7, 0])),
+  bucket: (c) => G(mesh(cyl(0.45, 0.6, 0.42, 24), M(c || '#e8d8b0'), [0, 1.12, 0]), mesh(cyl(0.85, 0.85, 0.04, 28), M(c || '#e8d8b0'), [0, 0.92, 0], [0.12, 0, 0]), mesh(cyl(0.61, 0.61, 0.08, 24), M('#c07850'), [0, 0.95, 0])),
+});
 // 모자를 머리에 맞게: 머리는 폭 1.08 · 높이 1.0 쯤의 둥근 상자라 모서리까지 덮이게 키우고 조금 내려 씀
 //  [가로 배율, 세로 배율, 기준 높이(띠·챙), 내리는 양]
 const HAT_FIT = {
@@ -138,6 +165,9 @@ const HAT_FIT = {
   pirate: [1.28, 1.12, 1.02, -0.12], frog: [1.32, 1.2, 0.88, -0.04], shroom: [1.12, 1.05, 1.04, -0.06], chef: [1.6, 1.15, 0.97, -0.12],
   tophat: [1.6, 1.12, 1.0, -0.13], bunnyhood: [1.24, 1.2, 0.58, 0.0], catcap: [1.24, 1.2, 0.58, 0.0], evbunny: [1.24, 1.2, 0.58, 0.0],
   starhat: [1.38, 1.12, 1.0, -0.12], evcrown: [1.7, 1.2, 1.08, -0.12],
+  bearhood: [1.24, 1.2, 0.58, 0.0], pandahood: [1.24, 1.2, 0.58, 0.0], foxhood: [1.24, 1.2, 0.58, 0.0], chickhood: [1.24, 1.2, 0.58, 0.0], dinohood: [1.24, 1.2, 0.58, 0.0], sheephood: [1.24, 1.2, 0.58, 0.0], pighood: [1.24, 1.2, 0.58, 0.0], unicornhood: [1.24, 1.2, 0.58, 0.0], pumpkin: [1.24, 1.2, 0.58, 0.0],
+  beanie: [1.28, 1.15, 1.0, -0.12], cowboy: [1.3, 1.1, 1.0, -0.12], gradcap: [1.3, 1.1, 1.0, -0.1], viking: [1.28, 1.15, 1.0, -0.12], propeller: [1.28, 1.15, 1.0, -0.12],
+  sailor: [1.3, 1.1, 1.0, -0.1], nightcap: [1.28, 1.15, 1.0, -0.12], strawberry: [1.28, 1.12, 1.0, -0.12], cake: [1.3, 1.1, 1.0, -0.1], bucket: [1.3, 1.1, 1.0, -0.12],
 };
 // 여우 가면은 얼굴 옆에 비스듬히 씀
 const FACE_POS = { mask: { p: [0.44, 0.75, 0.22], r: [0, 1.0, 0.25] } };
@@ -252,7 +282,29 @@ const HAIR = {
 };
 export const HAIR_COLOR = '#5a3a28';
 
-const SLOT = { hat: ['head', HATS], head: ['head', HEAD], facc: ['head', FACE], back: ['chest', BACK], tail: ['hips', TAIL], hair: ['head', HAIR], brow: ['head', BROW], eyes: ['head', EYES], mouth: ['head', MOUTH] };
+// ───────── 코스튬 (가슴 뼈 기준: 목 ≈ y 0.32, 배 앞 ≈ z 0.38, 허리 ≈ y -0.55) ─────────
+const NECK = 0.3, FRONT = 0.38, WAIST = -0.52;
+const collar = (r, t, col, y = NECK) => mesh(tor(r, t), M(col), [0, y, 0], [Math.PI / 2, 0, 0], [1, 1.05, 1]);
+const SUIT = {
+  scarf: (c) => G(collar(0.33, 0.1, c || '#ff6a6a'), mesh(new THREE.BoxGeometry(0.2, 0.5, 0.07), M(c || '#ff6a6a'), [0.18, 0.05, FRONT + 0.04], [0.1, 0, 0.15]), ...[0, 1, 2].map((i) => mesh(new THREE.BoxGeometry(0.05, 0.1, 0.04), M('#ffffff'), [0.1 + i * 0.07, -0.24, FRONT + 0.05]))),
+  bowtie: (c) => G(mirror((s) => mesh(cone(0.12, 0.2, 4), M(c || '#e84858'), [s * 0.11, NECK - 0.02, FRONT - 0.02], [0, 0, s * Math.PI / 2])), mesh(sph(0.055, 10, 8), M(c || '#e84858'), [0, NECK - 0.02, FRONT])),
+  apron: (c) => G(mesh(new THREE.BoxGeometry(0.62, 0.8, 0.04), M(c || '#fff8f0'), [0, -0.22, FRONT + 0.02]), mesh(new THREE.BoxGeometry(0.66, 0.06, 0.05), M('#ff9ab8'), [0, 0.19, FRONT + 0.03]), mesh(new THREE.BoxGeometry(0.3, 0.2, 0.05), M('#ffd8e4'), [0, -0.3, FRONT + 0.05]), mesh(heartGeo(0.06, 0.02), M('#ff6a90'), [0, -0.3, FRONT + 0.08])),
+  tutu: (c) => { const g = G(); for (let i = 0; i < 3; i++) g.add(mesh(cone(0.62 - i * 0.06, 0.24, 24, 1, true), M(c || '#ffb8d8', { side: THREE.DoubleSide, transparent: true, opacity: 0.92 }), [0, WAIST + 0.05 - i * 0.05, 0], [0, i, 0])); g.add(collar(0.42, 0.05, '#ff8ab0', WAIST + 0.14)); return g; },
+  sailor: () => G(mesh(new THREE.BoxGeometry(0.72, 0.42, 0.04), M('#2a3a78'), [0, 0.12, -0.4], [0.15, 0, 0]), mesh(new THREE.BoxGeometry(0.72, 0.04, 0.05), M('#ffffff'), [0, 0.0, -0.42]), mirror((s) => mesh(new THREE.BoxGeometry(0.1, 0.42, 0.04), M('#2a3a78'), [s * 0.2, 0.15, FRONT - 0.02], [0, 0, s * 0.55])), mesh(cone(0.09, 0.22, 4), M('#e84848'), [0, NECK - 0.18, FRONT + 0.02], [Math.PI, 0, 0])),
+  lei: () => { const g = G(), cols = ['#ff7aa8', '#ffd040', '#ffffff', '#ff9040', '#c080ff']; for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; g.add(mesh(sph(0.075, 8, 6), M(cols[i % cols.length]), [Math.cos(a) * 0.36, NECK - 0.04 + (Math.sin(a) > 0 ? -Math.sin(a) * 0.12 : 0), Math.sin(a) * 0.36])); } return g; },
+  poncho: (c) => { const g = G(mesh(cone(0.68, 0.6, 24, 1, true), M(c || '#e8a040', { side: THREE.DoubleSide }), [0, 0.0, 0])); ['#e84848', '#40a8a0', '#ffffff'].forEach((col, i) => g.add(mesh(cyl(0.52 + i * 0.05, 0.52 + i * 0.05, 0.05, 24, 1, true), M(col, { side: THREE.DoubleSide }), [0, -0.08 - i * 0.07, 0]))); for (let i = 0; i < 14; i++) { const a = (i / 14) * Math.PI * 2; g.add(mesh(cyl(0.015, 0.015, 0.12, 4), M('#e84848'), [Math.cos(a) * 0.68, -0.36, Math.sin(a) * 0.68])); } return g; },
+  bell: (c) => G(collar(0.33, 0.05, c || '#e84858'), mesh(sph(0.09, 12, 10), M('#ffd040', { emissive: '#a07000', emissiveIntensity: 0.25 }), [0, NECK - 0.1, FRONT + 0.02]), mesh(new THREE.BoxGeometry(0.12, 0.015, 0.02), M('#a07000'), [0, NECK - 0.1, FRONT + 0.1])),
+  medal: () => G(mirror((s) => mesh(new THREE.BoxGeometry(0.08, 0.36, 0.02), M(s > 0 ? '#e84848' : '#4870e8'), [s * 0.08, NECK - 0.12, FRONT], [0, 0, s * 0.35])), mesh(cyl(0.11, 0.11, 0.035, 20), M('#ffd040', { emissive: '#c08000', emissiveIntensity: 0.35 }), [0, NECK - 0.36, FRONT + 0.03], [Math.PI / 2, 0, 0]), mesh(starGeo(0.06, 0.028, 0.02), M('#fff4c0'), [0, NECK - 0.36, FRONT + 0.06])),
+  floatie: (c) => { const g = G(); for (let i = 0; i < 8; i++) g.add(mesh(tor(0.52, 0.13, Math.PI / 4 + 0.01), M(i % 2 ? '#ffffff' : c || '#ff5a6a'), [0, WAIST + 0.12, 0], [Math.PI / 2, 0, (i * Math.PI) / 4])); return g; },
+  bearsuit: (c) => G(mesh(sph(0.3, 16, 12), M('#f4dcc0'), [0, -0.2, FRONT - 0.12], [0, 0, 0], [1, 1.25, 0.4]), collar(0.35, 0.07, c || '#b07848')),
+  dinosuit: (c) => G(...[0, 1, 2, 3].map((i) => mesh(cone(0.1, 0.22, 6), M('#ffd860'), [0, 0.2 - i * 0.2, -0.4 - (i === 0 ? 0 : 0.02)], [-1.2, 0, 0])), mesh(sph(0.26, 14, 10), M('#e8f8c0'), [0, -0.2, FRONT - 0.1], [0, 0, 0], [1, 1.3, 0.35]), collar(0.34, 0.06, c || '#78c860')),
+  royal: () => { const g = G(collar(0.36, 0.12, '#ffffff'), mesh(cyl(0.38, 0.66, 0.85, 24, 1, true, Math.PI * 0.3, Math.PI * 1.4), M('#c03050', { side: THREE.DoubleSide }), [0, -0.2, 0])); for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; g.add(mesh(sph(0.025, 5, 4), M('#202028'), [Math.cos(a) * 0.42, NECK + 0.04, Math.sin(a) * 0.42])); } return g; },
+  hanbok: (c) => G(mesh(new THREE.BoxGeometry(0.2, 0.5, 0.03), M('#ffffff'), [-0.12, 0.1, FRONT], [0, 0, -0.5]), mirror((s) => mesh(cap(0.05, 0.12), M(c || '#e84858'), [s * 0.08, -0.02, FRONT + 0.02], [0, 0, s * 0.8])), mesh(new THREE.BoxGeometry(0.07, 0.45, 0.02), M(c || '#e84858'), [0.04, -0.28, FRONT + 0.02], [0, 0, 0.1]), mesh(new THREE.BoxGeometry(0.07, 0.38, 0.02), M(c || '#e84858'), [-0.04, -0.25, FRONT + 0.02], [0, 0, -0.1])),
+  flowerskirt: () => { const g = G(); const cols = ['#ffb0c8', '#ffe080', '#c8f0a8', '#b0e0ff', '#e0c8ff']; for (let i = 0; i < 14; i++) { const a = (i / 14) * Math.PI * 2; g.add(mesh(sph(0.16, 10, 8), M(cols[i % 5]), [Math.cos(a) * 0.48, WAIST - 0.02, Math.sin(a) * 0.48], [0, -a, 0], [1, 0.6, 0.6])); g.add(mesh(sph(0.05, 6, 5), M('#ffd040'), [Math.cos(a) * 0.6, WAIST, Math.sin(a) * 0.6])); } return g; },
+  armor: () => G(mesh(sph(0.42, 18, 12, 0, Math.PI, 0, Math.PI * 0.7), M('#c8ccd8', { emissive: '#303848', emissiveIntensity: 0.2 }), [0, 0.0, 0.02], [0, 0, 0], [1.05, 1.1, 1.1]), mesh(starGeo(0.1, 0.045, 0.03), M('#ffd040'), [0, 0.05, FRONT + 0.1]), mirror((s) => mesh(sph(0.2, 12, 10, 0, Math.PI * 2, 0, Math.PI / 2), M('#c8ccd8'), [s * 0.42, NECK - 0.02, 0], [0, 0, -s * 0.4]))),
+  starcape: () => { const g = G(mesh(cyl(0.38, 0.7, 0.95, 24, 1, true, Math.PI * 0.3, Math.PI * 1.4), M('#2a2a68', { side: THREE.DoubleSide, emissive: '#2a2a68', emissiveIntensity: 0.3 }), [0, -0.25, 0]), collar(0.34, 0.05, '#ffd040')); for (let i = 0; i < 10; i++) { const a = Math.PI * 0.4 + (i / 10) * Math.PI * 1.2, y = -0.6 + (i % 3) * 0.25, r = 0.5 + (0.12 - y * 0.25); g.add(mesh(starGeo(0.05, 0.022, 0.02), glowM('#ffe680', 0.9), [Math.sin(a) * r, y, Math.cos(a) * r], [0, a, 0])); } return g; },
+};
+const SLOT = { suit: ['chest', SUIT], hat: ['head', HATS], head: ['head', HEAD], facc: ['head', FACE], back: ['chest', BACK], tail: ['hips', TAIL], hair: ['head', HAIR], brow: ['head', BROW], eyes: ['head', EYES], mouth: ['head', MOUTH] };
 export const PROC_HATS = new Set(Object.keys(HATS));
 
 /** 머리 표면 (머리 뼈 기준): 얼굴 장식을 얼굴에 딱 붙이려고 실제 머리 모양을 재요 */
@@ -308,9 +360,10 @@ function hugFace(obj, surf) {
   });
 }
 /** 꾸미기를 모델 뼈에 붙임. 돌려주는 것: 움직이는 장식 목록 (날개·꼬리·둥실) */
+const MASCOTS = new Set(['bunnyhood', 'catcap', 'evbunny', 'bearhood', 'pandahood', 'foxhood', 'chickhood', 'dinohood', 'sheephood', 'pighood', 'unicornhood', 'pumpkin']);
 export function attachCosmetics(model, look, mats) {
   const live = [];
-  for (const slot of ['hair', 'brow', 'eyes', 'mouth', 'hat', 'head', 'facc', 'back', 'tail']) {
+  for (const slot of ['hair', 'brow', 'eyes', 'mouth', 'hat', 'head', 'facc', 'suit', 'back', 'tail']) {
     let key = look && look[slot];
     // 눈동자 · 눈썹 색을 골랐는데 '기본'이면 색이 보이는 모양을 대신 씀
     if (slot === 'eyes' && look.ec && (!key || key === 'none')) key = 'round';
@@ -320,8 +373,8 @@ export function attachCosmetics(model, look, mats) {
     if (!fn) continue;
     // 모자를 쓰면 정수리로 솟는 머리(똥머리 · 삐죽 · 바보털)는 모자 속으로
     if (slot === 'hair' && ['buns', 'spiky', 'ahoge'].includes(key) && look.hat && !['none', 'auto'].includes(look.hat)) continue;
-    if (slot === 'hair' && ['bunnyhood', 'catcap', 'evbunny'].includes(look.hat)) continue; // 탈을 쓰면 머리카락은 안에 쏙
-    if (['brow', 'eyes', 'mouth', 'facc'].includes(slot) && ['bunnyhood', 'catcap', 'evbunny'].includes(look.hat)) continue; // 얼굴 장식도 탈 속으로
+    if (slot === 'hair' && MASCOTS.has(look.hat)) continue; // 탈을 쓰면 머리카락은 안에 쏙
+    if (['brow', 'eyes', 'mouth', 'facc'].includes(slot) && MASCOTS.has(look.hat)) continue; // 얼굴 장식도 탈 속으로
     const b = model.getObjectByName(bone);
     if (!b) continue;
     const hc = look.hc || HAIR_COLOR, ec = look.ec || '#4a78d8';
@@ -334,7 +387,7 @@ export function attachCosmetics(model, look, mats) {
     } else b.add(obj);
     obj.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); mats.push(o.material); o.frustumCulled = false; } });
     if (slot === 'eyes' || slot === 'brow' || slot === 'mouth') { const surf = headSurface(model); if (surf) try { hugFace(obj, surf); } catch { /* 그대로 둠 */ } }
-    if (obj.userData.flap || obj.userData.sway || obj.userData.bob || obj.userData.flick) live.push(obj);
+    if (obj.userData.flap || obj.userData.sway || obj.userData.bob || obj.userData.flick || obj.userData.spin) live.push(obj);
   }
   return live;
 }
@@ -347,6 +400,7 @@ export function animCosmetics(live, t, moving) {
     if (u.flap) { const k = Math.sin(t * (moving ? 11 : 4)) * (moving ? 0.35 : 0.15); u.flap.L.rotation.y = -u.flap.base - k; u.flap.R.rotation.y = u.flap.base + k; }
     if (u.sway) { u.sway.rotation.y = Math.sin(t * (moving ? 8 : 3)) * 0.35; u.sway.rotation.x = Math.sin(t * 2.3) * 0.08; }
     if (u.bob) o.position.y = Math.sin(t * 2.4) * 0.05;
+    if (u.spin) u.spin.rotation.y = t * (moving ? 18 : 7);
     if (u.flick) u.flick.forEach((f, i) => { f.scale.y = 0.8 + Math.sin(t * 12 + i * 1.7) * 0.25; });
   }
 }

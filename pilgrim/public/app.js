@@ -959,11 +959,16 @@ function styleEv(sel, cur, own) {
   for (const k of ST.slots) if (sel[k] !== cur[k]) { const it = ST.items[k][sel[k]]; if (it && it.ev && !own.has(`${k}:${sel[k]}`)) ev += it.ev; }
   return ev;
 }
+function styleTok(sel, cur, own) {
+  const ST = app.cat.style; let t = 0;
+  for (const k of ST.slots) if (sel[k] !== cur[k]) { const it = ST.items[k][sel[k]]; if (it && it.tok && !own.has(`${k}:${sel[k]}`)) t += it.tok; }
+  return t;
+}
 function winStyle() {
   const s = app.sheet, ST = app.cat.style, cur = styleCur();
   const sel = (app.style = app.style || { ...cur });
   const own = new Set(s.owned || []);
-  const cost = styleCost(sel, cur, own), evc = styleEv(sel, cur, own), near = nearStyleNpc();
+  const cost = styleCost(sel, cur, own), evc = styleEv(sel, cur, own), tokc = styleTok(sel, cur, own), near = nearStyleNpc();
   const tab = (app.styleTab = app.styleTab || 'look');
   const tabs = [['look', '🙂 겉모습'], ...ST.slots.map((k) => [k, `${ST.icons[k]} ${ST.names[k]}`])].map(([k, n]) => `<button class="small ${tab === k ? 'primary' : ''}" data-sty-tab="${k}">${n}</button>`).join('');
   let body;
@@ -981,11 +986,11 @@ function winStyle() {
       <p class="hint">위 탭의 💇 머리 모양 · 👀 눈 · 〰 눈썹 · 👄 입에서 얼굴을 꾸밀 수 있어요.</p>`;
   } else {
     const items = Object.entries(ST.items[tab]);
-    const have = items.filter(([k, it]) => (it.p === 0 && !it.ev) || own.has(`${tab}:${k}`)).length;
+    const have = items.filter(([k, it]) => (it.p === 0 && !it.ev && !it.tok) || own.has(`${tab}:${k}`)).length;
     const cards = items.map(([k, it]) => {
-      const mine = (it.p === 0 && !it.ev) || own.has(`${tab}:${k}`), locked = !mine && (it.r || it.p < 0), on = sel[tab] === k;
-      const tag = on && cur[tab] === k ? '<i class="worn">입는 중</i>' : mine ? '<i class="own">보유</i>' : it.p < 0 ? `<i class="lock">🔒 ${esc(it.how)}</i>` : it.r ? '<i class="rare">✨ 보스 보물</i>' : it.ev ? `<i class="evt">🎟${it.ev} 이벤트</i>` : `<i>🪙${it.p.toLocaleString()}</i>`;
-      return `<button class="st-card ${on ? 'on' : ''} ${locked ? 'locked' : ''} ${it.r ? 'r' : ''} ${it.ev ? 'ev' : ''}" ${locked ? 'disabled' : ''} data-sty="${tab}" data-v="${k}"><b>${esc(it.n)}</b>${tag}</button>`;
+      const mine = (it.p === 0 && !it.ev && !it.tok) || own.has(`${tab}:${k}`), locked = !mine && (it.r || it.p < 0), on = sel[tab] === k;
+      const tag = on && cur[tab] === k ? '<i class="worn">입는 중</i>' : mine ? '<i class="own">보유</i>' : it.p < 0 ? `<i class="lock">🔒 ${esc(it.how)}</i>` : it.r ? '<i class="rare">✨ 보스 보물</i>' : it.ev ? `<i class="evt">🎟${it.ev} 이벤트</i>` : it.tok ? `<i class="tokt">⭐${it.tok} 놀이터</i>` : `<i>🪙${it.p.toLocaleString()}</i>`;
+      return `<button class="st-card ${on ? 'on' : ''} ${locked ? 'locked' : ''} ${it.r ? 'r' : ''} ${it.ev ? 'ev' : ''} ${it.tok ? 'tk' : ''}" ${locked ? 'disabled' : ''} data-sty="${tab}" data-v="${k}"><b>${esc(it.n)}</b>${tag}</button>`;
     }).join('');
     body = `<div class="hint">모은 것 ${have} / ${items.length}${tab === 'title' ? ' · 칭호는 업적을 이루면 저절로 생겨요' : ' · ✨ 보물은 보스·필드 보스를 잡으면 가끔 얻어요'}</div><div class="st-grid">${cards}</div>`;
   }
@@ -993,7 +998,7 @@ function winStyle() {
   return `<p class="hint">${near ? esc(npcLine('style')) : '👗 옷장: 가진 꾸미기는 어디서나 바꿔 입을 수 있어요. 새로 사려면 마을의 의상실 루루에게 가세요.'}</p>
     <div class="st-tabs">${tabs}</div>
     <div class="st-wrap"><div class="st-prev" id="st-prev"><button class="small st-spin" data-sty-spin title="뒤로 돌려 보기">↻</button></div><div class="st-list">${body}</div></div>
-    <div class="st-foot"><span>🪙 ${s.silver.toLocaleString()} · 🎟 ${s.evc} · 꾸미기 ${own.size} / ${total}</span><button class="small" data-sty-rand title="가진 것 중에서 무작위로">🎲 랜덤 코디</button><button class="small" data-sty-reset>되돌리기</button><button class="primary" data-sty-buy ${JSON.stringify(sel) === JSON.stringify(cur) ? 'disabled' : ''}>${cost || evc ? `${cost ? `🪙${cost.toLocaleString()} ` : ''}${evc ? `🎟${evc} ` : ''}내고 바꾸기` : JSON.stringify(sel) === JSON.stringify(cur) ? '바뀐 곳이 없어요' : '바꿔 입기'}</button></div>`;
+    <div class="st-foot"><span>🪙 ${s.silver.toLocaleString()} · 🎟 ${s.evc} · ⭐ ${s.tokens || 0} · 꾸미기 ${own.size} / ${total}</span><button class="small" data-sty-rand title="가진 것 중에서 무작위로">🎲 랜덤 코디</button><button class="small" data-sty-reset>되돌리기</button><button class="primary" data-sty-buy ${JSON.stringify(sel) === JSON.stringify(cur) ? 'disabled' : ''}>${cost || evc || tokc ? `${cost ? `🪙${cost.toLocaleString()} ` : ''}${evc ? `🎟${evc} ` : ''}${tokc ? `⭐${tokc} ` : ''}내고 바꾸기` : JSON.stringify(sel) === JSON.stringify(cur) ? '바뀐 곳이 없어요' : '바꿔 입기'}</button></div>`;
 }
 function winEmote() {
   return `<div class="emo-grid">${app.cat.style.emotes.map((e, i) => `<button class="emo" data-emo="${i}">${e}</button>`).join('')}</div><p class="hint">T 키로 열고 닫아요. 머리 위에 말풍선처럼 떠요.</p>`;
@@ -1100,7 +1105,11 @@ function winMedal() {
 }
 function winPlay() {
   const s = app.sheet, C = app.cat, left = s.mg || {}, own = new Set(s.wskins || []), cur = s.look.wskin || 'none';
-  const n = npcsHere().find((x) => x.role === 'play');
+  const n = npcsHere().find((x) => x.role === 'play'), ownS = new Set(s.owned || []);
+  const tokItems = Object.entries(C.style.items).flatMap(([sl, items]) => Object.entries(items).filter(([, it]) => it.tok).map(([k, it]) => ({ sl, k, it }))).sort((a, b) => a.it.tok - b.it.tok).map(({ sl, k, it }) => {
+    const has = ownS.has(`${sl}:${k}`), on = s.look[sl] === k;
+    return `<button class="st-card tk ${on ? 'on' : ''}" ${has && on ? 'disabled' : ''} data-tokst="${sl}:${k}"><b>${C.style.icons[sl]} ${esc(it.n)}</b>${on ? '<i class="worn">입는 중</i>' : has ? '<i class="own">보유 · 입기</i>' : `<i class="tokt">⭐${it.tok}</i>`}</button>`;
+  }).join('');
   const games = Object.entries(C.minigames).map(([k, G]) => `<div class="shop-item"><span class="ic">${G.icon}</span><span class="nm">${esc(G.name)} ${G.together ? '<span class="tag">혼자 · 둘이</span>' : '<span class="tag">혼자</span>'}<br><span class="hint">${esc(G.desc)}</span></span><span class="hint">오늘 ${left[k] ?? G.daily}/${G.daily}</span><button class="small primary" data-mg="${k}" ${(left[k] ?? 1) > 0 ? '' : 'disabled'}>${(left[k] ?? 1) > 0 ? '시작' : '내일 또'}</button></div>`).join('');
   const skins = Object.entries(C.wskins).map(([k, W]) => {
     const has = k === 'none' || own.has(k), on = cur === k;
@@ -1109,7 +1118,8 @@ function winPlay() {
   }).join('');
   return `<p class="hint">${esc(n ? n.line : '')}</p><div class="money"><span>⭐ 별 토큰 ${s.tokens || 0}</span><span class="hint">토큰은 미니게임 · 오늘의 임무로 모아요</span></div>
     <h3>🎲 놀이 (하루에 게임마다 ${Object.values(C.minigames)[0].daily}판)</h3>${games}
-    <h3>⚔ 무기 외형 <span class="hint">무기 색과 빛이 바뀌어요 (능력치는 그대로)</span></h3><div class="wsk-grid">${skins}</div>`;
+    <h3>⚔ 무기 외형 <span class="hint">무기 색과 빛이 바뀌어요 (능력치는 그대로)</span></h3><div class="wsk-grid">${skins}</div>
+    <h3>🎀 토큰 꾸미기 <span class="hint">사면 바로 입어요 · 옷장(👗)에서 언제든 바꿔 입기</span></h3><div class="st-grid">${tokItems}</div>`;
 }
 function setPicker(g) {
   const s = app.sheet, C = app.cat, chap = C.zones[s.maxZone].chapter || 1;
@@ -1125,6 +1135,7 @@ function bindWin(k, body) {
   for (const b of body.querySelectorAll('[data-mbuy]')) b.onclick = () => cmd({ t: 'medal', id: b.dataset.mbuy });
   for (const b of body.querySelectorAll('[data-mg]')) b.onclick = () => cmd({ t: 'mgStart', g: b.dataset.mg });
   for (const b of body.querySelectorAll('[data-tok]')) b.onclick = () => cmd({ t: 'tokBuy', k: b.dataset.tok });
+  for (const b of body.querySelectorAll('[data-tokst]')) b.onclick = () => { const [sl, k] = b.dataset.tokst.split(':'); const it = app.cat.style.items[sl][k]; if (!(app.sheet.owned || []).includes(`${sl}:${k}`) && !confirm(`⭐${it.tok} 토큰으로 「${it.n}」을(를) 살까요?`)) return; cmd({ t: 'restyle', look: { [sl]: k } }); app.style = null; };
   for (const b of body.querySelectorAll('[data-wsk]')) b.onclick = () => cmd({ t: 'wskin', k: b.dataset.wsk });
   for (const b of body.querySelectorAll('[data-setpick]')) b.onclick = () => { const [set, slot] = b.dataset.setpick.split(':'); cmd({ t: 'medal', id: 'setbox', set, slot }); };
   for (const b of body.querySelectorAll('[data-mount]')) b.onclick = () => cmd({ t: 'mount', id: b.dataset.mount || null });
@@ -1167,7 +1178,7 @@ function bindWin(k, body) {
     const sp = body.querySelector('[data-sty-spin]'); if (sp) sp.onclick = (ev) => { ev.stopPropagation(); app.styleSpin = app.styleSpin ? 0 : Math.PI; W3.previewSpin(app.styleSpin); };
     const rd = body.querySelector('[data-sty-rand]'); if (rd) rd.onclick = () => {
       const ST = app.cat.style, own = new Set(app.sheet.owned || []);
-      for (const k of ST.slots) { if (k === 'title') continue; const opts = Object.entries(ST.items[k]).filter(([v, it]) => (it.p === 0 && !it.ev) || own.has(`${k}:${v}`)).map(([v]) => v); app.style[k] = opts[Math.floor(Math.random() * opts.length)]; }
+      for (const k of ST.slots) { if (k === 'title') continue; const opts = Object.entries(ST.items[k]).filter(([v, it]) => (it.p === 0 && !it.ev && !it.tok) || own.has(`${k}:${v}`)).map(([v]) => v); app.style[k] = opts[Math.floor(Math.random() * opts.length)]; }
       renderWin('style');
     };
     const rs = body.querySelector('[data-sty-reset]'); if (rs) rs.onclick = () => { app.style = null; renderWin('style'); };

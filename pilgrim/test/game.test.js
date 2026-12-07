@@ -1015,7 +1015,7 @@ test('사냥터 모양: 지역마다 길과 지형이 다르고, 입구에서 �
   }
 });
 
-test('마을 놀이터: 미니게임은 하루 3판, 별 토큰으로 무기 외형을 산다 · 둘이 하면 보너스', () => {
+test('마을 놀이터: 미니게임은 하루 5판, 별 토큰으로 무기 외형을 산다 · 둘이 하면 보너스', () => {
   const w = new World();
   const a = w.addPlayer('a', newChar({ id: 'ca', name: 'A', base: 'sw' }));
   const b = w.addPlayer('b', newChar({ id: 'cb', name: 'B', base: 'mg' }));
@@ -1032,7 +1032,7 @@ test('마을 놀이터: 미니게임은 하루 3판, 별 토큰으로 무기 외
   w.command('a', { t: 'mgStart', g: 'memory' }); run(w, 8);
   w.command('a', { t: 'mgEnd', g: 'memory', score: 18 });
   assert.strictEqual(a.char.tokens, t0 + 5);
-  w.command('a', { t: 'mgStart', g: 'memory' });
+  for (let i = 0; i < D.MINIGAMES.memory.daily - 2; i++) w.command('a', { t: 'mgStart', g: 'memory' });
   assert.match(w.command('a', { t: 'mgStart', g: 'memory' }), /내일/);
   // 별똥별 받기: 둘이 함께
   assert.strictEqual(w.command('a', { t: 'mgStart', g: 'stars' }), null);
@@ -1103,4 +1103,23 @@ test('세례 스킬은 잡아 둔 대상을 따라 떨어지고, 스킬 초기�
   assert.strictEqual(ch.silver, silver, '처음 한 번은 무료');
   ch.skills[base] = 3; ch.silver = 0;
   assert.match(w.command('a', { t: 'skillReset' }), /은화/);
+});
+
+test('⭐ 토큰 꾸미기: 놀이터지기 곁에서 토큰으로 사서 바로 입는다', () => {
+  const w = new World();
+  const a = w.addPlayer('a', newChar({ id: 'ca', name: 'A', base: 'sw' }));
+  const npc = D.NPCS.find((n) => n.role === 'play' && n.z === 0);
+  const toks = Object.entries(D.STYLE.items).flatMap(([sl, o]) => Object.entries(o).filter(([, it]) => it.tok).map(([k]) => sl + ':' + k));
+  assert.ok(toks.length >= 20, '토큰 꾸미기가 넉넉해요');
+  assert.ok(Object.keys(D.STYLE.items.suit).length >= 15 && Object.keys(D.STYLE.items.hat).length >= 40);
+  a.char.tokens = 5;
+  assert.match(w.command('a', { t: 'restyle', look: { hat: 'pandahood' } }), /토큰이 부족/);
+  a.char.tokens = 50;
+  assert.match(w.command('a', { t: 'restyle', look: { hat: 'pandahood' } }), /놀이터지기/);
+  a.x = npc.x; a.y = npc.y + 1.5;
+  assert.strictEqual(w.command('a', { t: 'restyle', look: { hat: 'pandahood' } }), null);
+  assert.strictEqual(a.char.tokens, 50 - D.STYLE.items.hat.pandahood.tok);
+  assert.strictEqual(a.char.look.hat, 'pandahood');
+  assert.strictEqual(w.command('a', { t: 'restyle', look: { suit: 'tutu' } }), null);
+  assert.ok(a.char.owned.includes('suit:tutu'));
 });
