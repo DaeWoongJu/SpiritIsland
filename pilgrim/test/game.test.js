@@ -1061,3 +1061,46 @@ test('마을 놀이터: 미니게임은 하루 3판, 별 토큰으로 무기 외
   assert.match(w.command('a', { t: 'wskin', k: 'star' }), /없는/);
   assert.strictEqual(w.command('a', { t: 'wskin', k: 'none' }), null);
 });
+
+test('강이 흐르는 들판: 다리로 강 건너편까지 걸어갈 수 있다', () => {
+  const { MAPS, inWater } = require('../server/game/maps');
+  const rivers = Object.values(MAPS).filter((m) => m.water && m.water.river);
+  assert.ok(rivers.length > 0);
+  for (const m of rivers) {
+    assert.ok(m.water.bridges.length >= 2, m.name);
+    // 강 왼쪽 끝 → 오른쪽 끝, 물만 피해서 0.5 격자 BFS
+    const S = 0.5, W = Math.ceil(m.w / S), H = Math.ceil(m.h / S), seen = new Uint8Array(W * H), q = [];
+    const free = (i, j) => i >= 0 && j >= 0 && i < W && j < H && j * S > m.wallY + 1 && !inWater(m.water, i * S, j * S, 0.3);
+    const rx = m.water.river.map((p) => p[0]), lo = Math.min(...rx) - m.water.rw - 2, hi = Math.max(...rx) + m.water.rw + 2;
+    for (let j = 0; j < H; j++) { const i = Math.floor(lo / S); if (free(i, j)) { seen[j * W + i] = 1; q.push([i, j]); } }
+    let ok = false;
+    while (q.length && !ok) { const [i, j] = q.pop(); if (i * S >= hi) ok = true; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ni = i + a, nj = j + b; if (free(ni, nj) && !seen[nj * W + ni]) { seen[nj * W + ni] = 1; q.push([ni, nj]); } } }
+    assert.ok(ok, m.name + ' 강을 건널 수 없어요');
+  }
+});
+
+test('세례 스킬은 잡아 둔 대상을 따라 떨어지고, 스킬 초기화로 포인트를 돌려받는다', () => {
+  const id = Object.keys(D.SKILLS).find((k) => D.SKILLS[k].kind === 'barrage' && D.SKILLS[k].cls === 'mg' && !D.SKILLS[k].castT) || Object.keys(D.SKILLS).find((k) => D.SKILLS[k].kind === 'barrage' && !D.SKILLS[k].castT);
+  const { w, p } = setup(D.CLASSES[D.SKILLS[id].cls].base);
+  p.char.skills[id] = 1;
+  w.travel(p, 2, 'start');
+  const z = w.zone(2);
+  for (const m of z.mobs) m.hp = 0;
+  const m = w.spawnMob(z, 'wolf', 8, p.x + 6, p.y); m.hp = m.maxHp = 1e6; m.spd = 0;
+  p.sp = 9999;
+  // 엉뚱한 곳을 조준해도 대상(tg)이 있으면 그 대상에게 떨어짐
+  assert.strictEqual(w.useSkill(p, id, p.x - 6, p.y, m.id), null);
+  run(w, 3);
+  assert.ok(m.hp < 1e6, '대상이 맞아야 해요');
+  // 초기화
+  const ch = p.char, base = D.CLASSES[D.SKILLS[id].cls].skills[0].id;
+  ch.skillPts.all = 3;
+  w.command('a', { t: 'skillUp', id: base }); w.command('a', { t: 'skillUp', id: base });
+  const before = ch.skillPts.all, silver = ch.silver;
+  assert.strictEqual(w.command('a', { t: 'skillReset' }), null);
+  assert.strictEqual(ch.skills[base], 1);
+  assert.ok(ch.skillPts.all >= before + 2);
+  assert.strictEqual(ch.silver, silver, '처음 한 번은 무료');
+  ch.skills[base] = 3; ch.silver = 0;
+  assert.match(w.command('a', { t: 'skillReset' }), /은화/);
+});

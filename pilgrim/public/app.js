@@ -341,7 +341,7 @@ function useSlot(i) {
   const sk = app.cat.skills[id];
   const t = sk && FOE_KINDS.has(sk.kind) ? (lockedTarget() || autoTarget(SKILL_LOCK)) : null;
   const a = t || app.aim;
-  cmd({ t: 'skill', id, x: Math.round(a.x * 10) / 10, y: Math.round(a.y * 10) / 10 });
+  cmd({ t: 'skill', id, x: Math.round(a.x * 10) / 10, y: Math.round(a.y * 10) / 10, ...(t && t.id ? { tg: t.id } : {}) });
 }
 
 function onFrame(dt) {
@@ -438,7 +438,7 @@ function autoPotion() {
 }
 function nearFoe() { const me = app.local, t = autoTarget(); return (t && me && Math.hypot(t.x - me.x, t.y - me.y) <= basicRange() + 0.6) || app.v.ms.some((m) => !m[10] && Math.hypot(m[2] - app.aim.x, m[3] - app.aim.y) < 2); }
 /** 대상 잡기: 한 번 노린 몬스터는 죽거나 멀어질 때까지 계속 노림 (기본 공격 · 스킬 모두) */
-const FOE_KINDS = new Set(['proj', 'line', 'circle', 'chain', 'arc', 'nova', 'blink', 'dash', 'mark', 'zone', 'trap']);
+const FOE_KINDS = new Set(['proj', 'line', 'circle', 'chain', 'arc', 'nova', 'blink', 'dash', 'mark', 'zone', 'trap', 'traps', 'barrage']);
 const LOCK_KEEP = 16, SKILL_LOCK = 12;
 function basicRange() { const B = app.cat.base[app.sheet?.base]?.basic; return B ? (B.kind === 'arc' ? B.range + 1.2 : B.range) : 3; }
 function mobById(id) { return id ? app.v?.ms.find((m) => m[0] === id && !m[10]) : null; }
@@ -705,7 +705,9 @@ function drawMinimap() {
     const b = c.getContext('2d');
     const th = app.cat.themes[map.theme];
     b.fillStyle = '#0a0810'; b.fillRect(0, 0, 180, 180);
-    b.fillStyle = th.ground; b.fillRect(ox, oy, map.w * sc, map.h * sc);
+    b.fillStyle = map.paved ? '#d6cab4' : th.ground; b.fillRect(ox, oy, map.w * sc, map.h * sc);
+    if (map.paved) { b.fillStyle = th.ground; for (const gr of map.greens || []) { b.beginPath(); b.arc(ox + gr.x * sc, oy + gr.y * sc, gr.r * sc, 0, 7); b.fill(); } b.strokeStyle = '#b8a888'; b.lineWidth = 3.4 * sc; for (const q of map.side || []) { b.beginPath(); b.moveTo(ox + q[0] * sc, oy + q[1] * sc); b.lineTo(ox + q[2] * sc, oy + q[3] * sc); b.stroke(); } }
+    if (map.water && map.water.k) { b.fillStyle = '#66c0e8'; for (const c of map.water.circles || []) { b.beginPath(); b.arc(ox + c.x * sc, oy + c.y * sc, c.r * sc, 0, 7); b.fill(); } if (map.water.seaX) b.fillRect(ox, oy + (map.water.sy || 0) * sc, map.water.seaX * sc, (map.h - (map.water.sy || 0)) * sc); if (map.water.river) { b.strokeStyle = '#66c0e8'; b.lineWidth = map.water.rw * 2 * sc; b.lineCap = 'round'; b.beginPath(); map.water.river.forEach(([x, y], i) => (i ? b.lineTo(ox + x * sc, oy + y * sc) : b.moveTo(ox + x * sc, oy + y * sc))); b.stroke(); b.strokeStyle = '#b07c48'; b.lineWidth = 2.4 * sc; for (const br of map.water.bridges || []) { const L = map.water.rw + 1.6, dx = -Math.sin(br.a) * L, dy = Math.cos(br.a) * L; b.beginPath(); b.moveTo(ox + (br.x - dx) * sc, oy + (br.y - dy) * sc); b.lineTo(ox + (br.x + dx) * sc, oy + (br.y + dy) * sc); b.stroke(); } } }
     b.strokeStyle = th.path; b.lineWidth = 3.2 * sc; b.lineCap = 'round'; b.lineJoin = 'round';
     for (const pth of [map.path, ...(map.routes || [])]) { b.beginPath(); pth.forEach(([x, y], i) => (i ? b.lineTo(ox + x * sc, oy + y * sc) : b.moveTo(ox + x * sc, oy + y * sc))); b.stroke(); }
     if (map.arena) { b.fillStyle = th.path; b.beginPath(); b.arc(ox + map.arena.x * sc, oy + map.arena.y * sc, map.arena.r * sc, 0, 7); b.fill(); }
@@ -876,7 +878,7 @@ function winSkill() {
       <div style="display:flex;flex-direction:column;gap:4px">${s.skillPts.all > 0 && lv < app.cat.consts.skillMax ? `<button class="small primary" data-up="${sk.id}">＋ 배우기</button>` : ''}${lv ? `<button class="small" data-pick="${sk.id}">단축키에</button>` : ''}</div></div>`;
   }).join('');
   return `<div class="ctabs">${tabs}</div>
-    <div class="sp-pool">📘 스킬 포인트 <b>${s.skillPts.all || 0}</b> <span class="hint">— 어느 클래스 스킬에나 쓸 수 있어요. 레벨 3마다 · 클래스 레벨마다 · 전직할 때(+2) 받아요. 전직을 미뤄도 클래스 경험치는 모아 뒀다가 넘겨 줘요${s.carry ? ` (모아 둔 경험치 ${s.carry.toLocaleString()})` : ''}.</span></div>
+    <div class="sp-pool">📘 스킬 포인트 <b>${s.skillPts.all || 0}</b> <span class="hint">— 어느 클래스 스킬에나 쓸 수 있어요. 레벨 3마다 · 클래스 레벨마다 · 전직할 때(+2) 받아요. 전직을 미뤄도 클래스 경험치는 모아 뒀다가 넘겨 줘요${s.carry ? ` (모아 둔 경험치 ${s.carry.toLocaleString()})` : ''}.</span>${s.reset && s.reset.pts ? ` <button class="small" data-sreset="1" title="배운 스킬을 모두 1레벨로 되돌리고 포인트를 돌려받아요">↺ 스킬 초기화 (${s.reset.cost ? `🪙${s.reset.cost.toLocaleString()}` : '처음 한 번 무료'})</button>` : ''}</div>
     ${tabRank === myRank ? '<div class="hint" style="color:#ffe080">⭐ 지금 랭크 스킬이 가장 강해요. 이 6개로 단축키를 채우면 제일 효율이 좋아요.</div>' : `<div class="hint">이전 랭크 스킬이에요. 위력은 지금 랭크보다 약하지만, 다시 누르면 각성 연속기가 이어져요.</div>`}
     <div class="hint" style="margin-bottom:6px">${esc(C2.desc)} · 클래스 레벨 ${cl.lv}/${app.cat.consts.classMax}${cl.need ? ` (경험치 ${cl.exp}/${cl.need})` : ''}</div>
     ${list}
@@ -1133,6 +1135,7 @@ function bindWin(k, body) {
     b.oncontextmenu = (e) => { e.preventDefault(); hideTip(); if (app.wins.shop) cmd({ t: 'sell', uid: b.dataset.item }); else if (confirm('이 아이템을 버릴까요?')) cmd({ t: 'drop', uid: b.dataset.item }); };
   }
   for (const b of body.querySelectorAll('[data-tab]')) b.onclick = () => { app.skillTab = b.dataset.tab; renderWin('skill'); };
+  for (const b of body.querySelectorAll('[data-sreset]')) b.onclick = () => { if (confirm(`스킬을 초기화할까요? 스킬 포인트 ${app.sheet.reset.pts}개를 돌려받아요.`)) cmd({ t: 'skillReset' }); };
   for (const b of body.querySelectorAll('[data-up]')) b.onclick = () => { cmd({ t: 'skillUp', id: b.dataset.up }); Sound.play('buff'); };
   for (const b of body.querySelectorAll('[data-pick]')) b.onclick = () => { app.pickSlot = b.dataset.pick; renderHotbar(); toast('단축키 칸을 눌러 넣으세요.'); };
   for (const el of body.querySelectorAll('[data-drag]')) el.ondragstart = (e) => { e.dataTransfer.setData('text/skill', el.dataset.drag); hideTip(); };

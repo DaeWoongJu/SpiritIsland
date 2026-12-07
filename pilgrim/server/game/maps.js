@@ -14,7 +14,7 @@ function rng(seed) {
 }
 
 // 소품 충돌 반지름 (0 = 그냥 장식)
-const PROP_R = { tree: 0.9, pine: 0.8, rock: 1.0, bush: 0, flower: 0, stump: 0.5, pillar: 0.8, ruin: 1.5, grave: 0.45, deadtree: 0.6, crystal: 0.9, stalag: 0.8, lava: 0, fence: 0, snowpine: 0.85, icerock: 1.0, startree: 0.9, house: 3.2, fountain: 2.0, lamp: 0.25, barrel: 0.5, cart: 1.2, well: 1.2, market: 1.9, rack: 0.6, crates: 0.6, tent: 1.5, flag: 0.2, bench: 0.5, flowerbed: 0.9, stall: 1.4, swing: 1.3, slide: 1.2, statue2: 0.9 };
+const PROP_R = { tree: 0.9, pine: 0.8, rock: 1.0, bush: 0, flower: 0, stump: 0.5, pillar: 0.8, ruin: 1.5, grave: 0.45, deadtree: 0.6, crystal: 0.9, stalag: 0.8, lava: 0, fence: 0, snowpine: 0.85, icerock: 1.0, startree: 0.9, house: 3.2, fountain: 2.0, lamp: 0.25, barrel: 0.5, cart: 1.2, well: 1.2, market: 1.9, rack: 0.6, crates: 0.6, tent: 1.5, flag: 0.2, bench: 0.5, flowerbed: 0.9, stall: 1.4, swing: 1.3, slide: 1.2, statue2: 0.9, townhouse: 1.9, wall: 0, tower: 1.6, gate: 0, clocktower: 2.4 };
 
 /** 점 p 에서 꺾은선 path 까지의 거리 */
 function distToPath(path, x, y) {
@@ -43,14 +43,23 @@ function buildTown(z) {
   props.push({ k: 'cart', x: 33, y: 25, r: PROP_R.cart, s: 1, rot: 0.6 });
   // 장터 · 무기 거치대 · 우물 · 상자 · 천막
   for (const [k, x, y, rot] of [['market', 8.5, 17, Math.PI / 2], ['rack', 34.5, 15.5, -Math.PI / 2], ['well', 29, 29, 0.3], ['crates', 11, 23, 0.4], ['crates', 33.5, 13, 1.1], ['tent', 14, 28.5, 0.5]]) props.push({ k, x, y, r: PROP_R[k], s: 1, rot });
-  // 테두리 나무
-  for (let i = 0; i < 260; i++) {
-    const side = i % 4; const t = r();
-    let x = side < 2 ? t * w : (side === 2 ? r() * 2.5 : w - r() * 2.5);
-    let y = side >= 2 ? t * h : (side === 0 ? r() * 2.5 : h - r() * 2.5);
-    if (Math.abs(x - cx) < 4 && (y < 5 || (second && y > h - 5))) continue; // 출구
-    props.push({ k: r() < 0.7 ? (second && r() < 0.5 ? 'pine' : 'tree') : 'bush', x, y, r: 0, s: 0.9 + r() * 0.6, rot: r() * 6 });
+  // 성벽: 테두리를 돌벽이 두르고, 모서리 · 군데군데 망루, 출구엔 성문
+  const WI = 1.0; // 벽 안쪽 거리
+  const gates = [[cx, WI, 0], ...(second ? [[cx, h - WI, Math.PI]] : [])];
+  const nearGate = (x, y) => gates.some(([gx, gy]) => Math.hypot(gx - x, gy - y) < 4.2);
+  for (const [ax, ay, bx, by] of [[WI, WI, w - WI, WI], [WI, h - WI, w - WI, h - WI], [WI, WI, WI, h - WI], [w - WI, WI, w - WI, h - WI]]) {
+    const horiz = ay === by, len = horiz ? bx - ax : by - ay, n = Math.round(len / 4);
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) * (len / n), x = horiz ? ax + t : ax, y = horiz ? ay : ay + t;
+      if (nearGate(x, y)) continue;
+      props.push({ k: 'wall', x, y, r: 0, s: 1, rot: horiz ? 0 : Math.PI / 2, L: len / n });
+    }
+    for (let t = 0; t <= len + 0.1; t += len / Math.max(1, Math.round(len / 26))) {
+      const x = horiz ? ax + t : ax, y = horiz ? ay : ay + t;
+      if (!nearGate(x, y)) props.push({ k: 'tower', x, y, r: 0, s: 1, rot: 0 });
+    }
   }
+  for (const [x, y, rot] of gates) props.push({ k: 'gate', x, y, r: 0, s: 1, rot });
   // ── 동쪽 새 구역: 장터 거리 · 놀이터 · 연못 공원 · 꽃 정원 · 주택가 ──
   const play = { x: 60, y: 30, r: 6.5 }; // 놀이터 (별똥별 받기 무대)
   const pond = { x: 71, y: 10, r: 3.6 };
@@ -110,29 +119,36 @@ function buildTown(z) {
       if (free(tx, ty, 0.8)) props.push({ k: 'tree', x: tx, y: ty, r: 0.6, s: 0.8 + r() * 0.3, rot: r() * 6 });
     }
   }
-  // 주택가: 큰길 양옆으로 집이 줄지어 (문은 길 쪽)
-  const allRoofs = [...roofs, '#d86848', '#9a68c8', '#e0a040', '#48a0a0'];
+  // 시계탑 (광장 동쪽)
+  props.push({ k: 'clocktower', x: plaza.x + 13, y: plaza.y, r: PROP_R.clocktower, s: 1, rot: -Math.PI / 2 });
+  // 도시 거리: 큰길 양옆으로 2~3층 집 · 가게가 벽을 맞대고 줄지어 (정면은 길 쪽)
+  const PAL = {
+    0: { wall: ['#f4e4c8', '#f0d0b0', '#e8dcc8', '#f8ecd8', '#e8c8a8'], roof: ['#c85840', '#b86040', '#d87050', '#a85848'] },
+    8: { wall: ['#f4f4f0', '#e0ecf4', '#f0ece0', '#d8e4f0'], roof: ['#4870b0', '#3a5a98', '#5888c8', '#406090'] },
+    14: { wall: ['#fff0e0', '#ffe0d0', '#e0f4f0', '#fff8e8'], roof: ['#e07060', '#40a8a0', '#f09070', '#3890a0'] },
+    20: { wall: ['#ffffff', '#f4f0ff', '#fff8e8', '#eef4ff'], roof: ['#d8b048', '#8878d0', '#c0a040', '#7088d0'] },
+  }[z.id] || { wall: ['#f0e8d8'], roof: ['#c06048'] };
+  const signs = ['🍞', '🧀', '🍷', '📚', '🧵', '🕯', '🍎', '🎩', '💐', '🔨', '🧪', '🍰'];
   for (const [ax, ay, bx, by] of [...streets, [cx, 44, cx, h - 2]]) {
     const horiz = ay === by, len = Math.abs(horiz ? bx - ax : by - ay);
-    for (let t = 5; t < len - 4; t += 9) {
+    for (let t = 2.5; t < len - 2; t += 3.7) {
       for (const sd of [-1, 1]) {
-        const x = horiz ? Math.min(ax, bx) + t : ax + sd * 6.2, y = horiz ? ay + sd * 6.2 : Math.min(ay, by) + t;
-        if (!free(x, y, 3.3)) continue;
+        const x = horiz ? Math.min(ax, bx) + t : ax + sd * 5.3, y = horiz ? ay + sd * 5.3 : Math.min(ay, by) + t;
+        if (!free(x, y, 1.9)) continue;
         const rot = horiz ? (sd < 0 ? 0 : Math.PI) : (sd < 0 ? Math.PI / 2 : -Math.PI / 2);
-        props.push({ k: 'house', x, y, r: PROP_R.house, s: 0.95 + r() * 0.15, rot, c: allRoofs[Math.floor(r() * allRoofs.length)] });
-        // 집 앞 작은 살림살이
-        const [fx, fy] = horiz ? [x + 2.6, y - sd * 2.6] : [x - sd * 2.6, y + 2.6];
-        if (r() < 0.6 && free(fx, fy, 0.5)) props.push({ k: ['barrel', 'crates', 'flowerbed', 'bench'][Math.floor(r() * 4)], x: fx, y: fy, r: 0.5, s: 0.9, rot: rot, c: stallCols[Math.floor(r() * stallCols.length)] });
+        const shop = r() < 0.28;
+        props.push({ k: 'townhouse', x, y, r: PROP_R.townhouse, s: 1, rot, c: PAL.wall[Math.floor(r() * PAL.wall.length)], rc: PAL.roof[Math.floor(r() * PAL.roof.length)], f: 2 + (r() < 0.4 ? 1 : 0), shop: shop ? 1 : 0, sc: stallCols[Math.floor(r() * stallCols.length)], sg: shop ? signs[Math.floor(r() * signs.length)] : 0 });
       }
     }
   }
-  // 빈 마당엔 나무 · 덤불 · 꽃
-  for (let i = 0; i < 260; i++) { const x = 4 + r() * (w - 8), y = 4 + r() * (h - 8); if (y < 44 && x < 80) continue; if (!free(x, y, 0.9)) continue; props.push({ k: r() < 0.45 ? 'tree' : r() < 0.6 ? 'bush' : 'flower', x, y, r: 0, s: 0.8 + r() * 0.5, rot: r() * 6 }); }
+  // 초록 쉼터: 공원 · 놀이터 둘레 · 연못가 · 꽃 정원 · 옛 마을 (풀밭과 꽃은 여기에만)
+  const greens = [{ x: park.x, y: park.y, r: park.r + 2 }, { x: play.x, y: play.y, r: play.r + 4 }, { x: pond.x, y: pond.y, r: pond.r + 4 }, { x: 57, y: 10, r: 5 }, { x: 22, y: 19, r: 16 }, { x: 22, y: 34, r: 9 }];
+  for (let i = 0; i < 140; i++) { const g = greens[i % greens.length], a = r() * 6.28, d = Math.sqrt(r()) * g.r, x = g.x + Math.cos(a) * d, y = g.y + Math.sin(a) * d; if (!free(x, y, 0.9)) continue; props.push({ k: r() < 0.45 ? 'tree' : r() < 0.6 ? 'bush' : 'flower', x, y, r: 0, s: 0.8 + r() * 0.5, rot: r() * 6 }); }
   const path = [[cx, h - 1], [cx, 19], [cx, 1]];
   return {
     id: z.id, name: z.name, town: true, theme: z.theme, w, h, path, props,
     side: streets, // 큰길 (그림 · 주민 걷는 길)
-    play, plazas: [plaza], water: { k: 'lake', circles: [pond, pond2], river: null, seaX: 0 },
+    play, plazas: [plaza], greens, paved: true, water: { k: 'lake', circles: [pond, pond2], river: null, seaX: 0 },
     spawns: [], arena: null,
     portals: [{ id: 'next', x: cx, y: 2.5, to: z.id + 1, label: D.ZONES[z.id + 1].name },
       ...(second ? [{ id: 'back', x: cx, y: h - 2.2, to: z.id - 1, label: D.ZONES[z.id - 1].name }] : [])],
@@ -339,15 +355,20 @@ function buildField(z) {
     const left = r() < 0.5, base = left ? mx0 * 0.45 : mx1 + (w - mx1) * 0.55, pts = [];
     for (let y = wallY + 2; y <= h + 2; y += 6) pts.push([base + Math.sin(y * 0.09 + r() * 0.6) * (w - mx1) * 0.18, y]);
     water.river = pts; water.rw = 2.2;
+    // 다리: 강을 따라 몇 군데 (강 건너편 들판에도 갈 수 있게)
+    water.bridges = [];
+    for (let i = 1; i < pts.length - 1; i += 2) { const [ax, ay] = pts[i - 1], [bx, by] = pts[i + 1]; water.bridges.push({ x: Math.round(pts[i][0] * 10) / 10, y: pts[i][1], a: Math.round(Math.atan2(by - ay, bx - ax) * 100) / 100 }); }
   } else if (z.water === 'lake') {
     for (let i = 0; i < 3; i++) {
       const left = i % 2 === 0, rr = 4 + r() * 3.5;
       water.circles.push({ x: left ? 4 + rr + r() * Math.max(1, mx0 - 8 - rr * 2) : mx1 + 4 + rr + r() * Math.max(1, w - mx1 - 8 - rr * 2), y: wallY + 10 + r() * (h - wallY - 22), r: rr });
     }
   } else if (z.water === 'sea') { water.seaX = Math.round(mx0 * 0.42); water.sy = wallY + 1; }
-  const inWater = (x, y, pad = 0) => (water.seaX && x < water.seaX + pad && y > (water.sy || 0) - pad) || water.circles.some((c) => Math.hypot(c.x - x, c.y - y) < c.r + pad) || (water.river && distToPath(water.river, x, y) < water.rw + pad);
+  const inWater = (x, y, pad = 0) => !onBridge(water, x, y) && !!((water.seaX && x < water.seaX + pad && y > (water.sy || 0) - pad) || water.circles.some((c) => Math.hypot(c.x - x, c.y - y) < c.r + pad) || (water.river && distToPath(water.river, x, y) < water.rw + pad));
   // 물 위의 소품은 치움
-  for (let i = props.length - 1; i >= 0; i--) if (props[i].y > wallY + 1 && inWater(props[i].x, props[i].y, props[i].r ? props[i].r + 0.6 : 0.2)) props.splice(i, 1);
+  const nearBridge = (x, y, pad) => (water.bridges || []).some((b) => { const dx = x - b.x, dy = y - b.y; return Math.abs(dx * Math.cos(b.a) + dy * Math.sin(b.a)) < 1.3 + pad && Math.abs(-dx * Math.sin(b.a) + dy * Math.cos(b.a)) < water.rw + 3 + pad; });
+  for (let i = props.length - 1; i >= 0; i--) if ((props[i].r || props[i].k === 'fence') && nearBridge(props[i].x, props[i].y, props[i].r || 1.5)) props.splice(i, 1);
+  for (let i = props.length - 1; i >= 0; i--) if (props[i].y > wallY + 1 && inWater(props[i].x, props[i].y, props[i].r ? props[i].r + 0.6 : props[i].k === 'fence' ? 1.8 : 0.2)) props.splice(i, 1);
   // 채집터: 양옆 들판, 몬스터 무리에서 멀리 (낚시는 물가에서만)
   const gathers = []; let gt = 0;
   const kinds = Object.keys(z.gather || {});
@@ -357,7 +378,7 @@ function buildField(z) {
   const gWant = Math.round(((w - cw) * (h - wallY)) / 70);
   while (land.length && gathers.length < gWant && gt++ < 8000) {
     const left = r() < 0.5, x = left ? 4 + r() * (mx0 - 7) : mx1 + 3 + r() * (w - mx1 - 7), y = wallY + 6 + r() * (h - wallY - 12);
-    if (inWater(x, y, 1.2) || !ok(x, y)) continue;
+    if (inWater(x, y, 1.2) || nearBridge(x, y, 1) || !ok(x, y)) continue;
     add(land[Math.floor(r() * land.length)], x, y);
   }
   // 낚시터: 물가
@@ -368,7 +389,7 @@ function buildField(z) {
       if (water.seaX) { x = water.seaX + 0.9; y = wallY + 6 + r() * (h - wallY - 12); f = Math.PI; }
       else if (water.circles.length) { const c = water.circles[Math.floor(r() * water.circles.length)], a = r() * Math.PI * 2; x = c.x + Math.cos(a) * (c.r + 0.9); y = c.y + Math.sin(a) * (c.r + 0.9); f = Math.atan2(c.y - y, c.x - x); }
       else { const seg = Math.floor(r() * (water.river.length - 1)), [ax, ay] = water.river[seg], [bx, by] = water.river[seg + 1], t = r(); const px = ax + (bx - ax) * t, py = ay + (by - ay) * t, L = Math.hypot(bx - ax, by - ay) || 1, side = r() < 0.5 ? 1 : -1; x = px + (-(by - ay) / L) * side * (water.rw + 0.9); y = py + ((bx - ax) / L) * side * (water.rw + 0.9); f = Math.atan2(py - y, px - x); }
-      if (inWater(x, y, 0.3) || !ok(x, y)) continue;
+      if (inWater(x, y, 0.3) || nearBridge(x, y, 1) || !ok(x, y)) continue;
       add('fish', x, y, f); nf++;
     }
   }
@@ -390,8 +411,13 @@ function buildField(z) {
 const MAPS = D.ZONES.map((z) => (z.town ? buildTown(z) : buildField(z)));
 
 /** 물 위인가 (강 · 호수 · 바다) — 걸어서는 못 들어가요 */
+/** 다리 위인가 (강을 가로지르는 폭 2.4 · 길이 강폭+2 의 판) */
+function onBridge(wt, x, y) {
+  return !!(wt.bridges && wt.bridges.some((b) => { const dx = x - b.x, dy = y - b.y, along = Math.abs(dx * Math.cos(b.a) + dy * Math.sin(b.a)), across = Math.abs(-dx * Math.sin(b.a) + dy * Math.cos(b.a)); return along < 1.25 && across < wt.rw + 1.6; }));
+}
 function inWater(wt, x, y, pad = 0) {
   if (!wt || !wt.k) return false;
+  if (onBridge(wt, x, y)) return false;
   return (wt.seaX && x < wt.seaX + pad && y > (wt.sy || 0) - pad) || wt.circles.some((c) => Math.hypot(c.x - x, c.y - y) < c.r + pad) || (wt.river && distToPath(wt.river, x, y) < wt.rw + pad);
 }
 module.exports = { MAPS, rng, distToPath, PROP_R, inWater, LAYOUTS };

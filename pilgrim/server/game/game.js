@@ -18,6 +18,12 @@ const r1 = (v) => Math.round(v * 10) / 10;
 
 // ───────────── 캐릭터 (저장되는 부분) ─────────────
 /** 클래스를 얻으면 그 클래스 스킬 3개를 모두 1레벨로 배우고 단축키 빈칸에 넣음 */
+/** 클래스마다 처음부터 1레벨로 주는 스킬 */
+function baseSkills(c) { return new Set(c.classes.flatMap((x) => (D.CLASSES[x.id] ? D.CLASSES[x.id].skills.map((sk) => sk.id) : []))); }
+/** 초기화하면 돌려받을 포인트 */
+function skillRefund(c) { const base = baseSkills(c); return Object.entries(c.skills).reduce((a, [id, lv]) => a + Math.max(0, (lv | 0) - (base.has(id) ? 1 : 0)), 0); }
+/** 초기화 값: 처음 한 번은 무료, 그다음은 레벨 × 100 은화 */
+function resetCost(c) { return c.resets ? c.lv * 100 : 0; }
 function learnClass(c, cls) {
   for (const sk of D.CLASSES[cls].skills) {
     if (!c.skills[sk.id]) c.skills[sk.id] = 1;
@@ -462,7 +468,7 @@ class World {
     const ch = p.char;
     const z = this.zone(p.zone);
     switch (c.t) {
-      case 'skill': return this.useSkill(p, c.id, Number(c.x), Number(c.y));
+      case 'skill': return this.useSkill(p, c.id, Number(c.x), Number(c.y), c.tg);
       case 'trade': return this.tradeCmd(p, c);
       case 'dodge': {
         // 구르기: 짧게 빠르게 이동 + 잠깐 무적
@@ -511,6 +517,21 @@ class World {
         ch.skills[s.id] = cur + 1;
         ch.skillPts.all--;
         if (!cur && !ch.hotbar.includes(s.id)) { const i = ch.hotbar.indexOf(null); if (i >= 0) ch.hotbar[i] = s.id; }
+        p.dirty = true;
+        return null;
+      }
+      case 'skillReset': { // 스킬 초기화: 쓴 포인트를 모두 돌려받음 (처음 한 번은 무료)
+        if (p.casting) return '기를 모으는 중에는 할 수 없어요.';
+        const r = skillRefund(ch);
+        if (!r) return '돌려받을 스킬 포인트가 없어요.';
+        const cost = resetCost(ch);
+        if (ch.silver < cost) return `은화 ${cost.toLocaleString()}이 필요해요.`;
+        ch.silver -= cost; ch.resets = (ch.resets || 0) + 1;
+        const base = baseSkills(ch);
+        for (const id of Object.keys(ch.skills)) { if (base.has(id)) ch.skills[id] = 1; else delete ch.skills[id]; }
+        ch.hotbar = ch.hotbar.map((id) => (id && ch.skills[id] ? id : null));
+        ch.skillPts.all = (ch.skillPts.all || 0) + r;
+        this.note(p, `📘 스킬을 초기화했어요. 스킬 포인트 ${r}개를 돌려받았어요.`, 'good');
         p.dirty = true;
         return null;
       }
@@ -954,7 +975,7 @@ class World {
 
   // ───────── 스킬 ─────────
   skillLv(p, id) { return p.char.skills[id] || 0; }
-  useSkill(p, id, ax, ay) {
+  useSkill(p, id, ax, ay, tg) {
     let s = D.SKILLS[id];
     if (!s || p.dead) return null;
     const lv = this.skillLv(p, id);
@@ -991,7 +1012,7 @@ class World {
     // 캐스팅 스킬: 제자리에서 기를 모았다가 나감 (움직이면 끊김, SP는 나갈 때 씀)
     if (s.castT && !p.castDone) {
       const T = s.castT * (1 - Math.min(0.4, this.buffSum(p, 'aspd') * 0.5));
-      p.casting = { id, ax, ay, t0: this.time, until: this.time + T, name: s.name };
+      p.casting = { id, ax, ay, tg, t0: this.time, until: this.time + T, name: s.name };
       p.f = Math.atan2(ay - p.y, ax - p.x);
       p.an++; p.ak = 'raise'; p.combatUntil = this.time + 5;
       this.fx(z, { k: 'charge', id: p.id, x: r1(p.x), y: r1(p.y), c: s.color || '#ffe0a0', t: r1(T), el: this.elOf(s) || undefined });
@@ -1007,7 +1028,8 @@ class World {
     p.combatUntil = this.time + 5;
     this._el = this.elOf(s);
     this.fx(z, { k: 'cast', id: p.id, x: r1(p.x), y: r1(p.y), c: s.color || D.CLASSES[s.cls]?.color || '#ffe0a0', r: s.kind === 'dash' || s.kind === 'blink' ? 0 : 1 });
-    try { this.cast(z, p, s, lv, ax, ay); } finally { this._el = null; }
+    this._tg = tg;
+    try { this.cast(z, p, s, lv, ax, ay); } finally { this._el = null; this._tg = null; }
     p.combo = combo ? { id, stage: 1, until: this.time + 1.8 } : null;
     p.dirty = true;
     return null;
@@ -1062,14 +1084,20 @@ class World {
       }
       case 'barrage': { // 조준한 곳 주변에 여러 번 떨어짐 (유성우·벼락비)
         const [cx, cy] = clampAim(s.range);
+        // 잡아 둔 대상이 있으면 떨어지는 자리가 그 대상을 따라가요 (반은 정통으로, 반은 주변에)
+        const tgt = this._tg != null ? z.mobs.find((m) => m.id === this._tg && m.hp > 0 && Math.hypot(m.x - src.x, m.y - src.y) <= s.range + 4) : null;
         for (let i = 0; i < s.count; i++) {
-          const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * s.spreadR;
-          const tx = cx + Math.cos(a) * d, ty = cy + Math.sin(a) * d, delay = (s.delay || 0.5) + i * (s.interval || 0.12);
-          this.warn(z, { k: 'circle', x: tx, y: ty, r: s.radius, team, c: s.color }, delay);
-          this.later(z, delay, () => {
+          const delay = (s.delay || 0.5) + i * (s.interval || 0.12), lead = Math.min(delay, 0.45);
+          const drop = () => {
+            const ox = tgt && tgt.hp > 0 ? tgt.x : cx, oy = tgt && tgt.hp > 0 ? tgt.y : cy, a = Math.random() * 6.28, d = tgt && i % 2 === 0 ? Math.random() * 0.6 : Math.sqrt(Math.random()) * s.spreadR * (tgt ? 0.7 : 1);
+            const tx = ox + Math.cos(a) * d, ty = oy + Math.sin(a) * d;
+            this.warn(z, { k: 'circle', x: tx, y: ty, r: s.radius, team, c: s.color }, lead);
+            this.later(z, lead, () => {
             this.fx(z, { k: 'boom', x: r1(tx), y: r1(ty), r: s.radius, c: s.color, big: i === s.count - 1 });
             for (const t of this.foes(z, team)) if (Math.hypot(t.x - tx, t.y - ty) < s.radius + (t.size || 0.5) * 0.5) this.damage(z, t, hit);
-          });
+            });
+          };
+          this.later(z, delay - lead, drop);
         }
         break;
       }
@@ -1564,7 +1592,9 @@ class World {
       if (p.inp.mx || p.inp.my || p.dodge) { p.casting = null; p.dirty = true; this.fx(z, { k: 'castcut', id: p.id, x: r1(p.x), y: r1(p.y) }); }
       else if (this.time >= cs.until) {
         p.casting = null; p.castDone = true;
-        try { this.useSkill(p, cs.id, cs.ax, cs.ay); } finally { p.castDone = false; }
+        // 잡아 둔 대상이 있으면 다 모인 순간의 위치로 (그새 움직였어도 따라감)
+        const tm = cs.tg != null && z.mobs.find((m) => m.id === cs.tg && m.hp > 0);
+        try { this.useSkill(p, cs.id, tm ? tm.x : cs.ax, tm ? tm.y : cs.ay, cs.tg); } finally { p.castDone = false; }
       }
       if (p.casting) return;
     }
@@ -2538,20 +2568,21 @@ class World {
       return null;
     }
     this.mgUse(p, g);
-    p.mgRun = { g, at: this.time, id: (this.mgSeq = (this.mgSeq || 0) + 1) };
+    p.mgRun = { g, at: this.time, atW: Date.now(), id: (this.mgSeq = (this.mgSeq || 0) + 1) };
     p.dirty = true;
     return null;
   }
   mgEnd(p, g, score) {
     const R = p.mgRun;
     if (!R || R.g !== g) return null;
-    const el = this.time - R.at; p.mgRun = null; p.dirty = true;
+    // 게임 시계는 서버가 바쁘면 조금 늦게 가요 → 실제 시간과 둘 중 긴 쪽으로
+    const el = Math.max(this.time - R.at, (Date.now() - (R.atW || Date.now())) / 1000); p.mgRun = null; p.dirty = true;
     if (g === 'memory') {
-      if (el < 6 || score < 16) return null; // 너무 빨리 끝남 = 무효
+      if (el < 6 || score < 16) { this.note(p, '이번 판은 기록이 이상해서 토큰을 줄 수 없어요.', 'bad'); return null; } // 너무 빨리 끝남 = 무효
       const tok = score <= 14 ? 6 : score <= 18 ? 5 : score <= 22 ? 4 : score <= 28 ? 3 : 2;
       this.mgPay(p, g, tok, `${score}번 뒤집어 모두 맞혔어요`);
     } else if (g === 'mole') {
-      if (el < D.MINIGAMES.mole.dur - 3) return null;
+      if (el < D.MINIGAMES.mole.dur - 6) { this.note(p, '판이 너무 일찍 끝나서 토큰을 줄 수 없어요.', 'bad'); return null; }
       const n = clamp(Math.floor(score), 0, 60), tok = clamp(1 + Math.floor(n / 7), 1, 6);
       this.mgPay(p, g, tok, `말랑이 ${n}마리 톡톡`);
     }
@@ -2647,7 +2678,7 @@ class World {
     return {
       id: c.id, name: c.name, base: c.base, look: c.look, owned: c.owned || [], lv: c.lv, exp: c.exp, need: D.expNeed(c.lv), statPts: c.statPts, alloc: c.alloc,
       classes: c.classes.map((x) => ({ ...x, need: x.lv < D.CLASS_MAX ? D.classNeed(c.classes.indexOf(x) + 1, x.lv) : 0 })),
-      skills: c.skills, skillPts: c.skillPts, carry: c.carry || 0, inv: c.inv, equip: c.equip, silver: c.silver, shards: c.shards || 0, evc: c.evc || 0, mats: c.mats, profs: c.profs, cons: c.cons, glv: Object.fromEntries(Object.keys(D.GATHER).map((k) => [k, gatherLv(c, k)])), gxp: Object.fromEntries(Object.keys(D.GATHER).map((k) => { const l = gatherLv(c, k); return [k, [(c.glv[k] || 0) - glvNext(l - 1), l >= GLV_MAX ? 0 : glvNext(l) - glvNext(l - 1)]]; })), pools: Object.fromEntries(Object.values(D.RECIPES).flatMap((r) => Object.keys(r.mats)).filter((k, i, a) => a.indexOf(k) === i).map((k) => [k, matHave(c, k)])), pots: c.pots, quest: c.quest, qprog: c.qprog, maxZone: c.maxZone, medals: c.medals || 0, bag: invMax(c), bagCost: bagCost(c), bank: c.bank || [], mounts: c.mounts || [], mount: c.mount || null, tasks: c.tasks || {}, missions: this.missions(c), tokens: c.tokens || 0, mg: Object.fromEntries(Object.keys(D.MINIGAMES).map((g) => [g, this.mgLeft(c, g)])), mgRun: p.mgRun || null, wskins: c.wskins || [],
+      skills: c.skills, skillPts: c.skillPts, reset: { pts: skillRefund(c), cost: resetCost(c) }, carry: c.carry || 0, inv: c.inv, equip: c.equip, silver: c.silver, shards: c.shards || 0, evc: c.evc || 0, mats: c.mats, profs: c.profs, cons: c.cons, glv: Object.fromEntries(Object.keys(D.GATHER).map((k) => [k, gatherLv(c, k)])), gxp: Object.fromEntries(Object.keys(D.GATHER).map((k) => { const l = gatherLv(c, k); return [k, [(c.glv[k] || 0) - glvNext(l - 1), l >= GLV_MAX ? 0 : glvNext(l) - glvNext(l - 1)]]; })), pools: Object.fromEntries(Object.values(D.RECIPES).flatMap((r) => Object.keys(r.mats)).filter((k, i, a) => a.indexOf(k) === i).map((k) => [k, matHave(c, k)])), pots: c.pots, quest: c.quest, qprog: c.qprog, maxZone: c.maxZone, medals: c.medals || 0, bag: invMax(c), bagCost: bagCost(c), bank: c.bank || [], mounts: c.mounts || [], mount: c.mount || null, tasks: c.tasks || {}, missions: this.missions(c), tokens: c.tokens || 0, mg: Object.fromEntries(Object.keys(D.MINIGAMES).map((g) => [g, this.mgLeft(c, g)])), mgRun: p.mgRun || null, wskins: c.wskins || [],
       trade: this.tradeView(p), hotbar: c.hotbar, S: p.S, canAdvance: top.lv >= D.CLASS_MAX && c.classes.length < D.MAX_RANK && c.lv >= (D.RANK_LV[c.classes.length + 1] || 0),
       advOpts: D.advOptions(c), cleared: !!c.cleared, cleared2: !!c.cleared2, chapters: c.chapters || (c.cleared ? 1 : 0), kills: c.kills, playTime: Math.round(c.playTime || 0),
       shop: this.zone(p.zone).map.town ? this.shopStockCached(p) : null,

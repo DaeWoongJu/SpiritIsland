@@ -365,7 +365,7 @@ export class HeroAnim {
     if (dead && !this.dead) { this.dead = true; this.one = null; this.set('U', 'Death_A', 0.1, true); this.set('L', 'Death_A', 0.1, true); }
     else if (!dead && this.dead) { this.dead = false; this.one = { name: 'Lie_StandUp', t: 0, dur: 0.9, speed: A.clips.Lie_StandUp.dur / 0.9, full: true }; this.set('U', 'Lie_StandUp', 0.05, true, this.one.speed); this.set('L', 'Lie_StandUp', 0.05, true, this.one.speed); }
     if (!this.dead) {
-      const loco = moving ? 'Running_A' : this.idle;
+      const loco = moving ? 'Running_A' : (this.work && A.clips[this.work.name] ? this.work.name : this.idle);
       if (this.one) {
         this.one.t += dt;
         if (this.one.t >= this.one.dur) this.one = null;
@@ -375,7 +375,7 @@ export class HeroAnim {
       } else {
         const fade = 0.16;
         const u = this.set('U', loco, fade), l = this.set('L', loco, fade);
-        if (moving) { u.timeScale = runSpeed; l.timeScale = runSpeed; } else { u.timeScale = 1; l.timeScale = 1; }
+        if (moving) { u.timeScale = runSpeed; l.timeScale = runSpeed; } else { const ws = this.work ? this.work.speed || 1 : 1; u.timeScale = ws; l.timeScale = ws; }
       }
     }
     this.mixer.update(dt);
