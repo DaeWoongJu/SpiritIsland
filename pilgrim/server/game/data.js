@@ -722,7 +722,7 @@ for (const [z, folk] of Object.entries(TOWN_FOLK)) folk.forEach(([name, col, lin
   NPCS.push({ id: `${role}${i === 3 ? 'B' : ''}_${z}`, z: +z, name, role, x: FOLK_POS[i][0], y: FOLK_POS[i][1], look: { hair: '#5a3a28', cloth: col, hat: role === 'craft' ? 'none' : role === 'quest' ? 'hood' : 'scarf' }, line: line || FOLK_LINE[role], ...(role === 'quest' ? { qk: i === 2 ? 'hunt' : 'gather' } : {}) });
 });
 // 놀이터지기 (미니게임 · 별 토큰 상점) — 마을 동쪽 놀이터
-for (const [z, name, col, line] of [[0, '놀이터지기 뽀삐', '#ff9ac0', '놀자 놀자! 하루에 세 판씩, 별 토큰을 모아서 무기를 반짝반짝 꾸며 봐!'], [8, '항구 놀이꾼 토토', '#60b0e0', '파도 소리 들으면서 한 판 어때?'], [14, '모래성 꼬마 소라', '#ffc070', '모래성 쌓기보다 재밌는 놀이가 있어!'], [20, '구름 놀이꾼 몽글', '#c8b0ff', '구름 위 놀이터에 온 걸 환영해!']]) {
+for (const [z, name, col, line] of [[0, '놀이터지기 뽀삐', '#ff9ac0', '놀자 놀자! 하루에 다섯 판씩! 별 토큰을 모아서 무기도 반짝반짝, 인형 탈이랑 코스튬도 사 봐!'], [8, '항구 놀이꾼 토토', '#60b0e0', '파도 소리 들으면서 한 판 어때?'], [14, '모래성 꼬마 소라', '#ffc070', '모래성 쌓기보다 재밌는 놀이가 있어!'], [20, '구름 놀이꾼 몽글', '#c8b0ff', '구름 위 놀이터에 온 걸 환영해!']]) {
   NPCS.push({ id: 'play' + z, z, name, role: 'play', x: 60, y: 20.5, look: { hair: col, cloth: col, hat: 'party' }, line });
 }
 for (const n of NPCS) n.z = n.z || 0;
