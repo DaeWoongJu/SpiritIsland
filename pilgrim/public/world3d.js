@@ -1331,7 +1331,7 @@ function setZone(zid) {
     }
     // 놀이터 · 정원 · 연못가를 통통 뛰어다니는 작은 친구들
     const homes = [[56, 10], [64, 10], [66, 34], [54, 26], [72, 14], [30, 30], [14, 12], [56, 64], [97, 40], [100, 26], [76, 60], [30, 58], [112, 40], [12, 74]];
-    ['bunny', 'hawk', 'shroom', 'sprout', 'goldbun', 'wolf', 'yeti', 'hawk', 'bunny', 'crab', 'sprout', 'wolf', 'shroom', 'turtle'].forEach((k, i) => {
+    ['kitty', 'chick', 'puppy', 'hamster', 'goldbun', 'fox', 'duck', 'bird', 'lopbun', 'frog', 'sheep', 'shiba', 'snail', 'hedgehog'].forEach((k, i) => {
       const C = buildCutePet(k); if (!C) return;
       const root = new THREE.Group(), body = new THREE.Group(); body.add(C.inner); root.add(body); root.add(shadowDisc(0.25));
       const [hx, hy] = homes[i]; root.position.set(hx, 0, hy); grp.add(root);
@@ -1882,6 +1882,7 @@ function makePet(k, x, y) {
   const root = new THREE.Group(), body = new THREE.Group();
   body.add(M.inner); root.add(body); root.position.set(x - 1, 0, y); root.userData.pet = true;
   const cu = C ? petStar(C.inner) : cutifyPet(M); body.add(cu.deco);
+  if (C) root.scale.setScalar(1.25); // 귀여운 펫은 조금 더 크게
   const sh = shadowDisc(0.25); root.add(sh);
   S.dyn.add(root);
   return { ...M, root, body, cu, x: x - 1, y, f: 0, fly: C ? C.fly : ['hawk', 'bat', 'wraith', 'starsp', 'voidb'].includes(k0), sp: 0, emo: 4 + Math.random() * 6 };

@@ -1060,8 +1060,8 @@ test('마을 놀이터: 미니게임은 하루 5판, 별 토큰으로 무기 외
   assert.ok(!z.mg, '끝남');
   assert.ok(got > 10 && b.char.tokens >= 1, '둘 다 토큰');
   assert.strictEqual(a.char.missions.list.find((x) => x.k === 'game')?.done ?? true, true);
-  // 무기 외형
-  a.char.tokens = 50;
+  // 무기 외형 (놀이터지기 곁으로 돌아와서 삼)
+  a.char.tokens = 50; a.x = npc.x; a.y = npc.y + 1.5;
   assert.strictEqual(w.command('a', { t: 'tokBuy', k: 'gold' }), null);
   assert.strictEqual(a.char.look.wskin, 'gold');
   assert.strictEqual(a.char.tokens, 50 - D.WSKINS.gold.tok);
