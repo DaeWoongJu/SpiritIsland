@@ -623,6 +623,7 @@ function renderHud() {
   if (v.fb) $('#tracker').innerHTML += `<div style="margin-top:6px;color:#ffd040">👑 필드 보스 「${esc(v.fb.n)}」 출현! <span class="hint">(지도에 ⭐)</span>${gbar('', v.fb.hp, v.fb.mhp, false)}</div>`;
   else if (v.fbIn) $('#tracker').innerHTML += `<div class="hint" style="margin-top:6px">👑 필드 보스까지 ${Math.floor(v.fbIn / 60)}:${String(v.fbIn % 60).padStart(2, '0')}</div>`;
   if (v.wb) { const W = v.wb, here = W.z === v.z; $('#tracker').innerHTML += W.mob === undefined && W.hp ? `<div style="margin-top:6px;color:#ff9ad0">🐉 이벤트 보스 「${esc(W.n)}」 · ${esc(app.cat.zones[W.z].name)} <span class="hint">${Math.floor(W.l / 60)}:${String(W.l % 60).padStart(2, '0')} 남음${here ? '' : ' · 별의 석상으로!'}</span>${gbar('', W.hp, W.mhp, false)}${W.sh ? `<div class="hint">🔮 보호막 ${W.sh.toLocaleString()}</div>` : ''}</div>` : W.in != null ? `<div class="hint" style="margin-top:6px${W.in <= 300 ? ';color:#ffb0e0' : ''}">🐉 이벤트 보스까지 ${Math.floor(W.in / 60)}:${String(W.in % 60).padStart(2, '0')} · ${esc(app.cat.zones[W.z].name)}</div>` : ''; }
+  $('#tracker').innerHTML += missionHtml(s, true);
   for (const [nid, t] of Object.entries(s.tasks || {})) $('#tracker').innerHTML += `<div class="hint" style="margin-top:4px">📋 ${t.k === 'hunt' ? `${esc(app.cat.mobs[t.mob].name)} 잡기` : `${app.cat.gather[t.g].icon} ${t.ch}장 ${app.cat.gather[t.g].name}`} <span class="prog">${t.have}/${t.n}</span>${t.have >= t.n ? ' ✔ 보고하러 가요' : ''}</div>`;
   if (s.statPts > 0 || s.skillPts.all > 0 || s.canAdvance) {
     $('#tracker').innerHTML += `<div style="margin-top:6px">${s.statPts > 0 ? `<div>⭐ 스탯 포인트 ${s.statPts} <span class="hint">[C]</span></div>` : ''}${s.skillPts.all > 0 ? '<div>📘 스킬 포인트가 있어요 <span class="hint">[K]</span></div>' : ''}${s.canAdvance ? '<div style="color:#ffe080">🎓 전직할 수 있어요! 마을의 교관 이든에게</div>' : ''}</div>`;
@@ -865,9 +866,17 @@ function winSkill() {
     ${list}
     <p class="hint">스킬 아이콘을 아래 단축키 칸으로 끌어다 놓거나 「단축키에」를 누른 뒤 칸을 누르세요. 칸을 우클릭하면 비워요.</p>`;
 }
+function missionHtml(s, compact) {
+  const M = s.missions; if (!M) return '';
+  const MS = app.cat.missions, done = M.list.filter((m) => m.done).length;
+  if (compact) return `<div class="mis-box"><b>🎯 오늘의 임무</b> <span class="prog">${done}/${M.list.length}</span>${M.list.filter((m) => !m.done).map((m) => `<div class="hint">${MS[m.k].icon} ${esc(MS[m.k].name)} <span class="prog">${m.have}/${m.n}</span></div>`).join('')}</div>`;
+  return `<div class="mis-win"><h4>🎯 오늘의 임무 <span class="hint">(매일 새로 · 하나 끝낼 때마다 경험치 ${Math.round(app.cat.mission.exp * 100)}% · ⭐ 별 토큰 ${app.cat.mission.tokens}개, 모두 끝내면 경험치 ${Math.round(app.cat.mission.allExp * 100)}% 더)</span></h4>
+    ${M.list.map((m) => `<div class="qitem ${m.done ? 'done' : ''}"><b>${m.done ? '✅' : MS[m.k].icon} ${esc(MS[m.k].name)}</b> <span class="hint">— ${esc(MS[m.k].desc)}</span>${gbar('', m.have, m.n, false)}<span class="prog">${m.have} / ${m.n}</span></div>`).join('')}
+    <div class="hint">⭐ 별 토큰 ${s.tokens || 0}개 · 놀이터 상점에서 무기 외형 등과 바꿀 수 있어요</div></div><h4>📜 이야기 퀘스트</h4>`;
+}
 function winQuest() {
   const s = app.sheet;
-  return app.cat.quests.map((q, i) => {
+  return missionHtml(s) + app.cat.quests.map((q, i) => {
     if (i > s.quest + 1) return '';
     const done = i < s.quest, cur = i === s.quest;
     return `<div class="qitem ${done ? 'done' : ''}"><b>${done ? '✅' : cur ? '▶' : '🔒'} ${esc(q.title)}</b> <span class="hint">— ${esc(app.cat.zones[q.zone].name)}</span>

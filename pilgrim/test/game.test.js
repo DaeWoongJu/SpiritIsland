@@ -927,3 +927,28 @@ test('이벤트 보스: 정해진 때에 알리고 나타나며, 모두 함께 �
   w.damage(w.zone(2), W.mob, { flat: 1e12, src: 'a', team: 'ally' });
   assert.ok(c.medals > med && !w.wb.mob && w.wb.next > w.time + 1000);
 });
+
+test('일일 임무: 매일 4개, 끝내면 경험치와 별 토큰 · 낮은 몬스터는 사냥 임무에 안 셈', () => {
+  const { w, p } = setup('sw');
+  w.travel(p, 1, 'start');
+  run(w, 0.2);
+  const z = w.zone(1), c = p.char;
+  const M = w.missions(c);
+  assert.strictEqual(M.list.length, 4);
+  assert.strictEqual(M.list[0].k, 'hunt');
+  assert.ok(w.sheet(p).missions && w.sheet(p).tokens === 0);
+  // 레벨 차이가 큰 몬스터는 안 셈
+  c.lv = 40;
+  const low = w.spawnMob(z, z.def.mobs[0], 3, p.x + 1, p.y);
+  w.damage(z, low, { flat: 1e9, src: 'a', team: 'ally' });
+  assert.strictEqual(M.list[0].have, 0);
+  c.lv = 5; c.exp = 0;
+  const lv0 = c.lv;
+  for (let i = 0; i < M.list[0].n; i++) { const m = w.spawnMob(z, z.def.mobs[0], 5, p.x + 1, p.y); w.damage(z, m, { flat: 1e9, src: 'a', team: 'ally' }); }
+  assert.ok(M.list[0].done, '사냥 임무 완료');
+  assert.strictEqual(c.tokens, 2);
+  assert.ok(c.lv > lv0, '임무 경험치로 레벨 업');
+  // 날이 바뀌면 새 임무
+  M.day = '2000-01-01';
+  assert.ok(!w.missions(c).list[0].done);
+});

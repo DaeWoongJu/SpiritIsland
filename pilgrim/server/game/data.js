@@ -599,6 +599,8 @@ const MOBS = {
 };
 for (const [id, m] of Object.entries(MOBS)) m.id = id;
 
+/** 몬스터 경험치 배율: 사냥만으로는 천천히 오르고, 퀘스트 · 의뢰 · 일일 임무로 크게 올라요 */
+const MOB_EXP = 0.4;
 /** 몬스터 능력치 (레벨 기준) */
 function mobStats(m, lv) {
   const hpMul = (m.hp || 1) * (m.boss ? 28 : 1);
@@ -606,7 +608,7 @@ function mobStats(m, lv) {
     hp: Math.round((40 + lv * 14 + lv * lv * 0.9) * hpMul),
     atk: Math.round((6 + lv * 3.2 + lv * lv * 0.05) * (m.boss ? 1.5 : m.atk || 1)),
     def: Math.round(lv * 1.2 * (m.def || 1)),
-    exp: Math.round((5 + lv * 2.2 + lv * lv * 0.12) * (m.boss ? 40 : (m.hp || 1))),
+    exp: Math.round((5 + lv * 2.2 + lv * lv * 0.12) * (m.boss ? 40 : (m.hp || 1)) * MOB_EXP),
     silver: Math.round((3 + lv * 1.5) * (m.boss ? 30 : 1)),
   };
 }
@@ -734,7 +736,19 @@ const MEDAL_SHOP = {
   bag: { name: '가방 주머니', icon: '👜', medals: 20, desc: '가방 칸 +5 (최대 80칸).' },
 };
 /** 의뢰 (마을 의뢰인): 사냥 · 채집 — 끝내면 훈장 · 실버 · 경험치 */
-const TASK = { huntN: 18, gatherN: 6, medals: 3 };
+const TASK = { huntN: 18, gatherN: 6, medals: 3, exp: 0.22 };
+
+// ───────────── 일일 임무: 하루에 4개, 끝낼 때마다 경험치 크게 + 별 토큰 ─────────────
+const MISSIONS = {
+  hunt: { name: '사냥 임무', icon: '⚔', n: 40, desc: '내 레벨 ±6 안쪽 몬스터 잡기' },
+  gather: { name: '채집 임무', icon: '🌿', n: 8, desc: '채집터에서 재료 모으기' },
+  task: { name: '의뢰 해결', icon: '📋', n: 1, desc: '마을 의뢰인의 의뢰 끝내기' },
+  dungeon: { name: '던전 탐험', icon: '🏰', n: 2, desc: '보스 던전의 방 정리 · 퍼즐 풀기' },
+  boss: { name: '보스 토벌', icon: '👑', n: 1, desc: '지역 보스 · 필드 보스 잡기' },
+  game: { name: '놀이 한 판', icon: '🎲', n: 1, desc: '마을 놀이터에서 미니게임 하기' },
+  chest: { name: '보물 찾기', icon: '🎁', n: 2, desc: '보물상자 열기' },
+};
+const MISSION = { perDay: 4, exp: 0.3, allExp: 0.5, tokens: 2, allTokens: 4 };
 
 // ───────────── 꾸미기 (의상실) ─────────────
 // 겉모습(face)은 클래스별 몸 5가지, 모자·망토는 모든 몸에 씌울 수 있어요. auto = 그 몸의 원래 것
@@ -840,9 +854,9 @@ for (const Z of ZONES) {
   if (Z.town) continue;
   // 2장은 사냥 퀘스트가 두 번 (더 진득하게), 마지막 보스를 잡으면 다음 지역(마을은 건너뜀)이 열려요
   const next = ZONES[z + 1] && ZONES[z + 1].town ? z + 2 : z + 1;
-  QUESTS.push({ id: `q${z}a`, zone: z, type: 'kill', n: 14 + Math.min(z, 7) * 3 + (Z.chapter > 1 ? 10 + Z.chapter * 5 : 0), title: t[0], text: t[1], exp: Math.round(expNeed(Z.lv[0] + 2) * 0.6), silver: 150 * z });
-  if (Z.chapter > 1) QUESTS.push({ id: `q${z}c`, zone: z, type: 'kill', n: 45, title: t[0] + ' (2)', text: '아직 끝이 아니에요. 더 깊은 곳의 몬스터까지 정리해 주세요.', exp: Math.round(expNeed(Z.lv[0] + 5) * 0.7), silver: 200 * z });
-  QUESTS.push({ id: `q${z}b`, zone: z, type: 'boss', n: 1, title: t[2], text: t[3], exp: Math.round(expNeed(Z.bossLv) * 1.2), silver: 600 * z, unlock: next, item: true, chapterEnd: ZONES[z + 1] && ZONES[z + 1].town ? Z.chapter : undefined });
+  QUESTS.push({ id: `q${z}a`, zone: z, type: 'kill', n: 14 + Math.min(z, 7) * 3 + (Z.chapter > 1 ? 10 + Z.chapter * 5 : 0), title: t[0], text: t[1], exp: Math.round(expNeed(Z.lv[0] + 2) * 1.0), silver: 150 * z });
+  if (Z.chapter > 1) QUESTS.push({ id: `q${z}c`, zone: z, type: 'kill', n: 45, title: t[0] + ' (2)', text: '아직 끝이 아니에요. 더 깊은 곳의 몬스터까지 정리해 주세요.', exp: Math.round(expNeed(Z.lv[0] + 5) * 1.1), silver: 200 * z });
+  QUESTS.push({ id: `q${z}b`, zone: z, type: 'boss', n: 1, title: t[2], text: t[3], exp: Math.round(expNeed(Z.bossLv) * 1.8), silver: 600 * z, unlock: next, item: true, chapterEnd: ZONES[z + 1] && ZONES[z + 1].town ? Z.chapter : undefined });
 }
 
 // ───────────── 아이템 ─────────────
@@ -1069,7 +1083,7 @@ const PASSIVE = ['shroom', 'bunny', 'wolf', 'turtle', 'crab', 'bogshroom', 'bogt
 for (const k of PASSIVE) if (MOBS[k]) MOBS[k].passive = true;
 
 module.exports = {
-  CHAPTERS, MAX_LV, CLASS_MAX, MAX_RANK, RANK_LV, SKILL_MAX, STATS, STAT_NAMES, STAT_DESC, expNeed, classNeed,
+  MISSIONS, MISSION, MOB_EXP, CHAPTERS, MAX_LV, CLASS_MAX, MAX_RANK, RANK_LV, SKILL_MAX, STATS, STAT_NAMES, STAT_DESC, expNeed, classNeed,
   BASE, CLASSES, SKILLS, ADVANCE, LINES, advOptions, PETS, MOBS, mobStats, ZONES, THEMES, NPCS, QUESTS,
   RARITY, ITEM_BASES, SLOTS, SETS, BOSS_TRAITS, MOUNTS, MEDAL_SHOP, TASK, TIER_NAMES, BONUS_KEYS, BONUS_NAMES, POTIONS, potKey, ENHANCE, SHRINES, EVENTS, STYLE,
   skillPower, rankPower,

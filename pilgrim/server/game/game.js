@@ -669,9 +669,10 @@ class World {
         if (c.act === 'done') {
           if (!cur || cur.have < cur.n) return '아직 의뢰를 다 하지 못했어요.';
           delete ch.tasks[n.id];
-          const T = D.TASK, sil = Math.round(80 + ch.lv * 25), ex = Math.round(D.expNeed(ch.lv) * 0.06);
+          const T = D.TASK, sil = Math.round(80 + ch.lv * 25), ex = Math.round(D.expNeed(ch.lv) * D.TASK.exp);
           ch.medals += T.medals; ch.silver += sil; this.gainExp(p, ex, z);
           ch.stats = ch.stats || {}; ch.stats.tasks = (ch.stats.tasks || 0) + 1;
+          this.missionProgress(p, 'task');
           this.note(p, `📋 의뢰 보상: 🎖 훈장 +${T.medals} · 🪙 ${sil.toLocaleString()} · 경험치 +${ex.toLocaleString()}`, 'loot4');
           p.dirty = true; return null;
         }
@@ -1351,7 +1352,9 @@ class World {
     // 경험치·실버: 같은 지역의 모두에게
     for (const p of here) {
       const lvDiff = m.lv - p.char.lv;
-      const mul = lvDiff < -8 ? 0.3 : lvDiff < -5 ? 0.6 : 1;
+      const mul = lvDiff < -12 ? 0.05 : lvDiff < -8 ? 0.15 : lvDiff < -5 ? 0.4 : 1;
+      if (!m.boss && Math.abs(lvDiff) <= 6) this.missionProgress(p, 'hunt');
+      if (m.boss || m.elite) this.missionProgress(p, 'boss');
       this.gainExp(p, Math.round(m.exp * mul * (p.dead ? 0.5 : 1)), z);
       p.char.silver += m.silver; p.char.kills++;
       p.dirty = true;
@@ -2461,13 +2464,47 @@ class World {
   flush() { for (const z of this.zs.values()) z.fx = []; this.msgs = []; }
 
   /** 캐릭터 정보창 (바뀌었을 때만 보냄) */
+  // ───────── 일일 임무 ─────────
+  /** 오늘의 임무 (날이 바뀌면 새로) */
+  missions(c) {
+    const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); // 한국 시간 기준 하루
+    if (!c.missions || c.missions.day !== day) {
+      const pool = Object.keys(D.MISSIONS).filter((k) => k !== 'hunt');
+      for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+      const ks = ['hunt', ...pool.slice(0, D.MISSION.perDay - 1)];
+      c.missions = { day, list: ks.map((k) => ({ k, n: D.MISSIONS[k].n, have: 0, done: false })), all: false };
+    }
+    return c.missions;
+  }
+  missionProgress(p, k, n = 1) {
+    if (!p || p.bot) return;
+    const c = p.char, M = this.missions(c);
+    const m = M.list.find((x) => x.k === k && !x.done);
+    if (!m) return;
+    m.have = Math.min(m.n, m.have + n);
+    p.dirty = true;
+    if (m.have < m.n) return;
+    m.done = true;
+    const z = this.zone(p.zone), ex = Math.round(D.expNeed(c.lv) * D.MISSION.exp);
+    c.tokens = (c.tokens || 0) + D.MISSION.tokens;
+    this.gainExp(p, ex, z);
+    this.note(p, `🎯 임무 완료! ${D.MISSIONS[k].icon} ${D.MISSIONS[k].name} — 경험치 +${ex.toLocaleString()} · ⭐ 별 토큰 +${D.MISSION.tokens}`, 'loot4');
+    this.fx(z, { k: 'quest', id: p.id });
+    if (!M.all && M.list.every((x) => x.done)) {
+      M.all = true;
+      const ex2 = Math.round(D.expNeed(c.lv) * D.MISSION.allExp);
+      c.tokens += D.MISSION.allTokens;
+      this.gainExp(p, ex2, z);
+      this.note(p, `🌟 오늘의 임무를 모두 끝냈어요! 경험치 +${ex2.toLocaleString()} · ⭐ 별 토큰 +${D.MISSION.allTokens}`, 'loot5');
+    }
+  }
   sheet(p) {
     const c = p.char;
     const top = topClass(c);
     return {
       id: c.id, name: c.name, base: c.base, look: c.look, owned: c.owned || [], lv: c.lv, exp: c.exp, need: D.expNeed(c.lv), statPts: c.statPts, alloc: c.alloc,
       classes: c.classes.map((x) => ({ ...x, need: x.lv < D.CLASS_MAX ? D.classNeed(c.classes.indexOf(x) + 1, x.lv) : 0 })),
-      skills: c.skills, skillPts: c.skillPts, carry: c.carry || 0, inv: c.inv, equip: c.equip, silver: c.silver, shards: c.shards || 0, evc: c.evc || 0, mats: c.mats, profs: c.profs, cons: c.cons, glv: Object.fromEntries(Object.keys(D.GATHER).map((k) => [k, gatherLv(c, k)])), gxp: Object.fromEntries(Object.keys(D.GATHER).map((k) => { const l = gatherLv(c, k); return [k, [(c.glv[k] || 0) - glvNext(l - 1), l >= GLV_MAX ? 0 : glvNext(l) - glvNext(l - 1)]]; })), pools: Object.fromEntries(Object.values(D.RECIPES).flatMap((r) => Object.keys(r.mats)).filter((k, i, a) => a.indexOf(k) === i).map((k) => [k, matHave(c, k)])), pots: c.pots, quest: c.quest, qprog: c.qprog, maxZone: c.maxZone, medals: c.medals || 0, bag: invMax(c), bagCost: bagCost(c), bank: c.bank || [], mounts: c.mounts || [], mount: c.mount || null, tasks: c.tasks || {},
+      skills: c.skills, skillPts: c.skillPts, carry: c.carry || 0, inv: c.inv, equip: c.equip, silver: c.silver, shards: c.shards || 0, evc: c.evc || 0, mats: c.mats, profs: c.profs, cons: c.cons, glv: Object.fromEntries(Object.keys(D.GATHER).map((k) => [k, gatherLv(c, k)])), gxp: Object.fromEntries(Object.keys(D.GATHER).map((k) => { const l = gatherLv(c, k); return [k, [(c.glv[k] || 0) - glvNext(l - 1), l >= GLV_MAX ? 0 : glvNext(l) - glvNext(l - 1)]]; })), pools: Object.fromEntries(Object.values(D.RECIPES).flatMap((r) => Object.keys(r.mats)).filter((k, i, a) => a.indexOf(k) === i).map((k) => [k, matHave(c, k)])), pots: c.pots, quest: c.quest, qprog: c.qprog, maxZone: c.maxZone, medals: c.medals || 0, bag: invMax(c), bagCost: bagCost(c), bank: c.bank || [], mounts: c.mounts || [], mount: c.mount || null, tasks: c.tasks || {}, missions: this.missions(c), tokens: c.tokens || 0,
       trade: this.tradeView(p), hotbar: c.hotbar, S: p.S, canAdvance: top.lv >= D.CLASS_MAX && c.classes.length < D.MAX_RANK && c.lv >= (D.RANK_LV[c.classes.length + 1] || 0),
       advOpts: D.advOptions(c), cleared: !!c.cleared, cleared2: !!c.cleared2, chapters: c.chapters || (c.cleared ? 1 : 0), kills: c.kills, playTime: Math.round(c.playTime || 0),
       shop: this.zone(p.zone).map.town ? this.shopStockCached(p) : null,
@@ -2502,6 +2539,7 @@ class World {
     const g = this.dg(z), d = z.map.dungeon.doors[i];
     if (!d || g.open[d.id]) return;
     g.open[d.id] = 1;
+    for (const q of this.players.filter((x) => x.zone === z.id && x.y < z.map.wallY)) this.missionProgress(q, 'dungeon');
     this.fx(z, { k: 'dgdoor', x: r1(d.x), y: r1(d.y) });
     const last = i === z.map.dungeon.doors.length - 1;
     this.msgs.push({ text: last ? `🚪 ${why} 보스 방 문이 열렸어요! ${D.MOBS[z.def.boss].name}이(가) 기다리고 있어요…` : `🚪 ${why} 다음 문이 열렸어요!`, kind: 'good' });
@@ -2663,6 +2701,7 @@ class World {
     const n = 1 + (Math.random() < 0.5 ? 1 : 0) + (Math.random() < Math.min(0.5, (lv - (spot.need || 1)) * 0.03) ? 1 : 0);
     const mk = spot.mat && D.MATS[spot.mat] ? spot.mat : g.k + gr;
     ch.mats[mk] = (ch.mats[mk] || 0) + n;
+    this.missionProgress(p, 'gather', n);
     let msg = `${G.icon} ${D.MATS[mk].name} +${n}`;
     if (G.rare[1] && Math.random() < G.rare[1] * (1 + lv * 0.03)) { ch.mats[G.rare[0]] = (ch.mats[G.rare[0]] || 0) + 1; msg += ` · ${D.MATS[G.rare[0]].icon} ${D.MATS[G.rare[0]].name}!`; }
     // 숙련 경험: 내 숙련도에 가까운 곳일수록 많이 (너무 쉬운 곳은 조금만)
@@ -2716,6 +2755,7 @@ class World {
     return null;
   }
   giveChest(p, z, x, y) {
+    this.missionProgress(p, 'chest');
     const ch = p.char, g = z.def.chapter || 1, lv = z.def.lv[0];
     const sv = Math.round((20 + lv * 8) * rnd(1, 2));
     ch.silver += sv;

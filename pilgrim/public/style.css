@@ -313,3 +313,5 @@ input.vol { width: 110px; accent-color: #ffc860; vertical-align: middle; }
 .login-btns button { flex: 1; }
 .orphan-head { margin: 10px 2px 4px; font-size: 12px; }
 .char.orphan { opacity: 0.8; border-style: dashed; }
+.mis-box { margin-top: 6px; padding: 4px 7px; border-radius: 8px; background: rgba(40, 60, 90, 0.45); border: 1px solid rgba(140, 190, 255, 0.3); }
+.mis-win h4 { margin: 4px 0 6px; }
