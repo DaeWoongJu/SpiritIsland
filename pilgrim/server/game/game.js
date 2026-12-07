@@ -700,6 +700,25 @@ class World {
         }
         p.dirty = true; return null;
       }
+      case 'mgStart': return this.mgStart(p, c.g);
+      case 'mgEnd': return this.mgEnd(p, c.g, Number(c.score) || 0);
+      case 'tokBuy': {
+        const W = D.WSKINS[c.k];
+        if (!W || !W.tok) return null;
+        if (!this.nearNpc(p, 'play')) return '놀이터지기 곁에서 살 수 있어요.';
+        ch.wskins = ch.wskins || [];
+        if (ch.wskins.includes(c.k)) return '이미 가진 외형이에요.';
+        if ((ch.tokens || 0) < W.tok) return '⭐ 별 토큰이 모자라요.';
+        ch.tokens -= W.tok; ch.wskins.push(c.k); ch.look = { ...ch.look, wskin: c.k };
+        this.note(p, `✨ 무기 외형 「${W.name}」을(를) 얻고 바로 바꿨어요!`, 'loot4'); p.dirty = true;
+        return null;
+      }
+      case 'wskin': {
+        if (!D.WSKINS[c.k]) return null;
+        if (c.k !== 'none' && !(ch.wskins || []).includes(c.k)) return '아직 없는 외형이에요.';
+        ch.look = { ...ch.look, wskin: c.k }; p.dirty = true;
+        return null;
+      }
       case 'medal': {
         if (!this.nearNpc(p, 'medal')) return '훈장 상인 곁에서 살 수 있어요.';
         const M = D.MOUNTS[c.id];
@@ -1616,6 +1635,7 @@ class World {
 
   tickZone(z) {
     if (z.map.dungeon) this.dgTick(z);
+    if (z.mg) this.mgTick(z);
     // 예약된 효과
     if (z.timers.length) {
       const due = z.timers.filter((t) => t.at <= this.time);
@@ -2479,9 +2499,109 @@ class World {
     if (!z.map.town) { if (z.fb) v.fb = { n: '거대한 ' + D.MOBS[z.fb.k].name, x: r1(z.fb.x), y: r1(z.fb.y), hp: Math.round(z.fb.hp), mhp: z.fb.mhp }; else if (z.fbAt > t) v.fbIn = Math.ceil(z.fbAt - t); }
     if (this.wb && (this.wb.mob || this.wb.zone)) { const W = this.wb; v.wb = W.mob ? { n: D.MOBS[WB_KIND].name, z: W.zone, hp: Math.round(W.mob.hp), mhp: W.mob.mhp, l: Math.ceil(W.until - t), sh: W.mob.shield ? Math.round(W.mob.shield) : 0, fr: W.mob.frenzy || 0 } : { n: D.MOBS[WB_KIND].name, z: W.zone, in: Math.max(0, Math.ceil(W.next - t)) }; }
     if (z.map.dungeon) v.dg = this.dgView(z);
+    if (z.mg) { const M = z.mg; v.mg = { ph: M.phase === 'ready' ? 0 : 1, l: Math.max(0, Math.ceil(M.t1 - t)), st: M.stars.map((s) => [s.id, r1(s.x), r1(s.y), s.land > t ? r1(s.land - t) : 0, s.k]), sc: M.ids.map((id) => [this.player(id).name, M.sc[id], id === p.id ? 1 : 0]), in: M.ids.includes(p.id) ? 1 : 0 }; }
     if (p.notes.length) { v.notes = p.notes; p.notes = []; }
     if (this.msgs.length) v.msgs = this.msgs;
     return v;
+  }
+  // ───────── 마을 놀이터: 미니게임 ─────────
+  mgDay(c) {
+    const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+    if (!c.mg || c.mg.day !== day) c.mg = { day, n: {} };
+    return c.mg;
+  }
+  mgLeft(c, g) { return D.MINIGAMES[g].daily - (this.mgDay(c).n[g] || 0); }
+  mgUse(p, g) { const M = this.mgDay(p.char); M.n[g] = (M.n[g] || 0) + 1; p.dirty = true; this.missionProgress(p, 'game'); }
+  mgPay(p, g, tok, text) {
+    const G = D.MINIGAMES[g];
+    p.char.tokens = (p.char.tokens || 0) + tok; p.dirty = true;
+    this.note(p, `${G.icon} ${G.name} 끝! ${text} — ⭐ 별 토큰 +${tok}`, 'loot4');
+  }
+  mgStart(p, g) {
+    const G = D.MINIGAMES[g];
+    if (!G || p.bot) return null;
+    const z = this.zone(p.zone);
+    if (!z.map.play) return '마을 놀이터에서만 할 수 있어요.';
+    if (!this.nearNpc(p, 'play') && !(g === 'stars' && z.mg && z.mg.phase === 'ready')) return '놀이터지기 곁에서 시작할 수 있어요.';
+    if (this.mgLeft(p.char, g) <= 0) return `오늘은 「${G.name}」을(를) 다 했어요. 내일 또 놀아요!`;
+    if (g === 'stars') {
+      const M = z.mg;
+      if (M && M.phase === 'play') return '지금 다른 판이 벌어지고 있어요. 끝나면 같이 해요!';
+      if (M && M.ids.includes(p.id)) return null;
+      if (M) { M.ids.push(p.id); M.sc[p.id] = 0; }
+      else {
+        z.mg = { g, phase: 'ready', t1: this.time + G.ready, ids: [p.id], sc: { [p.id]: 0 }, stars: [], next: 0 };
+        for (const q of this.players) if (q.zone === z.id && q.id !== p.id && !q.bot) this.note(q, `🌠 ${p.name} 님이 놀이터에서 「별똥별 받기」를 열었어요! ${G.ready}초 안에 놀이터지기에게 가면 같이 할 수 있어요.`);
+      }
+      this.mgUse(p, g);
+      this.note(p, `🌠 곧 시작해요! 놀이터 안으로 들어가세요. (오늘 ${this.mgLeft(p.char, g)}판 남음)`);
+      return null;
+    }
+    this.mgUse(p, g);
+    p.mgRun = { g, at: this.time, id: (this.mgSeq = (this.mgSeq || 0) + 1) };
+    p.dirty = true;
+    return null;
+  }
+  mgEnd(p, g, score) {
+    const R = p.mgRun;
+    if (!R || R.g !== g) return null;
+    const el = this.time - R.at; p.mgRun = null; p.dirty = true;
+    if (g === 'memory') {
+      if (el < 6 || score < 16) return null; // 너무 빨리 끝남 = 무효
+      const tok = score <= 14 ? 6 : score <= 18 ? 5 : score <= 22 ? 4 : score <= 28 ? 3 : 2;
+      this.mgPay(p, g, tok, `${score}번 뒤집어 모두 맞혔어요`);
+    } else if (g === 'mole') {
+      if (el < D.MINIGAMES.mole.dur - 3) return null;
+      const n = clamp(Math.floor(score), 0, 60), tok = clamp(1 + Math.floor(n / 7), 1, 6);
+      this.mgPay(p, g, tok, `말랑이 ${n}마리 톡톡`);
+    }
+    return null;
+  }
+  /** 별똥별 받기: 놀이터 안에 별이 떨어지고, 착지한 별 위에 서면 주워요 */
+  mgTick(z) {
+    const M = z.mg, t = this.time, A = z.map.play, G = D.MINIGAMES.stars;
+    M.ids = M.ids.filter((id) => { const q = this.player(id); return q && q.zone === z.id; });
+    if (!M.ids.length) { z.mg = null; return; }
+    if (M.phase === 'ready') {
+      if (t < M.t1) return;
+      M.phase = 'play'; M.t1 = t + G.dur;
+      this.fx(z, { k: 'mgGo' });
+      return;
+    }
+    if (t >= M.next) {
+      const rate = 1.6 + M.ids.length * 0.9;
+      M.next = t + (0.5 + Math.random()) / rate;
+      const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * (A.r - 0.6), roll = Math.random();
+      M.stars.push({ id: (this.mgSeq = (this.mgSeq || 0) + 1), x: A.x + Math.cos(a) * rr, y: A.y + Math.sin(a) * rr, land: t + 1.1, die: t + 4.4, k: roll < 0.12 ? 1 : roll < 0.24 ? 2 : 0 });
+    }
+    for (const s of M.stars) {
+      if (s.land > t || s.gone) continue;
+      if (s.k === 2) { // 먹구름: 떨어지는 순간 근처 사람 -2
+        if (!s.hit) { s.hit = 1; s.gone = 1; for (const id of M.ids) { const q = this.player(id); if (Math.hypot(q.x - s.x, q.y - s.y) < 1.5) { M.sc[id] = Math.max(0, M.sc[id] - 2); this.fx(z, { k: 'mgBomb', x: r1(s.x), y: r1(s.y), id }); } } if (!M.ids.some((id) => { const q = this.player(id); return Math.hypot(q.x - s.x, q.y - s.y) < 1.5; })) this.fx(z, { k: 'mgBomb', x: r1(s.x), y: r1(s.y) }); }
+        continue;
+      }
+      for (const id of M.ids) {
+        const q = this.player(id);
+        if (q.dead || Math.hypot(q.x - s.x, q.y - s.y) > 1.15) continue;
+        const v = s.k === 1 ? 3 : 1; M.sc[id] += v; s.gone = 1;
+        this.fx(z, { k: 'mgPick', x: r1(s.x), y: r1(s.y), id, v });
+        break;
+      }
+    }
+    M.stars = M.stars.filter((s) => !s.gone && s.die > t);
+    if (t >= M.t1) this.mgFinish(z);
+  }
+  mgFinish(z) {
+    const M = z.mg; z.mg = null;
+    const total = M.ids.reduce((a, id) => a + M.sc[id], 0), duo = M.ids.length >= 2;
+    for (const id of M.ids) {
+      const q = this.player(id); if (!q) continue;
+      const sc = M.sc[id];
+      let tok = clamp(1 + Math.floor(sc / 7), 1, 6);
+      if (duo && total >= 30) tok += 2;
+      this.mgPay(q, 'stars', tok, `별 ${sc}점${duo ? ` (함께 ${total}점${total >= 30 ? ' · 함께 보너스!' : ''})` : ''}`);
+    }
+    this.fx(z, { k: 'mgEnd' });
   }
   /** 틱마다 view 를 다 보낸 뒤 호출 */
   flush() { for (const z of this.zs.values()) z.fx = []; this.msgs = []; }
@@ -2527,7 +2647,7 @@ class World {
     return {
       id: c.id, name: c.name, base: c.base, look: c.look, owned: c.owned || [], lv: c.lv, exp: c.exp, need: D.expNeed(c.lv), statPts: c.statPts, alloc: c.alloc,
       classes: c.classes.map((x) => ({ ...x, need: x.lv < D.CLASS_MAX ? D.classNeed(c.classes.indexOf(x) + 1, x.lv) : 0 })),
-      skills: c.skills, skillPts: c.skillPts, carry: c.carry || 0, inv: c.inv, equip: c.equip, silver: c.silver, shards: c.shards || 0, evc: c.evc || 0, mats: c.mats, profs: c.profs, cons: c.cons, glv: Object.fromEntries(Object.keys(D.GATHER).map((k) => [k, gatherLv(c, k)])), gxp: Object.fromEntries(Object.keys(D.GATHER).map((k) => { const l = gatherLv(c, k); return [k, [(c.glv[k] || 0) - glvNext(l - 1), l >= GLV_MAX ? 0 : glvNext(l) - glvNext(l - 1)]]; })), pools: Object.fromEntries(Object.values(D.RECIPES).flatMap((r) => Object.keys(r.mats)).filter((k, i, a) => a.indexOf(k) === i).map((k) => [k, matHave(c, k)])), pots: c.pots, quest: c.quest, qprog: c.qprog, maxZone: c.maxZone, medals: c.medals || 0, bag: invMax(c), bagCost: bagCost(c), bank: c.bank || [], mounts: c.mounts || [], mount: c.mount || null, tasks: c.tasks || {}, missions: this.missions(c), tokens: c.tokens || 0,
+      skills: c.skills, skillPts: c.skillPts, carry: c.carry || 0, inv: c.inv, equip: c.equip, silver: c.silver, shards: c.shards || 0, evc: c.evc || 0, mats: c.mats, profs: c.profs, cons: c.cons, glv: Object.fromEntries(Object.keys(D.GATHER).map((k) => [k, gatherLv(c, k)])), gxp: Object.fromEntries(Object.keys(D.GATHER).map((k) => { const l = gatherLv(c, k); return [k, [(c.glv[k] || 0) - glvNext(l - 1), l >= GLV_MAX ? 0 : glvNext(l) - glvNext(l - 1)]]; })), pools: Object.fromEntries(Object.values(D.RECIPES).flatMap((r) => Object.keys(r.mats)).filter((k, i, a) => a.indexOf(k) === i).map((k) => [k, matHave(c, k)])), pots: c.pots, quest: c.quest, qprog: c.qprog, maxZone: c.maxZone, medals: c.medals || 0, bag: invMax(c), bagCost: bagCost(c), bank: c.bank || [], mounts: c.mounts || [], mount: c.mount || null, tasks: c.tasks || {}, missions: this.missions(c), tokens: c.tokens || 0, mg: Object.fromEntries(Object.keys(D.MINIGAMES).map((g) => [g, this.mgLeft(c, g)])), mgRun: p.mgRun || null, wskins: c.wskins || [],
       trade: this.tradeView(p), hotbar: c.hotbar, S: p.S, canAdvance: top.lv >= D.CLASS_MAX && c.classes.length < D.MAX_RANK && c.lv >= (D.RANK_LV[c.classes.length + 1] || 0),
       advOpts: D.advOptions(c), cleared: !!c.cleared, cleared2: !!c.cleared2, chapters: c.chapters || (c.cleared ? 1 : 0), kills: c.kills, playTime: Math.round(c.playTime || 0),
       shop: this.zone(p.zone).map.town ? this.shopStockCached(p) : null,

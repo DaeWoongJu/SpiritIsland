@@ -620,7 +620,7 @@ function mobStats(m, lv) {
 // ───────────── 지역 ─────────────
 // 0 = 마을. 나머지는 사냥터 (입구는 아래쪽, 보스 제단은 위쪽)
 const ZONES = [
-  { id: 0, name: '새벽빛 마을', town: true, theme: 'town', size: [44, 40], lv: [1, 1], bgm: 'town',
+  { id: 0, name: '새벽빛 마을', town: true, theme: 'town', size: [80, 44], lv: [1, 1], bgm: 'town',
     desc: '순례자들이 쉬어 가는 작은 마을. 상인과 교관, 별의 석상이 있습니다.' },
   { id: 1, name: '이슬 숲길', theme: 'forest', size: [64, 76], lv: [1, 7], mobs: ['shroom', 'bunny', 'sprout'], boss: 'b_shroom', bossLv: 9 },
   { id: 2, name: '바람 언덕', theme: 'hill', size: [70, 80], lv: [7, 14], mobs: ['wolf', 'turtle', 'goblin'], boss: 'b_goblin', bossLv: 16 },
@@ -630,7 +630,7 @@ const ZONES = [
   { id: 6, name: '서리 첨탑', theme: 'snow', size: [72, 84], lv: [39, 48], mobs: ['icewolf', 'yeti', 'frostwisp'], boss: 'b_queen', bossLv: 50 },
   { id: 7, name: '별의 정원', theme: 'star', size: [74, 86], lv: [48, 56], mobs: ['shadowk', 'starsp', 'voidb'], boss: 'b_lord', bossLv: 58 },
   // ═══ 2장: 꿈의 바다 ═══
-  { id: 8, name: '달빛 항구', town: true, chapter: 2, theme: 'harbor', size: [44, 40], lv: [58, 60], bgm: 'town',
+  { id: 8, name: '달빛 항구', town: true, chapter: 2, theme: 'harbor', size: [80, 44], lv: [58, 60], bgm: 'town',
     desc: '꿈의 바다로 떠나는 배가 머무는 항구 마을. 새 상인과 교관, 별의 석상이 있습니다.' },
   { id: 9, name: '안개 늪', chapter: 2, theme: 'swamp', size: [74, 88], lv: [60, 68], mobs: ['bogshroom', 'bogtree', 'wisp'], boss: 'b_hydra', bossLv: 70 },
   { id: 10, name: '태양 모래 신전', chapter: 2, theme: 'desert', size: [76, 88], lv: [68, 77], mobs: ['scarab', 'mummy', 'sandimp'], boss: 'b_pharaoh', bossLv: 79 },
@@ -638,7 +638,7 @@ const ZONES = [
   { id: 12, name: '용암 심장부', chapter: 2, theme: 'volcano', size: [78, 90], lv: [86, 95], mobs: ['magmab', 'firedemon', 'cinder'], boss: 'b_titan', bossLv: 97 },
   { id: 13, name: '꿈의 끝', chapter: 2, theme: 'dream', size: [78, 92], lv: [95, 104], mobs: ['dreamk', 'nightm', 'dwyrm'], boss: 'b_dream', bossLv: 106 },
   // ═══ 3장: 잃어버린 바다 왕국 ═══
-  { id: 14, name: '산호 등대 마을', town: true, chapter: 3, theme: 'beachtown', size: [44, 40], lv: [104, 106], bgm: 'town',
+  { id: 14, name: '산호 등대 마을', town: true, chapter: 3, theme: 'beachtown', size: [80, 44], lv: [104, 106], bgm: 'town',
     desc: '바다 밑 왕국으로 가는 등대가 서 있는 마을. 새 상인과 물약이 있습니다.' },
   { id: 15, name: '산호초 해변', chapter: 3, theme: 'beach', size: [96, 116], lv: [106, 115], mobs: ['seacrab', 'gull', 'jelly'], boss: 'b_crabking', bossLv: 117 },
   { id: 16, name: '가라앉은 신전', chapter: 3, theme: 'sunken', size: [96, 116], lv: [115, 124], mobs: ['drowned', 'coralg', 'siren'], boss: 'b_siren', bossLv: 126 },
@@ -646,7 +646,7 @@ const ZONES = [
   { id: 18, name: '고래 뼈 들판', chapter: 3, theme: 'bone', size: [98, 118], lv: [133, 142], mobs: ['bonedeer', 'ghoul', 'bonedrake'], boss: 'b_whale', bossLv: 144 },
   { id: 19, name: '해왕의 궁전', chapter: 3, theme: 'abyss', size: [100, 120], lv: [142, 151], mobs: ['tritonk', 'kraken', 'abyssimp'], boss: 'b_nereus', bossLv: 153 },
   // ═══ 4장: 하늘 끝 성채 ═══
-  { id: 20, name: '구름 정거장', town: true, chapter: 4, theme: 'skytown', size: [44, 40], lv: [151, 153], bgm: 'town',
+  { id: 20, name: '구름 정거장', town: true, chapter: 4, theme: 'skytown', size: [80, 44], lv: [151, 153], bgm: 'town',
     desc: '하늘 끝 성채로 가는 비행선이 서는 구름 위 마을. 최고급 물약과 장비가 있습니다.' },
   { id: 21, name: '바람의 계단', chapter: 4, theme: 'wind', size: [104, 122], lv: [153, 162], mobs: ['windsp', 'harpy', 'stoneg'], boss: 'b_harpyq', bossLv: 164 },
   { id: 22, name: '시계탑 미궁', chapter: 4, theme: 'clock', size: [104, 122], lv: [162, 171], mobs: ['gearbot', 'clockimp', 'tickbat'], boss: 'b_clock', bossLv: 173 },
@@ -721,6 +721,10 @@ for (const [z, folk] of Object.entries(TOWN_FOLK)) folk.forEach(([name, col, lin
   const role = FOLK_ROLES[i];
   NPCS.push({ id: `${role}${i === 3 ? 'B' : ''}_${z}`, z: +z, name, role, x: FOLK_POS[i][0], y: FOLK_POS[i][1], look: { hair: '#5a3a28', cloth: col, hat: role === 'craft' ? 'none' : role === 'quest' ? 'hood' : 'scarf' }, line: line || FOLK_LINE[role], ...(role === 'quest' ? { qk: i === 2 ? 'hunt' : 'gather' } : {}) });
 });
+// 놀이터지기 (미니게임 · 별 토큰 상점) — 마을 동쪽 놀이터
+for (const [z, name, col, line] of [[0, '놀이터지기 뽀삐', '#ff9ac0', '놀자 놀자! 하루에 세 판씩, 별 토큰을 모아서 무기를 반짝반짝 꾸며 봐!'], [8, '항구 놀이꾼 토토', '#60b0e0', '파도 소리 들으면서 한 판 어때?'], [14, '모래성 꼬마 소라', '#ffc070', '모래성 쌓기보다 재밌는 놀이가 있어!'], [20, '구름 놀이꾼 몽글', '#c8b0ff', '구름 위 놀이터에 온 걸 환영해!']]) {
+  NPCS.push({ id: 'play' + z, z, name, role: 'play', x: 60, y: 20.5, look: { hair: col, cloth: col, hat: 'party' }, line });
+}
 for (const n of NPCS) n.z = n.z || 0;
 /** 탈것: 싸우지 않을 때 빨라져요 (훈장 또는 실버로 사요) */
 const MOUNTS = {
@@ -751,6 +755,25 @@ const MISSIONS = {
   boss: { name: '보스 토벌', icon: '👑', n: 1, desc: '지역 보스 · 필드 보스 잡기' },
   game: { name: '놀이 한 판', icon: '🎲', n: 1, desc: '마을 놀이터에서 미니게임 하기' },
   chest: { name: '보물 찾기', icon: '🎁', n: 2, desc: '보물상자 열기' },
+};
+// ───────────── 마을 놀이터: 미니게임 (하루 3판씩) → 별 토큰 ─────────────
+const MINIGAMES = {
+  stars: { name: '별똥별 받기', icon: '🌠', daily: 3, dur: 40, ready: 6, together: true, desc: '놀이터에 쏟아지는 별을 받아요. 금별은 3점, 먹구름은 -2점! 친구와 같이 하면 보너스 토큰.' },
+  memory: { name: '짝 맞추기', icon: '🃏', daily: 3, desc: '카드 16장을 뒤집어 짝을 맞춰요. 적게 뒤집을수록 토큰이 많아요.' },
+  mole: { name: '말랑이 톡톡', icon: '🐹', daily: 3, dur: 30, desc: '구멍에서 튀어나오는 말랑이를 30초 동안 톡톡! 폭탄 말랑이는 피해요.' },
+};
+/** 무기 외형 (별 토큰으로 사요): c 색, glow 빛 세기, rainbow 무지개로 바뀜, sparkle 반짝이 */
+const WSKINS = {
+  none: { name: '기본', tok: 0 },
+  rose: { name: '장밋빛', tok: 6, c: '#ff7aa8', glow: 0.2 },
+  mint: { name: '박하', tok: 6, c: '#70f0c0', glow: 0.2 },
+  sky: { name: '하늘빛', tok: 8, c: '#80c8ff', glow: 0.25 },
+  frost: { name: '서리', tok: 12, c: '#c8f4ff', glow: 0.5 },
+  ember: { name: '잉걸불', tok: 12, c: '#ff7040', glow: 0.6 },
+  gold: { name: '황금', tok: 16, c: '#ffd040', glow: 0.4 },
+  shadow: { name: '그림자', tok: 20, c: '#7a48d0', glow: 0.7 },
+  star: { name: '별빛', tok: 28, c: '#fff0a0', glow: 0.9, sparkle: 1 },
+  rainbow: { name: '무지개', tok: 40, rainbow: 1, glow: 0.7, sparkle: 1 },
 };
 const MISSION = { perDay: 4, exp: 0.3, allExp: 0.5, tokens: 2, allTokens: 4 };
 
@@ -1098,7 +1121,7 @@ for (const k of PASSIVE) if (MOBS[k]) MOBS[k].passive = true;
 
 module.exports = {
   MISSIONS, MISSION, MOB_EXP, CHAPTERS, MAX_LV, CLASS_MAX, MAX_RANK, RANK_LV, SKILL_MAX, STATS, STAT_NAMES, STAT_DESC, expNeed, classNeed,
-  BASE, CLASSES, SKILLS, ADVANCE, LINES, advOptions, PETS, MOBS, mobStats, ZONES, THEMES, NPCS, QUESTS,
+  MINIGAMES, WSKINS, BASE, CLASSES, SKILLS, ADVANCE, LINES, advOptions, PETS, MOBS, mobStats, ZONES, THEMES, NPCS, QUESTS,
   RARITY, ITEM_BASES, SLOTS, SETS, BOSS_TRAITS, MOUNTS, MEDAL_SHOP, TASK, TIER_NAMES, BONUS_KEYS, BONUS_NAMES, POTIONS, potKey, ENHANCE, SHRINES, EVENTS, STYLE,
   skillPower, rankPower,
   GATHER, MATS, PROFS, PROF_MAX, profNeed, CONS, RECIPES,

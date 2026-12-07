@@ -1014,3 +1014,50 @@ test('사냥터 모양: 지역마다 길과 지형이 다르고, 입구에서 �
     for (const c of m.chests) assert.ok(ok(c.x, c.y, 1.6), `${m.name} 보물 ${c.id}`);
   }
 });
+
+test('마을 놀이터: 미니게임은 하루 3판, 별 토큰으로 무기 외형을 산다 · 둘이 하면 보너스', () => {
+  const w = new World();
+  const a = w.addPlayer('a', newChar({ id: 'ca', name: 'A', base: 'sw' }));
+  const b = w.addPlayer('b', newChar({ id: 'cb', name: 'B', base: 'mg' }));
+  const npc = D.NPCS.find((n) => n.role === 'play' && n.z === 0), m = MAPS[0];
+  assert.ok(m.w >= 70 && m.play && npc, '넓어진 마을에 놀이터');
+  assert.match(w.command('a', { t: 'mgStart', g: 'memory' }), /놀이터지기/);
+  for (const p of [a, b]) { p.x = npc.x; p.y = npc.y + 1.5; }
+  // 짝 맞추기: 너무 빨리 끝내면 무효, 제대로 하면 토큰
+  assert.strictEqual(w.command('a', { t: 'mgStart', g: 'memory' }), null);
+  assert.ok(a.mgRun);
+  const t0 = a.char.tokens || 0; // (오늘의 임무 '놀이 한 판' 토큰은 시작할 때 받음)
+  w.command('a', { t: 'mgEnd', g: 'memory', score: 16 });
+  assert.strictEqual(a.char.tokens || 0, t0, '바로 끝내면 무효');
+  w.command('a', { t: 'mgStart', g: 'memory' }); run(w, 8);
+  w.command('a', { t: 'mgEnd', g: 'memory', score: 18 });
+  assert.strictEqual(a.char.tokens, t0 + 5);
+  w.command('a', { t: 'mgStart', g: 'memory' });
+  assert.match(w.command('a', { t: 'mgStart', g: 'memory' }), /내일/);
+  // 별똥별 받기: 둘이 함께
+  assert.strictEqual(w.command('a', { t: 'mgStart', g: 'stars' }), null);
+  assert.strictEqual(w.command('b', { t: 'mgStart', g: 'stars' }), null);
+  const z = w.zone(0);
+  assert.deepStrictEqual(z.mg.ids, ['a', 'b']);
+  run(w, 7);
+  assert.strictEqual(z.mg.phase, 'play');
+  let got = 0;
+  for (let i = 0; i < 40 * 20; i++) {
+    if (!z.mg) break;
+    const s = z.mg.stars.find((x) => x.k !== 2 && x.land <= w.time + 0.05);
+    if (s) { a.x = s.x; a.y = s.y; got++; }
+    else { a.x = m.play.x; a.y = m.play.y - m.play.r + 0.3; }
+    b.x = m.play.x + 20; b.y = m.play.y;
+    w.tick(); w.flush();
+  }
+  assert.ok(!z.mg, '끝남');
+  assert.ok(got > 10 && b.char.tokens >= 1, '둘 다 토큰');
+  assert.strictEqual(a.char.missions.list.find((x) => x.k === 'game')?.done ?? true, true);
+  // 무기 외형
+  a.char.tokens = 50;
+  assert.strictEqual(w.command('a', { t: 'tokBuy', k: 'gold' }), null);
+  assert.strictEqual(a.char.look.wskin, 'gold');
+  assert.strictEqual(a.char.tokens, 50 - D.WSKINS.gold.tok);
+  assert.match(w.command('a', { t: 'wskin', k: 'star' }), /없는/);
+  assert.strictEqual(w.command('a', { t: 'wskin', k: 'none' }), null);
+});

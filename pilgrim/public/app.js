@@ -1,6 +1,7 @@
 /* 별빛 순례자 — 클라이언트 (첫 화면 · 대기실 · 게임 화면 UI · 입력) */
 import './world3d.js';
 import { loadAll, BODIES, BODY_NAMES } from './assets.js';
+import { openMinigame } from './minigames.js';
 
 // 3D 모델은 첫 화면에서부터 미리 불러 둠 (캐릭터 미리보기 · 게임 화면에서 씀)
 loadAll().then(() => { if (!document.querySelector('#creator').classList.contains('hidden')) renderCreator(); });
@@ -249,7 +250,7 @@ function unlocked(zid) {
 function musicMood(v) {
   const map = app.cat.maps[v.z], me = app.local;
   if (!map) return 'town';
-  if (v.mg) return 'game';
+  if ((v.mg && v.mg.in) || app.mgUI) return 'game';
   if (v.boss && v.boss.eng !== 0 && me && map.wallY && me.y < map.wallY) return 'boss';
   if (map.dungeon && me && me.y < map.wallY) return 'dungeon';
   if (v.wb && v.wb.hp && v.wb.z === v.z) return 'boss';
@@ -551,6 +552,7 @@ function talk(n) {
   else if (n.role === 'bank') { openWin('bank'); if (!app.wins.inv) openWin('inv'); }
   else if (n.role === 'quest') { app.taskNpc = n.id; openWin('task'); }
   else if (n.role === 'medal') { openWin('medal'); }
+  else if (n.role === 'play') { openWin('play'); }
   else openWin('story');
 }
 
@@ -585,6 +587,12 @@ function renderHud() {
     ${gbar('hp', me.hp, me.mhp)}${gbar('sp', me.sp, me.msp)}`;
   $('#party').innerHTML = v.party.filter((p) => p.id !== app.you).map((p) => `<div class="pm ${p.dead ? 'dead' : ''}"><b>${p.bot ? '🤖' : '👤'} ${esc(p.n)}</b> Lv.${p.lv}${p.bot ? '' : ` <button class="small trade-btn" data-trade="${p.id}" title="장비 교환">🤝</button>`} <span class="hint">${clsOf(p.cls).name}${p.zone !== v.z ? ' · ' + esc(app.cat.zones[p.zone].name) : ''}</span>${gbar('hp', p.hp, p.mhp, false)}${gbar('sp', p.sp, p.msp, false)}</div>`).join('');
   $('#buffs').innerHTML = me.buffs.map((b) => `<div class="buff" title="${esc(b.n)}${b.sh ? ` (보호막 ${b.sh})` : ''}">${b.i}<small>${b.l}</small></div>`).join('');
+  // 놀이터: 별똥별 받기 점수판
+  let mh = $('#mg-hud');
+  if (v.mg) {
+    if (!mh) { mh = document.createElement('div'); mh.id = 'mg-hud'; mh.className = 'mg-hud panel'; $('#hud').appendChild(mh); }
+    mh.innerHTML = `<b>🌠 별똥별 받기</b> ${v.mg.ph ? `<span class="mg-time">${v.mg.l}초</span>` : `<span class="mg-time">${v.mg.l}초 뒤 시작!</span>`}<div>${v.mg.sc.map(([n, sc, me2]) => `<span class="${me2 ? 'me' : ''}">${esc(n)} <b>${sc}</b></span>`).join(' · ')}</div>${v.mg.in ? (v.mg.ph ? '<small>별이 떨어지는 자리에 서 있으면 주워요 · 먹구름은 피해요!</small>' : '<small>놀이터 안으로 들어가세요</small>') : '<small>놀이터지기에게 말을 걸면 같이 할 수 있어요</small>'}`;
+  } else if (mh) mh.remove();
   // 보스
   const bb = $('#bossbar');
   if (v.boss) { bb.classList.remove('hidden'); bb.innerHTML = `<div class="bn">👑 Lv.${v.boss.lv} ${esc(v.boss.n)}${v.boss.g === 'd' ? ' <span class="bguard">🥁 북이 지켜 주는 중 · 북을 부수세요!</span>' : v.boss.g === 'f' ? ' <span class="bguard">💎 수정 갑옷 · 등 뒤를 노리세요!</span>' : ''}</div>${gbar('', v.boss.hp, v.boss.mhp)}${v.boss.sh ? `<div class="bshield">🔮 보호막 ${v.boss.sh.toLocaleString()} (마법 ×2)</div>` : ''}<div class="btraits">${(app.cat.mobs[v.boss.k]?.traits || []).map((k) => { const T = app.cat.bossTraits[k]; const st = k === 'frenzy' && v.boss.fr ? ` +${v.boss.fr * 10}%` : k === 'ward' && v.boss.wd ? (v.boss.wd === 'p' ? ' · 지금 물리 보호' : ' · 지금 마법 보호') : ''; return `<span class="btrait ${(k === 'frenzy' && v.boss.fr) || (k === 'ward' && v.boss.wd) || (k === 'shieldcycle' && v.boss.sh) ? 'on' : ''}" title="${esc(T.desc)}">${T.icon} ${T.name}${st}</span>`; }).join('')}</div>`; }
@@ -672,6 +680,13 @@ function onSheet() {
   // 교환: 시작되면 창을 열고(가방도 같이), 끝나면 닫음
   if (s && s.trade && !app.wins.trade) { openWin('trade'); if (!app.wins.inv) openWin('inv'); }
   if (s && !s.trade && app.wins.trade) { app.tradeClosing = true; closeWin('trade'); app.tradeClosing = false; }
+  // 혼자 하는 미니게임: 서버가 판을 열어 주면 화면에 띄움
+  if (s && s.mgRun && s.mgRun.id !== app.mgRunId) {
+    app.mgRunId = s.mgRun.id; const g = s.mgRun.g;
+    if (app.wins.play) closeWin('play');
+    app.mgUI = openMinigame(g, (score) => cmd({ t: 'mgEnd', g, score }));
+    const iv = setInterval(() => { if (!app.mgUI || !app.mgUI.isOpen()) { app.mgUI = null; clearInterval(iv); } }, 500);
+  }
   renderHotbar();
   for (const k of Object.keys(app.wins)) renderWin(k);
   if (s && app.v) renderHud();
@@ -712,7 +727,7 @@ function drawMinimap() {
     for (const q of map.nodes || []) if (!ac.has(q.id)) { const [x, y] = P(q.x, q.y); g.fillStyle = '#80e8ff'; g.beginPath(); g.moveTo(x, y - 3); g.lineTo(x + 2.5, y); g.lineTo(x, y + 3); g.lineTo(x - 2.5, y); g.fill(); }
     g.font = '12px sans-serif';
   }
-  if (map.town) for (const n of npcsHere()) { const [x, y] = P(n.x, n.y); g.fillText(({ shop: '💰', master: '🎓', warp: '✨', story: '💬', style: '👗', craft: '⚒', bank: '📦', quest: '📋', medal: '🎖' }[n.role] || '•'), x, y); }
+  if (map.town) for (const n of npcsHere()) { const [x, y] = P(n.x, n.y); g.fillText(({ shop: '💰', master: '🎓', warp: '✨', story: '💬', style: '👗', craft: '⚒', bank: '📦', quest: '📋', medal: '🎖', play: '🎲' }[n.role] || '•'), x, y); }
   for (const d of app.v.dr) { const [x, y] = P(d[1], d[2]); g.fillStyle = d[3] >= 0 ? app.cat.rarity[d[3]].color : '#f88'; g.fillRect(x - 1.5, y - 1.5, 3, 3); }
   for (const m of app.v.ms) {
     const [x, y] = P(m[2], m[3]);
@@ -729,8 +744,8 @@ function drawMinimap() {
 }
 
 // ───────────── 창 ─────────────
-const WIN_TITLES = { emote: '😊 감정 표현', char: '👤 캐릭터', inv: '🎒 가방', skill: '📘 스킬', quest: '📜 퀘스트', map: '🗺 세계 지도', menu: '⚙ 메뉴', shop: '💰 잡화상 마르타', master: '🎓 교관 이든', warp: '✨ 별의 석상', story: '💬 장로 한나', style: '👗 옷장 · 의상실', trade: '🤝 교환', craft: '⚒ 채집 · 제작', bank: '📦 창고', task: '📋 의뢰', medal: '🎖 훈장 상점 · 탈것' };
-const WIN_POS = { emote: [420, 380], char: [20, 120], inv: [-1, 120], skill: [420, 90], quest: [420, 120], map: [420, 100], menu: [420, 140], shop: [20, 120], master: [380, 90], warp: [420, 120], story: [420, 150], style: [380, 80], trade: [380, 120], craft: [400, 70], bank: [20, 120], task: [420, 130], medal: [380, 80] };
+const WIN_TITLES = { emote: '😊 감정 표현', char: '👤 캐릭터', inv: '🎒 가방', skill: '📘 스킬', quest: '📜 퀘스트', map: '🗺 세계 지도', menu: '⚙ 메뉴', shop: '💰 잡화상 마르타', master: '🎓 교관 이든', warp: '✨ 별의 석상', story: '💬 장로 한나', style: '👗 옷장 · 의상실', trade: '🤝 교환', craft: '⚒ 채집 · 제작', bank: '📦 창고', task: '📋 의뢰', medal: '🎖 훈장 상점 · 탈것', play: '🎲 마을 놀이터 · 별 토큰 상점' };
+const WIN_POS = { emote: [420, 380], char: [20, 120], inv: [-1, 120], skill: [420, 90], quest: [420, 120], map: [420, 100], menu: [420, 140], shop: [20, 120], master: [380, 90], warp: [420, 120], story: [420, 150], style: [380, 80], trade: [380, 120], craft: [400, 70], bank: [20, 120], task: [420, 130], medal: [380, 80], play: [380, 80] };
 document.querySelectorAll('.mini-btns button').forEach((b) => { b.onclick = () => toggleWin(b.dataset.w); });
 function toggleWin(k) { if (app.wins[k]) closeWin(k); else { if (k === 'style') app.style = null; openWin(k); } Sound.play('click'); }
 function closeWin(k) { if (k === 'trade' && !app.tradeClosing && app.sheet?.trade) cmd({ t: 'trade', act: 'cancel' }); const w = app.wins[k]; if (w) { w.remove(); delete app.wins[k]; } hideTip(); }
@@ -740,7 +755,7 @@ function openWin(k) {
   if (app.wins[k]) { renderWin(k); return; }
   if (k === 'shop' && !app.wins.inv) openWin('inv');
   const w = document.createElement('div');
-  w.className = 'win panel' + (['skill', 'master', 'map', 'style', 'craft', 'medal'].includes(k) ? ' wide' : '');
+  w.className = 'win panel' + (['skill', 'master', 'map', 'style', 'craft', 'medal', 'play'].includes(k) ? ' wide' : '');
   w.innerHTML = `<div class="wh">${WIN_TITLES[k]}<button class="x small">✕</button></div><div class="wb"></div>`;
   const [x, y] = WIN_POS[k];
   w.style.left = (x < 0 ? window.innerWidth - 420 : Math.min(x, window.innerWidth - 400)) + 'px';
@@ -763,7 +778,7 @@ function renderWin(k) {
   const w = app.wins[k];
   if (!w) return;
   const body = w.querySelector('.wb');
-  const fn = { char: winChar, inv: winInv, skill: winSkill, quest: winQuest, map: winMap, menu: winMenu, shop: winShop, master: winMaster, warp: winWarp, story: winStory, style: winStyle, trade: winTrade, emote: winEmote, craft: winCraft, bank: winBank, task: winTask, medal: winMedal }[k];
+  const fn = { char: winChar, inv: winInv, skill: winSkill, quest: winQuest, map: winMap, menu: winMenu, shop: winShop, master: winMaster, warp: winWarp, story: winStory, style: winStyle, trade: winTrade, emote: winEmote, craft: winCraft, bank: winBank, task: winTask, medal: winMedal, play: winPlay }[k];
   const sc = body.scrollTop;
   body.innerHTML = fn();
   body.scrollTop = sc;
@@ -1080,6 +1095,19 @@ function winMedal() {
   const goods = Object.entries(C.medalShop).map(([k, g]) => `<div class="shop-item"><span class="ic">${g.icon}</span><span class="nm">${esc(g.name)}<br><span class="hint">${esc(g.desc)}</span></span>${k === 'setbox' ? '' : `<button class="small primary" data-mbuy="${k}" ${s.medals >= g.medals ? '' : 'disabled'}>🎖${g.medals}</button>`}</div>${k === 'setbox' ? setPicker(g) : ''}`).join('');
   return `<p class="hint">${esc(npcLine('medal'))}</p><div class="money"><span>🎖 훈장 ${s.medals}</span><span>🪙 ${s.silver.toLocaleString()}</span></div><h3>🐾 탈것 <span class="hint">[R]로 타고 내려요 · 맞거나 때리면 잠깐 내려요</span></h3>${mounts}<h3>🎁 물건</h3>${goods}`;
 }
+function winPlay() {
+  const s = app.sheet, C = app.cat, left = s.mg || {}, own = new Set(s.wskins || []), cur = s.look.wskin || 'none';
+  const n = npcsHere().find((x) => x.role === 'play');
+  const games = Object.entries(C.minigames).map(([k, G]) => `<div class="shop-item"><span class="ic">${G.icon}</span><span class="nm">${esc(G.name)} ${G.together ? '<span class="tag">혼자 · 둘이</span>' : '<span class="tag">혼자</span>'}<br><span class="hint">${esc(G.desc)}</span></span><span class="hint">오늘 ${left[k] ?? G.daily}/${G.daily}</span><button class="small primary" data-mg="${k}" ${(left[k] ?? 1) > 0 ? '' : 'disabled'}>${(left[k] ?? 1) > 0 ? '시작' : '내일 또'}</button></div>`).join('');
+  const skins = Object.entries(C.wskins).map(([k, W]) => {
+    const has = k === 'none' || own.has(k), on = cur === k;
+    const sw = W.rainbow ? 'linear-gradient(90deg,#ff7a7a,#ffd060,#80e080,#60b8ff,#c080ff)' : W.c || '#c8c8c8';
+    return `<div class="wsk ${on ? 'on' : ''}"><i style="background:${sw};${W.glow ? `box-shadow:0 0 ${Math.round(W.glow * 14)}px ${W.c || '#fff'}` : ''}"></i><b>${esc(W.name)}</b>${on ? '<span class="hint">쓰는 중</span>' : has ? `<button class="small" data-wsk="${k}">바꾸기</button>` : `<button class="small primary" data-tok="${k}" ${s.tokens >= W.tok ? '' : 'disabled'}>⭐${W.tok}</button>`}</div>`;
+  }).join('');
+  return `<p class="hint">${esc(n ? n.line : '')}</p><div class="money"><span>⭐ 별 토큰 ${s.tokens || 0}</span><span class="hint">토큰은 미니게임 · 오늘의 임무로 모아요</span></div>
+    <h3>🎲 놀이 (하루에 게임마다 ${Object.values(C.minigames)[0].daily}판)</h3>${games}
+    <h3>⚔ 무기 외형 <span class="hint">무기 색과 빛이 바뀌어요 (능력치는 그대로)</span></h3><div class="wsk-grid">${skins}</div>`;
+}
 function setPicker(g) {
   const s = app.sheet, C = app.cat, chap = C.zones[s.maxZone].chapter || 1;
   const have = new Set([...s.inv, ...(s.bank || []), ...Object.values(s.equip)].filter((x) => x && x.set).map((x) => x.set + ':' + x.slot));
@@ -1092,6 +1120,9 @@ function bindWin(k, body) {
   for (const b of body.querySelectorAll('[data-bag]')) b.onclick = () => cmd({ t: 'bank', act: 'bag' });
   for (const b of body.querySelectorAll('[data-task]')) b.onclick = () => cmd({ t: 'task', npc: app.taskNpc, act: b.dataset.task });
   for (const b of body.querySelectorAll('[data-mbuy]')) b.onclick = () => cmd({ t: 'medal', id: b.dataset.mbuy });
+  for (const b of body.querySelectorAll('[data-mg]')) b.onclick = () => cmd({ t: 'mgStart', g: b.dataset.mg });
+  for (const b of body.querySelectorAll('[data-tok]')) b.onclick = () => cmd({ t: 'tokBuy', k: b.dataset.tok });
+  for (const b of body.querySelectorAll('[data-wsk]')) b.onclick = () => cmd({ t: 'wskin', k: b.dataset.wsk });
   for (const b of body.querySelectorAll('[data-setpick]')) b.onclick = () => { const [set, slot] = b.dataset.setpick.split(':'); cmd({ t: 'medal', id: 'setbox', set, slot }); };
   for (const b of body.querySelectorAll('[data-mount]')) b.onclick = () => cmd({ t: 'mount', id: b.dataset.mount || null });
   for (const b of body.querySelectorAll('[data-st]')) b.onclick = (e) => cmd({ t: 'stat', s: b.dataset.st, n: e.shiftKey ? 5 : 1 });

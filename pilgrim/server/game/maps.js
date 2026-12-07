@@ -14,7 +14,7 @@ function rng(seed) {
 }
 
 // 소품 충돌 반지름 (0 = 그냥 장식)
-const PROP_R = { tree: 0.9, pine: 0.8, rock: 1.0, bush: 0, flower: 0, stump: 0.5, pillar: 0.8, ruin: 1.5, grave: 0.45, deadtree: 0.6, crystal: 0.9, stalag: 0.8, lava: 0, fence: 0, snowpine: 0.85, icerock: 1.0, startree: 0.9, house: 3.2, fountain: 2.0, lamp: 0.25, barrel: 0.5, cart: 1.2, well: 1.2, market: 1.9, rack: 0.6, crates: 0.6, tent: 1.5 };
+const PROP_R = { tree: 0.9, pine: 0.8, rock: 1.0, bush: 0, flower: 0, stump: 0.5, pillar: 0.8, ruin: 1.5, grave: 0.45, deadtree: 0.6, crystal: 0.9, stalag: 0.8, lava: 0, fence: 0, snowpine: 0.85, icerock: 1.0, startree: 0.9, house: 3.2, fountain: 2.0, lamp: 0.25, barrel: 0.5, cart: 1.2, well: 1.2, market: 1.9, rack: 0.6, crates: 0.6, tent: 1.5, flag: 0.2, bench: 0.5, flowerbed: 0.9, stall: 1.4, swing: 1.3, slide: 1.2, statue2: 0.9 };
 
 /** 점 p 에서 꺾은선 path 까지의 거리 */
 function distToPath(path, x, y) {
@@ -32,7 +32,7 @@ function buildTown(z) {
   const [w, h] = z.size;
   const r = rng(777 + z.id * 31);
   const props = [];
-  const cx = w / 2;
+  const cx = 22; // 옛 마을 한가운데 (동쪽으로 새 구역이 넓어졌어요)
   const second = z.id > 0; // 2장 항구 마을: 남쪽은 별의 정원으로 돌아가는 길, 북쪽은 안개 늪
   const roofs = { 0: ['#d86848', '#5878b8', '#68a058', '#c89838'], 8: ['#5878b8', '#c89838', '#5878b8', '#68a058'], 14: ['#68a058', '#5878b8', '#c89838', '#5878b8'], 20: ['#c89838', '#d86848', '#5878b8', '#c89838'] }[z.id] || ['#5878b8', '#5878b8', '#5878b8', '#5878b8'];
   // 집 네 채 + 분수 + 가로등 + 나무 울타리
@@ -51,11 +51,32 @@ function buildTown(z) {
     if (Math.abs(x - cx) < 4 && (y < 5 || (second && y > h - 5))) continue; // 출구
     props.push({ k: r() < 0.7 ? (second && r() < 0.5 ? 'pine' : 'tree') : 'bush', x, y, r: 0, s: 0.9 + r() * 0.6, rot: r() * 6 });
   }
-  for (let i = 0; i < 40; i++) props.push({ k: 'flower', x: 3 + r() * (w - 6), y: 3 + r() * (h - 6), r: 0, s: 0.8 + r() * 0.5, rot: r() * 6 });
+  // ── 동쪽 새 구역: 장터 거리 · 놀이터 · 연못 공원 · 꽃 정원 · 주택가 ──
+  const play = { x: 60, y: 30, r: 6.5 }; // 놀이터 (별똥별 받기 무대)
+  const pond = { x: 71, y: 10, r: 3.6 };
+  const stallCols = ['#ff8a8a', '#ffd060', '#80c8ff', '#a0e080', '#e0a0ff', '#ffb070'];
+  [[45, 15.5, 0], [50, 15.5, 0], [45, 23, Math.PI], [50, 23, Math.PI], [66, 15.5, 0], [74, 23, Math.PI]].forEach(([x, y, rot], i) => props.push({ k: 'stall', x, y, r: PROP_R.stall, s: 1, rot, c: stallCols[(i + z.id) % stallCols.length] }));
+  for (const [x, y, rot, col] of [[48, 7, 0.15, roofs[1]], [48, 37, -0.1, roofs[0]], [74, 36, 0.2, roofs[3]], [76, 27, -Math.PI / 2, roofs[2]]]) props.push({ k: 'house', x, y, r: PROP_R.house, s: 1, rot, c: col });
+  // 놀이터 둘레: 깃발 · 그네 · 미끄럼틀 · 벤치 (북쪽은 입구라 비워 둠)
+  for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; if (Math.sin(a) < -0.8) continue; props.push({ k: 'flag', x: play.x + Math.cos(a) * (play.r + 1.2), y: play.y + Math.sin(a) * (play.r + 1.2), r: PROP_R.flag, s: 1, rot: a, c: stallCols[i % stallCols.length] }); }
+  props.push({ k: 'swing', x: 70, y: 31, r: PROP_R.swing, s: 1, rot: Math.PI / 2 }, { k: 'slide', x: 50.5, y: 30.5, r: PROP_R.slide, s: 1, rot: 0 });
+  for (const [x, y, rot] of [[56, 39.5, 0], [64, 39.5, 0], [66.2, 8, Math.PI / 2], [75.8, 8, -Math.PI / 2], [71, 15.2, Math.PI]]) props.push({ k: 'bench', x, y, r: PROP_R.bench, s: 1, rot });
+  // 꽃 정원 · 연못가 나무 · 가로등
+  for (const [x, y] of [[54, 8], [54, 12.5], [64.5, 7], [52, 26], [68, 26]]) props.push({ k: 'flowerbed', x, y, r: PROP_R.flowerbed, s: 1, rot: 0, c: stallCols[(x + y) % stallCols.length] });
+  props.push({ k: 'statue2', x: 56, y: 10.2, r: PROP_R.statue2, s: 1, rot: 0 });
+  for (const [x, y] of [[66, 4.5], [76.5, 13], [76, 4.5], [41, 40], [52, 41]]) props.push({ k: 'tree', x, y, r: PROP_R.tree, s: 1 + r() * 0.3, rot: r() * 6 });
+  for (const [x, y] of [[44, 16.8], [52, 21.2], [58, 16.8], [68, 21.2], [76, 16.8], [57.8, 6], [62.2, 21.5], [57.8, 40.5]]) props.push({ k: 'lamp', x, y, r: PROP_R.lamp, s: 1, rot: 0 });
+  for (const [k, x, y, rot] of [['barrel', 53, 16.5, 0], ['crates', 41.5, 24.5, 0.3], ['cart', 72, 26.5, 1.2], ['well', 50.5, 36, 0], ['barrel', 78, 21, 0], ['crates', 42, 32, 0.8], ['tent', 69, 39.5, -0.4]]) props.push({ k, x, y, r: PROP_R[k], s: 1, rot });
+  for (let i = 0; i < 70; i++) {
+    const x = 3 + r() * (w - 6), y = 3 + r() * (h - 6);
+    if (Math.hypot(x - play.x, y - play.y) < play.r + 1 || Math.hypot(x - pond.x, y - pond.y) < pond.r + 0.8) continue;
+    props.push({ k: 'flower', x, y, r: 0, s: 0.8 + r() * 0.5, rot: r() * 6 });
+  }
   const path = [[cx, h - 1], [cx, 19], [cx, 1]];
   return {
     id: z.id, name: z.name, town: true, theme: z.theme, w, h, path, props,
-    side: [[13, 19, 31, 19]], // 동서로 난 작은 길 (그림용)
+    side: [[13, 19, w - 2, 19], [60, 4, 60, 23], [44, 19, 44, 37], [60, 10, 66, 10]], // 동서로 난 큰길 · 놀이터로 가는 남북길 (그림용)
+    play, water: { k: 'lake', circles: [pond], river: null, seaX: 0 },
     spawns: [], arena: null,
     portals: [{ id: 'next', x: cx, y: 2.5, to: z.id + 1, label: D.ZONES[z.id + 1].name },
       ...(second ? [{ id: 'back', x: cx, y: h - 2.2, to: z.id - 1, label: D.ZONES[z.id - 1].name }] : [])],
