@@ -11,6 +11,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { A, loadAll, makeHero, heroSpec, makeMob, propModel, propPieces, toon, GRAD, RARITY_COLORS } from './assets.js';
 import { animCosmetics } from './cosmetics.js';
+import { buildCutePet } from './pets.js';
 
 const S = {
   cat: null, renderer: null, scene: null, camera: null, canvas: null, overlay: null, octx: null, dpr: 1,
@@ -1057,13 +1058,13 @@ function setZone(zid) {
         continue;
       }
       if (A.ready) {
-        const spec = { shop: { body: 'Rogue', l: null, r: null, st: 'fist' }, master: { body: 'Knight', r: '1H_Sword', l: 'Round_Shield', st: '1h' }, story: { body: 'Mage', r: '2H_Staff', st: 'staff' }, style: { body: 'Rogue', st: 'fist', hat: 'witch', cape: 'mage' } }[n.role] || { body: 'Rogue' };
-        const H = makeHero({ ...spec, cloth: n.look.cloth, scale: 0.8 });
+        const L = npcLook(n);
+        const H = makeHero({ ...L.spec, cloth: n.look.cloth, scale: L.scale, cos: L.cos, hat: L.cos.hat, cape: L.cos.cape });
         const root = new THREE.Group(); root.add(H.inner); root.position.set(n.x, 0, n.y); root.rotation.y = -Math.PI / 2;
         root.add(shadowDisc(0.45));
         { const ring = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.78, 32), new THREE.MeshBasicMaterial({ color: '#8cf0c0', transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04; root.add(ring); }
         grp.add(root);
-        S.npcs.push({ n, y: 2.3, H, next: 3 + Math.random() * 5 });
+        S.npcs.push({ n, y: 2.3 * L.scale / 0.8 + (L.cos.hat && !['none', 'auto'].includes(L.cos.hat) ? 0.25 : 0), H, next: 3 + Math.random() * 5 });
         continue;
       }
       const h = buildHuman({ hair: n.look.hair, cloth: n.look.cloth, hat: n.look.hat, hatColor: shade(n.look.cloth, 0.8), weapon: n.role === 'master' ? 'sword' : n.role === 'story' ? 'staff' : null });
@@ -1496,6 +1497,47 @@ function cutifyPet(M) {
   st.position.set(0, bb.max.y + 0.15, 0); st.scale.setScalar(0.3); deco.add(st);
   return { deco, star: st, h: sz.y };
 }
+/** 마을 사람마다 다른 모습: 이름으로 정해지는 몸·머리·눈·모자·장식 (역할에 어울리게) */
+const NPC_ROLE = {
+  shop: { bodies: ['Rogue', 'Barbarian'], gear: [{ st: 'fist' }], hats: ['straw', 'beret', 'chef', 'none'], facc: ['none', 'glasses', 'blush'], back: ['bag', 'none'] },
+  master: { bodies: ['Knight', 'Barbarian'], gear: [{ r: '1H_Sword', l: 'Round_Shield', st: '1h' }, { r: '2H_Sword', st: '2h' }, { r: '1H_Axe', l: 'Spike_Shield', st: '1h' }], hats: ['knight', 'barb', 'none'], facc: ['none', 'patch', 'mustache'], back: ['none'], cape: ['knight', 'barb'] },
+  story: { bodies: ['Mage', 'Rogue_Hooded'], gear: [{ r: '2H_Staff', st: 'staff' }], hats: ['mage', 'hood', 'witch', 'starhat'], facc: ['mono', 'none', 'glasses'], back: ['none'], cape: ['mage', 'dark'] },
+  style: { bodies: ['Rogue', 'Mage'], gear: [{ st: 'fist' }], hats: ['beret', 'tophat', 'party', 'catcap', 'bunnyhood'], head: ['ribbon', 'flower', 'pin'], facc: ['heart', 'star', 'blush'], back: ['butterfly', 'fairy', 'balloon'] },
+  craft: { bodies: ['Barbarian', 'Knight'], gear: [{ r: '1H_Axe', st: '1h' }], hats: ['barb', 'none', 'straw'], facc: ['glasses', 'mustache', 'none'], back: ['bag'] },
+  bank: { bodies: ['Rogue', 'Mage'], gear: [{ st: 'fist' }], hats: ['tophat', 'beret', 'none'], facc: ['mono', 'glasses'], back: ['bag', 'shell'] },
+  quest: { bodies: ['Rogue_Hooded', 'Rogue', 'Barbarian'], gear: [{ r: '1H_Sword', st: '1h' }, { st: 'fist' }], hats: ['hood', 'straw', 'pirate', 'frog', 'shroom', 'none'], facc: ['none', 'blush', 'patch'], back: ['bag', 'none'], cape: ['rogue', 'none'] },
+  medal: { bodies: ['Knight', 'Rogue'], gear: [{ st: 'fist' }], hats: ['pirate', 'tophat', 'party'], head: ['crown', 'pin', 'none'], facc: ['shades', 'star'], back: ['angel', 'balloon'] },
+};
+const NPC_HAIR = ['none', 'twin', 'pony', 'buns', 'long', 'side', 'ahoge', 'spiky', 'bob', 'braid'];
+const NPC_EYES = ['round', 'big', 'sparkle', 'sleepy', 'smile', 'cat', 'dot', 'wink'];
+const NPC_MOUTH = ['smile', 'grin', 'cat', 'o', 'tongue', 'fang', 'pout', 'wavy'];
+const NPC_BROW = ['soft', 'thick', 'sad', 'dot', 'sharp'];
+const NPC_HC = ['#5a3a28', '#2a2028', '#8a5a30', '#e8c060', '#f4e8d0', '#ff8ab0', '#e84848', '#ffa040', '#90e070', '#60b8ff', '#a070f0', '#c0c8d8'];
+const NPC_EC = ['#4a78d8', '#3a2a20', '#40a060', '#a070f0', '#ffb020', '#ff6aa0', '#40c0c0'];
+function npcLook(n) {
+  let h = 2166136261; for (const ch of n.id + n.name) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  const R = (arr) => { h = Math.imul(h ^ (h >>> 13), 1274126177); return arr[(h >>> 0) % arr.length]; };
+  const T = NPC_ROLE[n.role] || NPC_ROLE.quest;
+  const spec = { body: R(T.bodies), ...R(T.gear) };
+  const old = /할머니|노인|장로|할아버지/.test(n.name), kid = /꼬마|포포|루루|미루|펄|루미|유키/.test(n.name);
+  const cos = {
+    hair: R(NPC_HAIR), eyes: old ? 'sleepy' : R(NPC_EYES), brow: R(NPC_BROW), mouth: R(NPC_MOUTH),
+    hat: R(T.hats), head: T.head ? R(T.head) : 'none', facc: old ? 'glasses' : R(T.facc), back: R(T.back), cape: T.cape ? R(T.cape) : 'none',
+    hc: old ? '#e8e8ee' : (n.look.hair && n.look.hair !== '#e8d0a0' && n.look.hair !== '#5a3a28' ? n.look.hair : R(NPC_HC)), ec: R(NPC_EC), acc: n.look.cloth,
+  };
+  if (n.look.hat === 'pirate') cos.hat = 'pirate';
+  if (n.look.hat === 'hood' && n.role === 'story') cos.hat = 'hood';
+  const scale = old ? 0.72 : kid ? 0.68 : spec.body === 'Barbarian' || spec.body === 'Knight' ? 0.86 : 0.78 + ((h >>> 3) % 5) * 0.015;
+  return { spec, cos, scale };
+}
+/** 새 펫 모델용: 머리 위 반짝이만 */
+function petStar(inner) {
+  inner.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(inner), deco = new THREE.Group();
+  const st = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex, color: '#fff2a0', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  st.position.set(0, bb.max.y + 0.12, 0); st.scale.setScalar(0.28); deco.add(st);
+  return { deco, star: st, h: bb.max.y };
+}
 /** 탈것 (동글동글한 장난감 같은 모양) — 등 높이 saddle 위에 사람이 올라타요 */
 function buildMount(k, M) {
   const g = new THREE.Group(), legs = [];
@@ -1537,14 +1579,15 @@ function buildMount(k, M) {
 }
 function makePet(k, x, y) {
   if (!k || k === 'none' || !A.ready) return null;
-  const M = makeMob({ id: k, size: k === 'hawk' ? 0.55 : 0.46 });
+  const C = buildCutePet(k);
+  const M = C ? { inner: C.inner, anim: C.anim } : makeMob({ id: k, size: k === 'hawk' ? 0.55 : 0.46 });
   if (!M) return null;
   const root = new THREE.Group(), body = new THREE.Group();
   body.add(M.inner); root.add(body); root.position.set(x - 1, 0, y);
-  const cu = cutifyPet(M); body.add(cu.deco);
+  const cu = C ? petStar(C.inner) : cutifyPet(M); body.add(cu.deco);
   const sh = shadowDisc(0.25); root.add(sh);
   S.dyn.add(root);
-  return { ...M, root, body, cu, x: x - 1, y, f: 0, fly: ['hawk', 'bat', 'wraith', 'starsp', 'voidb'].includes(k), sp: 0, emo: 4 + Math.random() * 6 };
+  return { ...M, root, body, cu, x: x - 1, y, f: 0, fly: C ? C.fly : ['hawk', 'bat', 'wraith', 'starsp', 'voidb'].includes(k), sp: 0, emo: 4 + Math.random() * 6 };
 }
 function petTick(P, e, dt, now) {
   // 주인 뒤쪽 옆에서 졸졸 따라옴
@@ -1568,6 +1611,7 @@ function petTick(P, e, dt, now) {
   P.emo -= dt;
   if (P.emo <= 0) { P.emo = 6 + Math.random() * 8; text(P.x, 1.3 + (P.fly ? 0.9 : 0), P.y, ['💗', '🎵', '✨', '💤'][Math.floor(Math.random() * (moving ? 3 : 4))], '#fff', { size: 18, life: 1.4, vy: 0.8, outline: 'rgba(0,0,0,0)' }); }
   if (P.ctl) P.ctl.update(dt, moving);
+  if (P.anim) P.anim(now, moving);
 }
 /** 계열별 스킬 이펙트: 전직하면 같은 종류의 스킬도 계열마다 완전히 다른 모습 (3·4랭크는 더 크고 화려하게) */
 const EL_STYLE = {
@@ -2004,6 +2048,7 @@ function frame() {
       n.next -= dt;
       if (n.next <= 0) { n.next = 5 + Math.random() * 6; n.H.ctl.trigger(n.n.role === 'master' ? 'swing' : n.n.role === 'story' ? 'raise' : 'cheer'); }
       n.H.ctl.update(dt, false, false);
+      if (n.H.live && n.H.live.length) animCosmetics(n.H.live, now, false);
     }
   }
   updateTargetMarker(now);
@@ -2292,8 +2337,9 @@ function preview(canvas, base, cls, look, eq) {
     const root = new THREE.Group(); root.add(H.inner); root.rotation.y = -Math.PI / 2 + 0.5;
     PV.scene.add(root); PV.hero = { ...H, root, t: 0 };
     PV.petK = look.pet;
-    const PM = look.pet && look.pet !== 'none' ? makeMob({ id: look.pet, size: look.pet === 'hawk' ? 0.55 : 0.46 }) : null;
-    if (PM) { const pr = new THREE.Group(); pr.add(PM.inner); pr.add(cutifyPet(PM).deco); pr.position.set(0.95, 0, 0.35); pr.rotation.y = -Math.PI / 2 - 0.4; PV.scene.add(pr); PV.pet = { ...PM, root: pr }; }
+    const PC = look.pet && look.pet !== 'none' ? buildCutePet(look.pet) : null;
+    const PM = PC ? { inner: PC.inner, anim: PC.anim, fly: PC.fly } : look.pet && look.pet !== 'none' ? makeMob({ id: look.pet, size: look.pet === 'hawk' ? 0.55 : 0.46 }) : null;
+    if (PM) { const pr = new THREE.Group(); pr.add(PM.inner); pr.add(PC ? petStar(PM.inner).deco : cutifyPet(PM).deco); pr.position.set(0.95, 0, 0.35); pr.rotation.y = -Math.PI / 2 - 0.4; PV.scene.add(pr); PV.pet = { ...PM, root: pr }; }
     H.ctl.trigger('cheer');
   }
   const w = canvas.clientWidth || 220, h = canvas.clientHeight || 260;
@@ -2308,7 +2354,7 @@ function preview(canvas, base, cls, look, eq) {
       requestAnimationFrame(loop);
       const dt = Math.min(0.05, PV.clock.getDelta());
       if (PV.hero) { PV.hero.ctl.update(dt, false, false); PV.hero.root.rotation.y = -Math.PI / 2 + Math.sin(performance.now() / 1600) * 0.6 + (PV.spin || 0); animCosmetics(PV.hero.live, performance.now() / 1000, false); }
-      if (PV.pet) { PV.pet.ctl.update(dt, false); PV.pet.root.position.y = ['hawk', 'bat', 'wraith', 'starsp', 'voidb'].includes(PV.petK) ? 0.6 : 0; }
+      if (PV.pet) { if (PV.pet.ctl) PV.pet.ctl.update(dt, false); if (PV.pet.anim) PV.pet.anim(performance.now() / 1000, false); PV.pet.root.position.y = (PV.pet.fly ?? ['hawk', 'bat', 'wraith', 'starsp', 'voidb'].includes(PV.petK)) ? 0.6 : 0; }
       PV.r.render(PV.scene, PV.cam);
     };
     loop();
