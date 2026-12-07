@@ -1199,7 +1199,8 @@ function setZone(zid) {
   const cat = S.cat;
   const map = cat.maps[zid], zd = cat.zones[zid], theme = cat.themes[map.theme];
   if (S.zoneGroup) { S.scene.remove(S.zoneGroup); S.zoneGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material.map) o.material.map.dispose(); }); }
-  for (const coll of [S.players, S.mobs, S.projs, S.gzs, S.warns, S.drops]) { for (const e of coll.values()) S.dyn.remove(e.obj || e.root || e); coll.clear(); }
+  for (const coll of [S.players, S.mobs, S.projs, S.gzs, S.warns, S.drops]) { for (const e of coll.values()) { S.dyn.remove(e.obj || e.root || e); if (e.pet) S.dyn.remove(e.pet.root); } coll.clear(); }
+  for (const o of [...S.dyn.children]) if (o.userData.pet) S.dyn.remove(o); // 혹시 남은 펫도 정리
   for (const arr of [S.parts, S.rings, S.flashes, S.beams, S.fxo]) { for (const e of arr) S.dyn.remove(e.obj); arr.length = 0; }
   S.texts.length = 0;
   const grp = new THREE.Group(); S.zoneGroup = grp; S.scene.add(grp);
@@ -1484,7 +1485,7 @@ function update(v, meId) {
   S.meGa = v.me && v.me.ga ? { ...v.me.ga, t: performance.now() / 1000, dur: S.cat.gather?.[v.me.ga.k]?.time || 3 } : null;
   if (S.rebuild) { // 모델을 다 불러왔으면 도형 모습을 모델로 바꿈
     S.rebuild = false;
-    for (const e of S.players.values()) S.dyn.remove(e.root);
+    for (const e of S.players.values()) { S.dyn.remove(e.root); if (e.pet) S.dyn.remove(e.pet.root); }
     for (const e of S.mobs.values()) { S.dyn.remove(e.root); if (e.bossFx) S.dyn.remove(e.bossFx); }
     S.players.clear(); S.mobs.clear();
     if (S.zoneId >= 0) { const z = S.zoneId; S.zoneId = -1; setZone(z); }
@@ -1879,7 +1880,7 @@ function makePet(k, x, y) {
   const M = C ? { inner: C.inner, anim: C.anim } : makeMob({ id: k0, size: k0 === 'hawk' ? 0.55 : 0.46 });
   if (!M) return null;
   const root = new THREE.Group(), body = new THREE.Group();
-  body.add(M.inner); root.add(body); root.position.set(x - 1, 0, y);
+  body.add(M.inner); root.add(body); root.position.set(x - 1, 0, y); root.userData.pet = true;
   const cu = C ? petStar(C.inner) : cutifyPet(M); body.add(cu.deco);
   const sh = shadowDisc(0.25); root.add(sh);
   S.dyn.add(root);
@@ -2763,4 +2764,4 @@ function preview(canvas, base, cls, look, eq) {
   return true;
 }
 
-window.World3D = { previewSpin: (v) => { PV.spin = v; }, init, update, setZone, preview, groundPoint, moveDir, setLocal, setTarget, screenOf, effect, bossIntro, setGfx, GFX_MODES, get gfx() { return S.gfx; }, get ready() { return S.ready; }, get zoneId() { return S.zoneId; }, _S: S };
+window.World3D = { get _S() { return S; }, previewSpin: (v) => { PV.spin = v; }, init, update, setZone, preview, groundPoint, moveDir, setLocal, setTarget, screenOf, effect, bossIntro, setGfx, GFX_MODES, get gfx() { return S.gfx; }, get ready() { return S.ready; }, get zoneId() { return S.zoneId; }, _S: S };
