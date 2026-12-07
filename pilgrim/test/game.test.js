@@ -1123,3 +1123,21 @@ test('⭐ 토큰 꾸미기: 놀이터지기 곁에서 토큰으로 사서 바로
   assert.strictEqual(w.command('a', { t: 'restyle', look: { suit: 'tutu' } }), null);
   assert.ok(a.char.owned.includes('suit:tutu'));
 });
+
+test('교환: 만든 주문서 · 요리도 개수를 정해 맞바꾼다', () => {
+  const w = new World();
+  const a = w.addPlayer('a', newChar({ id: 'ca', name: 'A', base: 'sw' }));
+  const b = w.addPlayer('b', newChar({ id: 'cb', name: 'B', base: 'mg' }));
+  a.char.cons = { escroll1: 3 }; b.char.cons = { food_atk1: 2 };
+  assert.strictEqual(w.command('a', { t: 'trade', act: 'open', to: 'b' }), null);
+  assert.match(w.command('a', { t: 'trade', act: 'cons', id: 'food_atk1', n: 1 }), /가진 것만/);
+  w.command('a', { t: 'trade', act: 'cons', id: 'escroll1', n: 9 }); // 가진 만큼으로 줄어듦
+  w.command('b', { t: 'trade', act: 'cons', id: 'food_atk1', n: 1 });
+  assert.deepStrictEqual(w.tradeView(b).tc, { escroll1: 3 });
+  w.command('a', { t: 'trade', act: 'cons', id: 'escroll1', n: 2 });
+  w.command('a', { t: 'trade', act: 'ok' }); w.command('b', { t: 'trade', act: 'ok' });
+  assert.strictEqual(a.char.cons.escroll1, 1);
+  assert.strictEqual(b.char.cons.escroll1, 2);
+  assert.strictEqual(a.char.cons.food_atk1, 1);
+  assert.strictEqual(b.char.cons.food_atk1, 1);
+});

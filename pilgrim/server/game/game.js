@@ -284,7 +284,7 @@ class World {
       const o = this.player(c.to);
       if (!o || o.bot || o.id === p.id) return '교환할 수 없는 상대예요.';
       if (this.tradeOf(o.id)) return '상대가 다른 교환을 하고 있어요.';
-      tr = { a: p.id, b: o.id, items: { [p.id]: [], [o.id]: [] }, silver: { [p.id]: 0, [o.id]: 0 }, ok: {} };
+      tr = { a: p.id, b: o.id, items: { [p.id]: [], [o.id]: [] }, silver: { [p.id]: 0, [o.id]: 0 }, cons: { [p.id]: {}, [o.id]: {} }, ok: {} };
       this.trades.push(tr);
       this.note(o, `🤝 ${p.name}님이 교환을 신청했어요.`);
       p.dirty = o.dirty = true;
@@ -303,6 +303,15 @@ class World {
       }
       case 'remove': tr.items[p.id] = mine.filter((u) => u !== c.uid); break;
       case 'silver': tr.silver[p.id] = clamp(Math.floor(Number(c.n) || 0), 0, p.char.silver); break;
+      case 'cons': { // 먹을 것 · 주문서 · 영약 (만든 것) 올리기: n 개로 맞춤, 0 이면 내림
+        const C = D.CONS[c.id];
+        if (!C) return null;
+        const have = (p.char.cons || {})[c.id] || 0, n = clamp(Math.floor(Number(c.n) || 0), 0, have);
+        if (!have) return '가진 것만 올릴 수 있어요.';
+        const mc = tr.cons[p.id];
+        if (n) { if (!mc[c.id] && Object.keys(mc).length >= 8) return '한 번에 8가지까지 올릴 수 있어요.'; mc[c.id] = n; } else delete mc[c.id];
+        break;
+      }
       case 'ok': {
         tr.ok[p.id] = true;
         if (tr.ok[tr.a] && tr.ok[tr.b]) return this.tradeFinish(tr);
@@ -328,12 +337,15 @@ class World {
       return null;
     }
     const bad = (q, give, get) => q.char.inv.length - give.length + get.length > invMax(q.char) ? `${q.name}님의 가방이 가득 차요.` : q.char.silver < tr.silver[q.id] ? `${q.name}님의 실버가 부족해요.` : null;
-    const err = bad(A, ga, gb) || bad(B, gb, ga);
+    const consBad = (q) => Object.entries(tr.cons[q.id] || {}).some(([id, n]) => ((q.char.cons || {})[id] || 0) < n) ? `${q.name}님이 올린 물건이 모자라요.` : null;
+    const err = bad(A, ga, gb) || bad(B, gb, ga) || consBad(A) || consBad(B);
     if (err) { tr.ok = {}; A.dirty = B.dirty = true; this.note(A, err, 'bad'); this.note(B, err, 'bad'); return null; }
     A.char.inv = A.char.inv.filter((x) => !ga.includes(x)).concat(gb);
     B.char.inv = B.char.inv.filter((x) => !gb.includes(x)).concat(ga);
     const sa = tr.silver[A.id], sb = tr.silver[B.id];
     A.char.silver += sb - sa; B.char.silver += sa - sb;
+    const moveCons = (from, to) => { for (const [id, n] of Object.entries(tr.cons[from.id] || {})) { from.char.cons[id] -= n; if (from.char.cons[id] <= 0) delete from.char.cons[id]; to.char.cons = to.char.cons || {}; to.char.cons[id] = (to.char.cons[id] || 0) + n; } };
+    moveCons(A, B); moveCons(B, A);
     this.trades = this.trades.filter((t) => t !== tr);
     for (const q of [A, B]) { q.dirty = true; this.note(q, '🤝 교환을 마쳤어요!', 'loot2'); }
     return null;
@@ -343,7 +355,7 @@ class World {
     if (!tr) return null;
     const o = this.player(tr.a === p.id ? tr.b : tr.a);
     const items = (q) => (q ? tr.items[q.id].map((u) => q.char.inv.find((x) => x.uid === u)).filter(Boolean) : []);
-    return { with: o ? o.name : '?', mine: items(p), theirs: items(o), ms: tr.silver[p.id], ts: o ? tr.silver[o.id] : 0, myOk: !!tr.ok[p.id], theirOk: !!(o && tr.ok[o.id]) };
+    return { with: o ? o.name : '?', mine: items(p), theirs: items(o), ms: tr.silver[p.id], ts: o ? tr.silver[o.id] : 0, myOk: !!tr.ok[p.id], theirOk: !!(o && tr.ok[o.id]), mc: tr.cons[p.id] || {}, tc: o ? tr.cons[o.id] || {} : {} };
   }
 
   // ───────── 플레이어 ─────────

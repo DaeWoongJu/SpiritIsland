@@ -353,3 +353,10 @@ input.vol { width: 110px; accent-color: #ffc860; vertical-align: middle; }
 .mg-hole.hit { filter: brightness(1.6); }
 .mg-hole.boom { background: radial-gradient(ellipse at 50% 70%, #ff6040 40%, #6a8a48 42%); }
 .build-tag { position: fixed; right: 8px; bottom: 6px; font-size: 11px; color: #ffffff70; pointer-events: none; z-index: 5; }
+.tr-cl { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.tr-cons { background: rgba(255,240,200,0.12); border: 1px solid rgba(255,220,140,0.35); border-radius: 8px; padding: 2px 6px; font-size: 12px; }
+.tr-cbox { margin-top: 6px; font-size: 12px; }
+.tr-cbox summary { cursor: pointer; color: #ffe0a0; }
+.tr-crow { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+.tr-crow > span { flex: 1; }
+.tr-crow b { min-width: 18px; text-align: center; }
