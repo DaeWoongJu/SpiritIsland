@@ -51,21 +51,25 @@ const CLASSES = {
   sw: { base: 'sw', rank: 1, ...BASE.sw, skills: [
     S('sw_cleave', '내려베기', '🗡', { kind: 'arc', dmg: 'p', mult: 2.2, range: 2.8, angle: 150, sp: 12, cd: 5, color: '#ffd090', desc: '앞쪽 넓은 범위를 힘껏 내려벱니다.', knock: 1.2 }),
     S('sw_thrust', '돌진 찌르기', '💨', { kind: 'dash', dmg: 'p', mult: 1.8, dist: 6, width: 1.4, sp: 14, cd: 8, color: '#ffb070', desc: '앞으로 돌진하며 길 위의 적을 찌릅니다.' }),
+    S('sw_crush', '산 쪼개기', '⛰', { kind: 'line', castT: 1.2, dmg: 'p', mult: 5.2, len: 9, width: 2.6, delay: 0.1, sp: 30, cd: 14, status: { stun: 1 }, color: '#ffb050', desc: '[캐스팅 1.2초] 검에 힘을 모았다가 앞으로 땅을 갈라 크게 벱니다. 움직이면 끊겨요.' }),
     S('sw_shout', '도발의 함성', '📣', { kind: 'nova', dmg: 'p', mult: 0.6, radius: 5, sp: 16, cd: 16, taunt: true, buff: { def: 0.3 }, buffDur: 8, color: '#ff9050', desc: '주변 적을 끌어모으고 잠시 방어력이 30% 오릅니다.' }),
   ] },
   mg: { base: 'mg', rank: 1, ...BASE.mg, skills: [
     S('mg_bolt', '에너지 볼트', '🔹', { kind: 'proj', dmg: 'm', mult: 2.3, speed: 17, range: 11, radius: 0.7, sp: 10, cd: 3, explode: 1.6, color: '#88a8ff', desc: '마력 덩어리를 날려 맞은 곳 주변에 피해를 줍니다.' }),
     S('mg_quake', '대지 균열', '🌋', { kind: 'line', dmg: 'm', mult: 2.0, len: 9, width: 2, delay: 0.35, sp: 16, cd: 9, status: { slow: 0.4, dur: 2 }, color: '#d8a060', desc: '앞으로 땅을 갈라 줄지어 선 적을 느리게 만듭니다.' }),
+    S('mg_meteor', '메테오', '☄', { kind: 'circle', castT: 1.8, dmg: 'm', mult: 7.5, range: 11, radius: 3.4, delay: 0.5, sp: 40, cd: 18, status: { burn: 0.3, dur: 3 }, color: '#ff7040', desc: '[캐스팅 1.8초] 하늘에서 거대한 운석을 불러 떨어뜨립니다. 움직이면 끊겨요.' }),
     S('mg_shield', '마나 보호막', '🛡', { kind: 'buff', sp: 18, cd: 20, buff: { shield: 1 }, buffDur: 10, color: '#a0c8ff', desc: '마법 공격력에 비례한 보호막을 둘러 피해를 흡수합니다.' }),
   ] },
   ar: { base: 'ar', rank: 1, ...BASE.ar, skills: [
     S('ar_multi', '연속 사격', '🎯', { kind: 'proj', dmg: 'p', mult: 1.2, speed: 24, range: 12, radius: 0.45, count: 3, burst: 0.12, sp: 10, cd: 4, arrow: true, color: '#fff0b0', desc: '화살 세 발을 빠르게 연속으로 쏩니다.' }),
     S('ar_leg', '다리 쏘기', '🦵', { kind: 'proj', dmg: 'p', mult: 1.6, speed: 24, range: 12, radius: 0.45, pierce: true, status: { slow: 0.55, dur: 3 }, sp: 12, cd: 7, arrow: true, color: '#c0ffa0', desc: '꿰뚫는 화살로 맞은 적을 모두 느리게 만듭니다.' }),
+    S('ar_snipe', '숨 고른 한 발', '🔭', { kind: 'proj', castT: 1.4, dmg: 'p', mult: 6.0, speed: 40, range: 16, radius: 0.6, pierce: true, critBonus: 30, sp: 28, cd: 12, arrow: true, color: '#ffe060', desc: '[캐스팅 1.4초] 숨을 고르고 꿰뚫는 화살 한 발. 치명타 확률 +30%. 움직이면 끊겨요.' }),
     S('ar_roll', '구르기', '🌀', { kind: 'dash', dist: 5, back: false, mult: 0, sp: 8, cd: 6, color: '#d0ffd0', buff: { spd: 0.35 }, buffDur: 3, desc: '조준한 방향으로 재빨리 구르고 잠시 빨라집니다.' }),
   ] },
   cl: { base: 'cl', rank: 1, ...BASE.cl, skills: [
     S('cl_heal', '치유의 빛', '💖', { kind: 'zone', range: 8, radius: 2.6, dur: 6, tick: 1, heal: 0.6, sp: 18, cd: 12, color: '#90ffb0', desc: '바닥에 빛을 깔아 그 위에 선 동료를 계속 치유합니다.' }),
     S('cl_smite', '신성 타격', '🔆', { kind: 'nova', dmg: 'm', mult: 2.1, radius: 3.4, sp: 14, cd: 6, color: '#fff080', desc: '주변에 신성한 빛을 터뜨립니다.' }),
+    S('cl_judge', '심판의 빛', '⚜', { kind: 'circle', castT: 1.5, dmg: 'm', mult: 5.0, range: 10, radius: 3, delay: 0.2, heal: 0, sp: 32, cd: 15, status: { stun: 1.2 }, color: '#fff4a0', desc: '[캐스팅 1.5초] 하늘의 빛 기둥을 내려 적을 기절시킵니다. 움직이면 끊겨요.' }),
     S('cl_bless', '축복', '🙏', { kind: 'buff', party: true, sp: 20, cd: 30, buff: { patk: 0.15, matk: 0.15 }, buffDur: 30, color: '#ffe0a0', desc: '나와 동료의 공격력을 30초 동안 높입니다.' }),
   ] },
 

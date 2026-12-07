@@ -969,3 +969,25 @@ test('물약: 장마다 작은 · 중간 · 큰 물약과 엘릭서, Q는 가장
   w.command('a', { t: 'potion', k: 'hp', id: 'elix1' });
   assert.ok(p.sp > p.S.msp * 0.8 && ch.pots.elix1 === 0, '엘릭서는 SP도');
 });
+
+test('캐스팅 스킬: 기를 모은 뒤 나가고, 움직이면 끊긴다 (SP는 나갈 때만)', () => {
+  const { w, p } = setup('mg');
+  w.travel(p, 1, 'start');
+  run(w, 0.2);
+  const z = w.zone(1);
+  p.char.skills.mg_meteor = 1; p.S.msp = p.sp = 500;
+  const m = w.spawnMob(z, z.def.mobs[0], 1, p.x + 4, p.y); m.spd = 0;
+  // 끊기
+  assert.strictEqual(w.command('a', { t: 'skill', id: 'mg_meteor', x: m.x, y: m.y }), null);
+  assert.ok(p.casting);
+  w.input('a', { mx: 1, my: 0 }); run(w, 0.1); w.input('a', { mx: 0, my: 0 });
+  assert.ok(!p.casting && p.sp >= 499, '움직이면 끊기고 SP는 그대로');
+  // 끝까지 모으기
+  w.command('a', { t: 'skill', id: 'mg_meteor', x: m.x, y: m.y });
+  const hp0 = m.hp;
+  run(w, 1.0);
+  assert.ok(p.casting && m.hp === hp0, '아직 모으는 중');
+  run(w, 1.6);
+  assert.ok(!p.casting && p.sp < 480, '나감');
+  assert.ok(m.hp < hp0 || !z.mobs.includes(m), '맞음');
+});

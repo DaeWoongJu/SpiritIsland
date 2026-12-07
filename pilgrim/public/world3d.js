@@ -1783,6 +1783,15 @@ function effect(f) {
       if (Snd) Snd.play('dash');
       break;
     }
+    case 'charge': { // 캐스팅 시작: 발밑에 마법진이 차오름
+      const e = S.players.get(f.id); const x = e ? e.x : f.x, z = e ? e.y : f.y;
+      magicCircle(x, z, 1.8, f.c, f.t + 0.2, 0.08);
+      fxObj(new THREE.Mesh(new THREE.RingGeometry(0.2, 0.32, 40), new THREE.MeshBasicMaterial({ color: f.c, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })), f.t, (t, o) => { o.rotation.x = -Math.PI / 2; const p = e ? e.root.position : { x, z }; o.position.set(p.x, 0.12, p.z); o.scale.setScalar(1 + t * 5); o.material.opacity = 0.4 + t * 0.6; });
+      for (let i = 0; i < 16; i++) { const a = i * 0.39; particle(x + Math.cos(a) * 2, 0.2, z + Math.sin(a) * 2, f.c, { vx: -Math.cos(a) * 2.2, vz: -Math.sin(a) * 2.2, vy: 1.5, grav: -0.5, life: Math.min(1.2, f.t), size: 0.32 }); }
+      if (Snd) Snd.play('charge');
+      break;
+    }
+    case 'castcut': { burst(f.x, 1, f.y, '#c0c0c0', 10, 2, { life: 0.4 }); text(f.x, 2.4, f.y, '끊김!', '#d0d0e0', { size: 18, life: 0.7 }); if (Snd) Snd.play('bad', 0.6); break; }
     case 'cast': {
       if (Snd) Snd.play(EL_SND[EL_STYLE[f.el]] === 'fire' ? 'fire' : 'cast', 0.7);
       const e = S.players.get(f.id);
@@ -2183,6 +2192,11 @@ function drawOverlay(dt) {
     if (d.sh) { g.font = '14px sans-serif'; g.fillText('🛡', sx + 34, sy - 4); }
     if (d.dead) { g.font = '16px Jua, sans-serif'; g.fillStyle = '#ffd0d0'; g.strokeText('쓰러짐 — [F] 일으키기', sx, sy - 28); g.fillText('쓰러짐 — [F] 일으키기', sx, sy - 28); }
     if (d.rv) { bar(g, sx, sy - 40, 60, 6, d.rv, '#fff080'); }
+    if (d.cs) { // 캐스팅 막대: 기를 모으는 중
+      const big = id === S.meId, w = big ? 110 : 64, y0 = sy - (big ? 48 : 42);
+      bar(g, sx, y0, w, big ? 9 : 6, Math.min(1, d.cs[0]), d.cs[0] > 0.85 ? '#ffffff' : '#ffd060');
+      if (big) { g.font = '13px Jua, sans-serif'; g.lineWidth = 3; g.strokeStyle = '#2a1408'; const tx = `✦ ${d.cs[1]} 모으는 중…`; g.strokeText(tx, sx, y0 - 8); g.fillStyle = '#fff0b0'; g.fillText(tx, sx, y0 - 8); }
+    }
     if (d.ga) {
       const icn = S.cat.gather?.[d.ga]?.icon || '✋', tt = performance.now() / 1000;
       g.font = '22px sans-serif'; g.save(); g.translate(sx + 22, sy - 34); g.rotate(Math.sin(tt * 8) * 0.5); g.fillText(icn, 0, 0); g.restore();

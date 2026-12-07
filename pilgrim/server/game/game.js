@@ -964,11 +964,21 @@ class World {
       return null;
     }
     if ((p.cds[id] || 0) > this.time) return null;
-    if (p.lock > this.time) return null;
+    if (p.lock > this.time || p.casting) return null;
     const cost = Math.round(s.sp * (1 + 0.12 * (lv - 1)));
     if (p.sp < cost) return 'SP가 부족해요.';
     if (!Number.isFinite(ax) || !Number.isFinite(ay)) { ax = p.x + Math.cos(p.f) * 4; ay = p.y + Math.sin(p.f) * 4; }
     const z = this.zone(p.zone);
+    // 캐스팅 스킬: 제자리에서 기를 모았다가 나감 (움직이면 끊김, SP는 나갈 때 씀)
+    if (s.castT && !p.castDone) {
+      const T = s.castT * (1 - Math.min(0.4, this.buffSum(p, 'aspd') * 0.5));
+      p.casting = { id, ax, ay, t0: this.time, until: this.time + T, name: s.name };
+      p.f = Math.atan2(ay - p.y, ax - p.x);
+      p.an++; p.ak = 'raise'; p.combatUntil = this.time + 5;
+      this.fx(z, { k: 'charge', id: p.id, x: r1(p.x), y: r1(p.y), c: s.color || '#ffe0a0', t: r1(T), el: this.elOf(s) || undefined });
+      p.dirty = true;
+      return null;
+    }
     if (s.kind === 'revive' && !s.heal && !this.players.some((t) => t.dead && t.zone === p.zone && dist(t, p) <= s.radius)) return '주변에 쓰러진 동료가 없어요.';
     p.sp -= cost;
     p.cds[id] = this.time + s.cd * (1 - Math.min(0.5, this.buffSum(p, 'cdr')));
@@ -1528,6 +1538,16 @@ class World {
     if (p.dodge) {
       if (p.dodge.until > this.time) this.moveBy(z, p, p.dodge.vx * DT, p.dodge.vy * DT);
       else p.dodge = null;
+    }
+    // 캐스팅: 움직이거나 기본 공격을 누르면 끊기고, 다 모이면 나감
+    if (p.casting) {
+      const cs = p.casting;
+      if (p.inp.mx || p.inp.my || p.dodge) { p.casting = null; p.dirty = true; this.fx(z, { k: 'castcut', id: p.id, x: r1(p.x), y: r1(p.y) }); }
+      else if (this.time >= cs.until) {
+        p.casting = null; p.castDone = true;
+        try { this.useSkill(p, cs.id, cs.ax, cs.ay); } finally { p.castDone = false; }
+      }
+      if (p.casting) return;
     }
     // 이동
     const { mx, my } = p.inp;
@@ -2383,7 +2403,7 @@ class World {
       b.inp.atk = d < want + 2.5;
       // 스킬
       if (Math.random() < 0.08) {
-        const ready = c.hotbar.filter((id) => id && !(b.cds[id] > this.time) && D.SKILLS[id].kind !== 'revive' && !D.SKILLS[id].heal);
+        const ready = c.hotbar.filter((id) => id && !(b.cds[id] > this.time) && D.SKILLS[id].kind !== 'revive' && !D.SKILLS[id].heal && !D.SKILLS[id].castT);
         if (ready.length) this.useSkill(b, ready[Math.floor(Math.random() * ready.length)], foe.x, foe.y);
       }
     } else {
@@ -2406,7 +2426,7 @@ class World {
     const c = p.char;
     return { id: p.id, n: p.name, x: r1(p.x), y: r1(p.y), f: Math.round(p.f * 100) / 100, hp: Math.round(p.hp), mhp: p.S.mhp, sp: Math.round(p.sp), msp: p.S.msp, lv: c.lv,
       base: c.base, cls: topClass(c).id, look: c.look, w: D.BASE[c.base].weapon, an: p.an, ak: p.ak, dead: p.dead ? 1 : 0, bot: p.bot ? 1 : 0,
-      mv: (p.inp.mx || p.inp.my) && p.lock <= this.time && !this.stunned(p) ? 1 : 0, st: this.stFlags(p), rv: p.reviving ? r1(1 - (p.reviving.until - this.time) / 3) : 0,
+      mv: (p.inp.mx || p.inp.my) && p.lock <= this.time && !this.stunned(p) ? 1 : 0, st: this.stFlags(p), rv: p.reviving ? r1(1 - (p.reviving.until - this.time) / 3) : 0, cs: p.casting ? [r1((this.time - p.casting.t0) / (p.casting.until - p.casting.t0)), p.casting.name] : 0,
       eq: eqView(c),
       sh: p.buffs.some((b) => b.shield > 0) ? 1 : 0, bf: p.buffs.some((b) => !(b.shield > 0) && b.until - this.time > 0.3) ? 1 : 0, zone: p.zone, ga: p.gather ? p.gather.k : 0, rd: this.riding(p) };
   }
