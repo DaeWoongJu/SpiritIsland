@@ -1241,6 +1241,9 @@ for (const z of ZONES) {
 for (const [k, t] of Object.entries(TREATS)) t.id = k;
 /** 펫 능력치 (소소하게): 친밀도 레벨 1~10 → 최대치의 37%~100%, 밥을 먹은 뒤 30분은 50% 더 */
 const PET_MAX = 10;
+/** 마을 집 값 (마을마다 8채, 함께 쓰는 집) · 집 창고 칸 */
+const HOUSE_PRICE = { 0: 3000, 8: 20000, 14: 60000, 20: 150000 };
+const HBANK_MAX = 60;
 const petNeed = (lv) => 30 + lv * 25;
 const PET_STATS = {
   crit: ['치명타', 3, (v) => `+${v.toFixed(1)}`], spd: ['이동 속도', 0.05, (v) => `+${(v * 100).toFixed(1)}%`], exp: ['경험치', 0.06, (v) => `+${(v * 100).toFixed(1)}%`],
@@ -1301,7 +1304,7 @@ const ARENAS = {
 for (const [b, A] of Object.entries(ARENAS)) if (MOBS[b]) MOBS[b].patterns = [...MOBS[b].patterns, ...A.pats.filter((k) => !MOBS[b].patterns.includes(k))];
 
 module.exports = {
-  TOWN_EVENTS, FURN, FMODEL, TREATS, PET_STATS, PET_MAX, petNeed, petStatOf, petBonus, MISSIONS, MISSION, MOB_EXP, CHAPTERS, MAX_LV, CLASS_MAX, MAX_RANK, RANK_LV, SKILL_MAX, STATS, STAT_NAMES, STAT_DESC, expNeed, classNeed,
+  HOUSE_PRICE, HBANK_MAX, TOWN_EVENTS, FURN, FMODEL, TREATS, PET_STATS, PET_MAX, petNeed, petStatOf, petBonus, MISSIONS, MISSION, MOB_EXP, CHAPTERS, MAX_LV, CLASS_MAX, MAX_RANK, RANK_LV, SKILL_MAX, STATS, STAT_NAMES, STAT_DESC, expNeed, classNeed,
   MINIGAMES, WSKINS, BASE, CLASSES, SKILLS, ADVANCE, LINES, advOptions, PETS, MOBS, mobStats, ZONES, THEMES, NPCS, QUESTS,
   RARITY, ITEM_BASES, SLOTS, SETS, BOSS_TRAITS, MOUNTS, MEDAL_SHOP, TASK, TIER_NAMES, BONUS_KEYS, BONUS_NAMES, POTIONS, potKey, ENHANCE, SHRINES, EVENTS, STYLE,
   skillPower, rankPower,

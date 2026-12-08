@@ -1062,32 +1062,250 @@ function runeTex() {
   });
   return runeTexC;
 }
-function dressBoss(e) {
-  const sz = e.def.size || 1, col = e.def.glow || '#ff4060';
-  e.elite = Math.max(e.elite || 1, 1.3);
-  const fx = new THREE.Group(); S.dyn.add(fx); e.bossFx = fx; fx.position.copy(e.root.position);
-  const L = e.model ? 1 : 1 / sz; // 몸에 붙는 장식은 몸 크기에 맞춰 (root 가 이미 크기만큼 커져 있음)
-  // 바닥: 회전하는 붉은 룬 원 두 겹
-  const mk = (r, c, op) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(r * 2, r * 2), new THREE.MeshBasicMaterial({ map: runeTex(), color: c, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.y = 0.06; fx.add(m); return m; };
-  e.rune1 = mk(2.2 * sz, '#ff3050', 0.75); e.rune2 = mk(1.5 * sz, col, 0.5); e.rune2.position.y = 0.08;
-  // 어둠 오라 (검붉은 안개)
-  const dark = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#300818', transparent: true, opacity: 0.8, depthWrite: false })); dark.scale.setScalar(5 * sz); dark.position.y = 1.0 * sz; fx.add(dark); e.darkSp = dark;
-  const red = glowSp('#ff2040', 4 * sz, 0.35); red.position.y = 0.8 * sz; fx.add(red); e.redSp = red;
-  // 머리 위: 떠 있는 왕관 뿔 (검은 수정 + 붉은 빛)
-  const topH = (e.topH || 1.5) + 0.2 * L * sz;
-  const crown = new THREE.Group(); crown.position.y = topH; e.tilt ? e.tilt.add(crown) : e.root.add(crown);
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2, mid = i === 0;
-    const h = new THREE.Mesh(Cone(0.09 * sz * L, (mid ? 0.7 : 0.45) * sz * L, 5), lam('#201018', { emissive: '#ff2040', emissiveIntensity: 0.35 }));
-    h.position.set(Math.cos(a) * 0.28 * sz * L, (mid ? 0.3 : 0.2) * sz * L, Math.sin(a) * 0.28 * sz * L); h.rotation.set(Math.sin(a) * 0.3, 0, -Math.cos(a) * 0.3); crown.add(h);
+/** 보스마다 다른 위엄: 왕관 모양 · 날개 · 망토 · 뒤에 떠 있는 후광 · 주위를 도는 것 · 날리는 것 */
+const BOSS_LOOK = {
+  b_shroom: { c: '#ff6070', c2: '#fff0a0', crown: 'mush', orbit: 'spore', fx: 'spore', aura: '#a0ff60', t: '포자 숲의 왕' },
+  b_goblin: { c: '#ff8040', c2: '#e8d8b0', crown: 'horns', orbit: 'axe', fx: 'ember', cape: '#a02818', banner: '#c02020', t: '붉은 깃발의 족장' },
+  b_abbot: { c: '#c060ff', c2: '#ffe0a0', crown: 'brokenhalo', orbit: 'candle', fx: 'smoke', cape: '#3a1838', halo: 1, t: '금지된 기도의 주인' },
+  b_crystal: { c: '#80f0ff', c2: '#e0ffff', crown: 'crystal', orbit: 'shard', fx: 'spark', t: '광맥의 심장' },
+  b_wyvern: { c: '#ff6020', c2: '#ffd060', crown: 'horns', orbit: 'fireball', fx: 'ember', wings: '#ff7030', t: '잿불 하늘의 포식자' },
+  b_queen: { c: '#a0e8ff', c2: '#ffffff', crown: 'tiara', orbit: 'flake', fx: 'snow', wings: '#c8f4ff', cape: '#88c0f0', halo: 1, t: '영원한 겨울의 여왕' },
+  b_lord: { c: '#9040ff', c2: '#ff3060', crown: 'spikes', orbit: 'blade', fx: 'smoke', wings: '#5020a0', cape: '#1a1024', t: '밤을 다스리는 군주' },
+  b_hydra: { c: '#90ff50', c2: '#e0ff80', crown: 'horns', orbit: 'bubble', fx: 'bubble', aura: '#60c040', t: '썩은 늪의 군주' },
+  b_pharaoh: { c: '#ffc840', c2: '#3060d0', crown: 'pharaoh', orbit: 'coin', fx: 'gold', cape: '#2848a0', halo: 'sun', t: '태양을 등진 왕' },
+  b_storm: { c: '#80b0ff', c2: '#fff060', crown: 'horns', orbit: 'bolt', fx: 'spark', wings: '#90c0ff', t: '천둥을 부르는 용' },
+  b_titan: { c: '#ff5020', c2: '#ffd040', crown: 'flame', orbit: 'rock', fx: 'ember', t: '불타는 산의 거신' },
+  b_dream: { c: '#f0a0ff', c2: '#fff0c0', crown: 'moon', orbit: 'star', fx: 'petal', wings: '#f8b0ff', cape: '#a060d0', halo: 1, t: '꿈을 삼킨 자' },
+  b_crabking: { c: '#ffa030', c2: '#fff0d0', crown: 'king', orbit: 'pearl', fx: 'bubble', t: '모래톱의 대왕' },
+  b_siren: { c: '#40e0d0', c2: '#ffd0e0', crown: 'tiara', orbit: 'pearl', fx: 'bubble', wings: '#60f0e0', halo: 1, t: '바다 노래의 여왕' },
+  b_abyss: { c: '#4060ff', c2: '#ffe060', crown: 'horns', orbit: 'eye', fx: 'smoke', aura: '#2030a0', t: '빛이 닿지 않는 곳의 군주' },
+  b_whale: { c: '#70f0c0', c2: '#e0fff0', crown: 'brokenhalo', orbit: 'wisp', fx: 'wisp', t: '떠도는 망령의 왕' },
+  b_nereus: { c: '#30d0e0', c2: '#ffd060', crown: 'king', orbit: 'pearl', fx: 'bubble', cape: '#0e5a6a', halo: 1, t: '일곱 바다의 왕' },
+  b_harpyq: { c: '#c080ff', c2: '#ffe060', crown: 'feather', orbit: 'feather', fx: 'feather', wings: '#c890ff', t: '폭풍 둥지의 여왕' },
+  b_clock: { c: '#ffc060', c2: '#80f0ff', crown: 'gear', orbit: 'gear', fx: 'spark', halo: 'clock', t: '시간을 감는 기계왕' },
+  b_frostd: { c: '#a0f0ff', c2: '#c080ff', crown: 'horns', orbit: 'flake', fx: 'snow', wings: '#a0f8e0', halo: 1, t: '오로라를 두른 용' },
+  b_witch: { c: '#a070ff', c2: '#ff80e0', crown: 'star', orbit: 'star', fx: 'star', cape: '#3a2070', halo: 1, t: '성운을 엮는 마녀' },
+  b_astra: { c: '#fff0a0', c2: '#ffffff', crown: 'radiant', orbit: 'star', fx: 'gold', wings: '#fff4c0', cape: '#f8ecc8', halo: 'sun', wings3: 1, t: '세상을 지은 신' },
+};
+const bossLook = (k) => BOSS_LOOK[k] || { c: '#ff4060', c2: '#ffd060', crown: 'horns', orbit: 'shard', fx: 'ember', t: '' };
+let featherTexC = null, rayTexC = null, clockTexC = null;
+function featherTex() {
+  if (featherTexC) return featherTexC;
+  return (featherTexC = canvasTex(128, 256, (g, w, h) => {
+    const gr = g.createLinearGradient(0, h, 0, 0); gr.addColorStop(0, 'rgba(255,255,255,0.95)'); gr.addColorStop(0.7, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.globalCompositeOperation = 'destination-out'; g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 2;
+    for (let i = 1; i < 9; i++) { g.beginPath(); g.moveTo(0, h); g.lineTo((i / 9) * w * 1.3, 0); g.stroke(); }
+  }));
+}
+function rayTex() {
+  if (rayTexC) return rayTexC;
+  return (rayTexC = canvasTex(256, 256, (g, w) => {
+    const c = w / 2;
+    for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2, L = i % 2 ? 90 : 124; const gr = g.createLinearGradient(c, c, c + Math.cos(a) * L, c + Math.sin(a) * L); gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.beginPath(); g.moveTo(c, c); g.lineTo(c + Math.cos(a - 0.06) * L, c + Math.sin(a - 0.06) * L); g.lineTo(c + Math.cos(a + 0.06) * L, c + Math.sin(a + 0.06) * L); g.closePath(); g.fill(); }
+  }));
+}
+function clockTex() {
+  if (clockTexC) return clockTexC;
+  return (clockTexC = canvasTex(256, 256, (g, w) => {
+    const c = w / 2; g.strokeStyle = '#ffffff'; g.fillStyle = '#ffffff'; g.lineWidth = 6;
+    g.beginPath(); g.arc(c, c, 118, 0, 7); g.stroke(); g.lineWidth = 2; g.beginPath(); g.arc(c, c, 104, 0, 7); g.stroke();
+    g.font = 'bold 20px serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const R = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2 - Math.PI / 2; g.fillText(R[i], c + Math.cos(a) * 88, c + Math.sin(a) * 88); g.fillRect(c + Math.cos(a) * 110 - 2, c + Math.sin(a) * 110 - 2, 4, 4); }
+    for (let i = 0; i < 60; i++) { const a = (i / 60) * Math.PI * 2; g.fillRect(c + Math.cos(a) * 112 - 1, c + Math.sin(a) * 112 - 1, 2, 2); }
+  }));
+}
+const addM = (mat) => new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, ...mat });
+const shiny = (c, em = 0.5) => lam(c, { emissive: c, emissiveIntensity: em });
+/** 머리 위 왕관 (모양 여럿) */
+function bossCrown(kind, c, c2, s) {
+  const g = new THREE.Group(), M = (geo, mat, p, r, sc) => { const m = new THREE.Mesh(geo, mat); if (p) m.position.set(...p); if (r) m.rotation.set(...r); if (sc) m.scale.set(...sc); g.add(m); return m; };
+  const gold = lam('#e8b840', { emissive: '#ff9020', emissiveIntensity: 0.35 }), dark = lam('#201018', { emissive: c, emissiveIntensity: 0.3 });
+  switch (kind) {
+    case 'king': {
+      M(new THREE.CylinderGeometry(0.34 * s, 0.3 * s, 0.2 * s, 16, 1, true), gold);
+      for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; M(Cone(0.07 * s, 0.26 * s, 4), gold, [Math.cos(a) * 0.32 * s, 0.2 * s, Math.sin(a) * 0.32 * s]); M(Sph(0.045 * s, 6, 4), gold, [Math.cos(a) * 0.32 * s, 0.35 * s, Math.sin(a) * 0.32 * s]); M(Oct(0.05 * s), shiny(i % 2 ? c : c2, 0.9), [Math.cos(a) * 0.35 * s, 0.02 * s, Math.sin(a) * 0.35 * s]); }
+      M(Sph(0.16 * s, 12, 8), lam('#a02030'), [0, 0.06 * s, 0], null, [1, 0.6, 1]); M(Oct(0.09 * s), shiny(c, 1), [0, 0.3 * s, 0]);
+      break;
+    }
+    case 'tiara': case 'feather': case 'star': case 'moon': {
+      M(new THREE.TorusGeometry(0.3 * s, 0.03 * s, 6, 24), gold, [0, 0, 0], [Math.PI / 2, 0, 0]);
+      for (let i = -3; i <= 3; i++) {
+        const a = i * 0.32, h = (0.34 - Math.abs(i) * 0.07) * s, x = Math.cos(a) * 0.3 * s, z = Math.sin(a) * 0.3 * s;
+        if (kind === 'feather') M(Sph(0.06 * s, 6, 5), shiny(i % 2 ? c : c2, 0.5), [x, h * 0.9, z], [0, 0, -i * 0.15], [0.6, 3.4, 0.25]);
+        else M(Cone(0.05 * s, h * 1.6, 4), shiny(i ? c : c2, 0.8), [x, h * 0.75, z], [0, 0, -i * 0.12]);
+      }
+      if (kind === 'moon') { const cr = M(new THREE.TorusGeometry(0.2 * s, 0.05 * s, 6, 20, Math.PI * 1.3), shiny(c2, 1), [0.3 * s, 0.6 * s, 0], [0, Math.PI / 2, 0.6]); cr.userData.spin = 0; }
+      else if (kind === 'star') { const st = M(Oct(0.14 * s), shiny(c2, 1), [0.3 * s, 0.62 * s, 0], null, [1, 1.5, 0.5]); st.userData.spin = 2; }
+      else M(Oct(0.1 * s), shiny(c2, 1), [0.32 * s, 0.25 * s, 0]);
+      break;
+    }
+    case 'pharaoh': {
+      M(Cone(0.36 * s, 0.75 * s, 4), lam('#2848a0'), [0, 0.3 * s, 0], [0, Math.PI / 4, 0]);
+      for (let i = 0; i < 4; i++) M(new THREE.TorusGeometry(0.29 - i * 0.06, 0.025, 4, 4), gold, [0, (0.08 + i * 0.16) * s, 0], [Math.PI / 2, 0, Math.PI / 4], [s, s, s]);
+      M(Cone(0.06 * s, 0.22 * s, 6), gold, [0.3 * s, 0.25 * s, 0], [0, 0, -0.5]); M(Sph(0.06 * s, 8, 6), shiny('#40d0ff', 1), [0.32 * s, 0.1 * s, 0]);
+      break;
+    }
+    case 'flame': {
+      M(new THREE.TorusGeometry(0.3 * s, 0.06 * s, 6, 20), lam('#401810', { emissive: '#ff4010', emissiveIntensity: 0.6 }), null, [Math.PI / 2, 0, 0]);
+      for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2, f = M(Cone(0.09 * s, (0.4 + (i % 3) * 0.15) * s, 6), addM({ color: i % 2 ? '#ff6020' : '#ffd040', opacity: 0.9 }), [Math.cos(a) * 0.3 * s, 0.22 * s, Math.sin(a) * 0.3 * s]); f.userData.flick = Math.random() * 6; }
+      break;
+    }
+    case 'crystal': {
+      for (let i = 0; i < 7; i++) { const a = (i / 7) * Math.PI * 2, mid = i === 0; M(Oct(0.13 * s), shiny(i % 2 ? c : c2, 0.8), mid ? [0, 0.45 * s, 0] : [Math.cos(a) * 0.3 * s, 0.22 * s, Math.sin(a) * 0.3 * s], [Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4], mid ? [0.9, 3.2, 0.9] : [0.7, 2.2, 0.7]); }
+      break;
+    }
+    case 'gear': {
+      const gm = lam('#c89048', { emissive: '#ff9020', emissiveIntensity: 0.3 });
+      const ring = M(new THREE.TorusGeometry(0.3 * s, 0.07 * s, 6, 24), gm, [0, 0.1 * s, 0], [Math.PI / 2, 0, 0]);
+      for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; const t = new THREE.Mesh(Box(0.09 * s, 0.12 * s, 0.09 * s), gm); t.position.set(Math.cos(a) * 0.38 * s, Math.sin(a) * 0.38 * s, 0); t.rotation.z = a; ring.add(t); }
+      ring.userData.spin = 1.2;
+      const g2 = M(new THREE.TorusGeometry(0.16 * s, 0.05 * s, 6, 16), gm, [0.15 * s, 0.5 * s, 0], [0, Math.PI / 2, 0]); g2.userData.spinZ = -2.4;
+      M(Sph(0.08 * s, 8, 6), shiny(c2, 1), [0, 0.1 * s, 0]);
+      break;
+    }
+    case 'radiant': {
+      M(new THREE.TorusGeometry(0.34 * s, 0.035 * s, 6, 30), shiny('#fff0a0', 1), [0, 0.12 * s, 0], [Math.PI / 2, 0, 0]);
+      for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; M(Cone(0.04 * s, (i % 2 ? 0.35 : 0.6) * s, 4), shiny(i % 2 ? '#ffffff' : '#ffe080', 1), [Math.cos(a) * 0.34 * s, 0.3 * s, Math.sin(a) * 0.34 * s], [Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5]); }
+      break;
+    }
+    case 'mush': {
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2, r = 0.3 * s; M(Cyl(0.03 * s, 0.04 * s, 0.18 * s, 6), lam('#fff0d8'), [Math.cos(a) * r, 0.09 * s, Math.sin(a) * r]); const cap = M(Sph(0.12 * s, 10, 8, 0), lam(i % 2 ? c : c2, { emissive: i % 2 ? c : c2, emissiveIntensity: 0.35 }), [Math.cos(a) * r, 0.2 * s, Math.sin(a) * r], null, [1, 0.6, 1]); cap.userData.bob = i; }
+      M(new THREE.TorusGeometry(0.3 * s, 0.035 * s, 6, 20), lam('#78b048'), null, [Math.PI / 2, 0, 0]);
+      break;
+    }
+    case 'brokenhalo': {
+      for (let i = 0; i < 5; i++) { const seg = M(new THREE.TorusGeometry(0.42 * s, 0.035 * s, 6, 8, 0.9), shiny(c, 1), [0, 0.45 * s, 0], [Math.PI / 2 + 0.25, 0, i * 1.26 + Math.random() * 0.2]); seg.userData.spinZ = 0.5; }
+      break;
+    }
+    case 'spikes': {
+      for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2, h = (0.4 + (i % 3) * 0.2) * s; M(Cone(0.06 * s, h, 4), dark, [Math.cos(a) * 0.3 * s, h / 2, Math.sin(a) * 0.3 * s], [Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35]); }
+      M(new THREE.TorusGeometry(0.3 * s, 0.04 * s, 6, 20), shiny(c2, 0.9), [0, 0.04 * s, 0], [Math.PI / 2, 0, 0]);
+      break;
+    }
+    default: { // horns: 둥글게 휜 커다란 뿔 두 개 + 작은 뿔
+      const hm = lam('#2a1820', { emissive: c, emissiveIntensity: 0.25 });
+      for (const sd of [-1, 1]) {
+        let px = 0, py = 0, rr = 0.11 * s;
+        for (let k = 0; k < 7; k++) { const t = k / 6, seg = M(Cone(rr, 0.2 * s, 6), hm, [px * s, py * s, sd * (0.2 + t * 0.25) * s], [sd * (0.5 + t * 0.6), 0, -0.3 + t * 0.8]); seg.userData.horn = 1; px += 0.0 - t * 0.06; py += 0.13 - t * 0.02; rr *= 0.82; }
+        M(Sph(0.05 * s, 6, 4), shiny(c, 1), [-0.2 * s, 0.82 * s, sd * 0.48 * s]);
+      }
+      M(Oct(0.09 * s), shiny(c, 1), [0.18 * s, 0.05 * s, 0]);
+    }
   }
-  const band = new THREE.Mesh(new THREE.TorusGeometry(0.3 * sz * L, 0.04 * sz * L, 6, 20), lam('#c09040', { emissive: '#ff8020', emissiveIntensity: 0.5 })); band.rotation.x = Math.PI / 2; crown.add(band);
-  const gem = new THREE.Mesh(Oct(0.1 * sz * L), lam('#ff3050', { emissive: '#ff2040', emissiveIntensity: 1 })); gem.position.set(0.3 * sz * L, 0.08 * sz * L, 0); crown.add(gem);
-  e.crown = crown;
-  // 붉은 눈빛 (앞쪽 두 점)
-  for (const zz of [-0.14, 0.14]) { const ey = glowSp('#ff1030', 0.5 * sz * L, 0.95); ey.position.set(0.35 * sz * L, topH - 0.5 * sz * L, zz * sz * L); (e.tilt || e.root).add(ey); }
-  // 몸 테두리를 살짝 붉게
-  for (const m of e.mats || []) if (m.emissive) { m.emissive.set('#501020'); m.emissiveIntensity = 0.3; m.userData.em0 = { c: m.emissive.getHex(), i: 0.3 }; }
+  return g;
+}
+/** 주위를 도는 것 하나 */
+function orbitObj(kind, c, c2, s) {
+  const g = new THREE.Group(), M = (geo, mat, p, r, sc) => { const m = new THREE.Mesh(geo, mat); if (p) m.position.set(...p); if (r) m.rotation.set(...r); if (sc) m.scale.set(...sc); g.add(m); return m; };
+  let glowC = c;
+  switch (kind) {
+    case 'spore': M(Sph(0.12 * s, 10, 8), shiny('#d0ff80', 0.8)); glowC = '#c0ff70'; break;
+    case 'axe': M(Cyl(0.03 * s, 0.03 * s, 0.8 * s, 6), lam('#6a4028'), [0, 0, 0]); M(Box(0.3 * s, 0.24 * s, 0.04 * s), lam('#c8c8d0', { emissive: c, emissiveIntensity: 0.3 }), [0.12 * s, 0.28 * s, 0]); break;
+    case 'candle': M(Cyl(0.07 * s, 0.07 * s, 0.3 * s, 8), lam('#f0e8d0'), [0, 0, 0]); M(Cone(0.05 * s, 0.14 * s, 6), addM({ color: '#c060ff' }), [0, 0.22 * s, 0]); glowC = '#d080ff'; break;
+    case 'shard': case 'flake': M(Oct(0.16 * s), shiny(c, 0.8), null, null, kind === 'flake' ? [1, 1, 0.25] : [0.7, 1.8, 0.7]); break;
+    case 'fireball': M(Sph(0.16 * s, 10, 8), addM({ color: '#ffd040', opacity: 0.95 })); M(Sph(0.24 * s, 10, 8), addM({ color: '#ff5010', opacity: 0.5 })); glowC = '#ff6020'; break;
+    case 'blade': M(Box(0.05 * s, 0.75 * s, 0.12 * s), lam('#302838', { emissive: c, emissiveIntensity: 0.6 }), [0, 0, 0]); M(Box(0.06 * s, 0.05 * s, 0.32 * s), lam('#c03050'), [0, -0.3 * s, 0]); break;
+    case 'bubble': M(Sph(0.17 * s, 12, 8), addM({ color: c, opacity: 0.45 })); M(Sph(0.05 * s, 6, 4), addM({ color: '#ffffff', opacity: 0.9 }), [-0.06 * s, 0.07 * s, 0.1 * s]); break;
+    case 'coin': M(Cyl(0.18 * s, 0.18 * s, 0.04 * s, 16), lam('#f0c040', { emissive: '#ff9010', emissiveIntensity: 0.5 }), null, [Math.PI / 2, 0, 0]); glowC = '#ffd060'; break;
+    case 'bolt': M(Oct(0.16 * s), shiny('#fff060', 1), null, null, [0.6, 2.2, 0.6]); glowC = '#fff060'; break;
+    case 'rock': M(Ico(0.2 * s, 0), lam('#402018', { emissive: '#ff4010', emissiveIntensity: 0.7 })); glowC = '#ff5010'; break;
+    case 'star': M(Oct(0.16 * s), shiny(c2, 1), null, null, [1, 1.5, 0.45]); glowC = c2; break;
+    case 'pearl': M(Sph(0.15 * s, 12, 10), lam('#fff4f8', { emissive: '#ffd0e0', emissiveIntensity: 0.4 })); glowC = '#ffe0f0'; break;
+    case 'eye': M(Sph(0.18 * s, 12, 10), lam('#101830')); M(Sph(0.09 * s, 10, 8), shiny(c2, 1), [0.12 * s, 0, 0]); glowC = c2; break;
+    case 'wisp': M(Sph(0.14 * s, 10, 8), addM({ color: c, opacity: 0.85 })); M(Cone(0.12 * s, 0.4 * s, 8), addM({ color: c, opacity: 0.4 }), [0, 0.22 * s, 0]); break;
+    case 'feather': M(Sph(0.08 * s, 8, 6), shiny(c, 0.6), null, [0, 0, 0.5], [0.6, 3.2, 0.2]); break;
+    case 'gear': { const gm = lam('#c89048', { emissive: '#ff9020', emissiveIntensity: 0.3 }); const r = M(new THREE.TorusGeometry(0.16 * s, 0.05 * s, 6, 16), gm); for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2, t = new THREE.Mesh(Box(0.07 * s, 0.08 * s, 0.07 * s), gm); t.position.set(Math.cos(a) * 0.22 * s, Math.sin(a) * 0.22 * s, 0); r.add(t); } break; }
+    default: M(Oct(0.15 * s), shiny(c, 0.8));
+  }
+  const gl = glowSp(glowC, 0.55 * s, 0.45); g.add(gl);
+  return g;
+}
+/** 깃털 날개 한 쪽 (가장자리는 깃털처럼 들쭉날쭉) */
+function wingGeo(s) {
+  const sh = new THREE.Shape(); sh.moveTo(0, 0);
+  sh.bezierCurveTo(0.4 * s, 0.9 * s, 1.3 * s, 1.5 * s, 2.1 * s, 1.6 * s);
+  for (let i = 0; i < 6; i++) { const t = i / 6, x = 2.1 * s - t * 2.0 * s, y = 1.6 * s - t * 1.9 * s; sh.lineTo(x - 0.05 * s, y - 0.35 * s); sh.lineTo(x - 0.33 * s, y - 0.32 * s); }
+  sh.lineTo(0, 0);
+  const g = new THREE.ShapeGeometry(sh, 8);
+  const p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / (2.2 * s), p.getY(i) / (1.7 * s) * 0.5 + 0.5);
+  return g;
+}
+function dressBoss(e) {
+  const sz = e.def.size || 1, L = e.model ? 1 : 1 / sz, s = sz * L, B = bossLook(e.def.id);
+  e.elite = Math.max(e.elite || 1, 1.35);
+  e.look = B;
+  const fx = new THREE.Group(); S.dyn.add(fx); e.bossFx = fx; fx.position.copy(e.root.position);
+  const body = e.tilt || e.root, EL = e.elite;
+  // 실제 머리 꼭대기 (뼈대로 움직인 모습까지 정확히)
+  if (e.inner) { try { e.root.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(e.inner, true), k = e.root.scale.y || 1; if (Number.isFinite(bb.max.y)) e.topH = Math.min(9, Math.max(1.1, (bb.max.y - e.root.position.y) / k)); } catch { /* 모양만 */ } }
+  const topH = e.topH || 1.5;
+  { const cc = new THREE.Color(B.c), L = cc.r * 0.3 + cc.g * 0.59 + cc.b * 0.11; e.fxK = L > 0.65 ? 0.45 : L > 0.5 ? 0.7 : 1; }
+  // ── 바닥: 세 겹 룬 원 + 빛 원반 + 떠 있는 돌 조각 + 빛기둥 ──
+  const mk = (r, c, op, y) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(r * 2, r * 2), new THREE.MeshBasicMaterial({ map: runeTex(), color: c, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.y = y; fx.add(m); return m; };
+  e.rune1 = mk(3.0 * sz, B.c, 0.4, 0.06); e.rune2 = mk(2.0 * sz, B.c2, 0.3, 0.08); e.rune3 = mk(4.2 * sz, B.c, 0.15, 0.05);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(3.2 * sz, 40), new THREE.MeshBasicMaterial({ map: glowTex, color: B.aura || B.c, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false })); disc.rotation.x = -Math.PI / 2; disc.position.y = 0.04; fx.add(disc); e.disc = disc;
+  const dark = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#200818', transparent: true, opacity: 0.55, depthWrite: false })); dark.scale.setScalar(5.5 * sz); dark.position.y = 1.0 * sz; fx.add(dark); e.darkSp = dark;
+  const aura = glowSp(B.aura || B.c, 3.6 * sz, 0.2); aura.position.y = 0.9 * sz; fx.add(aura); e.redSp = aura;
+  const ringG = new THREE.Group(); fx.add(ringG); e.shards = ringG;
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2, r = 3.4 * sz, m = new THREE.Mesh(Oct(0.22 * sz), lam(i % 2 ? '#3a3040' : B.c, { emissive: B.c, emissiveIntensity: i % 2 ? 0.2 : 0.7 }));
+    m.scale.set(0.6, 1.6, 0.6); m.position.set(Math.cos(a) * r, 0.5 * sz, Math.sin(a) * r); m.userData.ph = a; ringG.add(m);
+  }
+  e.pillars = [];
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4, p = new THREE.Mesh(new THREE.CylinderGeometry(0.16 * sz, 0.3 * sz, 7 * sz, 10, 1, true), addM({ color: B.c, opacity: 0.12, map: beamTex }));
+    p.position.set(Math.cos(a) * 2.6 * sz, 3.5 * sz, Math.sin(a) * 2.6 * sz); fx.add(p); e.pillars.push(p);
+  }
+  // ── 등 뒤 후광 (카메라를 보고 떠 있음) ──
+  const back = [-Math.sin(YAW) * 0.9 * sz, -Math.cos(YAW) * 0.9 * sz];
+  const haloY = topH * EL * 0.62;
+  e.halos = [];
+  if (B.halo || B.wings3) {
+    const tex = B.halo === 'clock' ? clockTex() : runeTex();
+    const h1 = new THREE.Mesh(new THREE.PlaneGeometry(3.4 * sz, 3.4 * sz), addM({ map: tex, color: B.c2, opacity: 0.75 })); h1.position.set(back[0], haloY, back[1]); h1.rotation.y = YAW; fx.add(h1); e.halos.push([h1, B.halo === 'clock' ? 0.15 : 0.4]);
+    if (B.halo === 'sun' || B.halo === 'clock') { const h2 = new THREE.Mesh(new THREE.PlaneGeometry(5.6 * sz, 5.6 * sz), addM({ map: rayTex(), color: B.c, opacity: 0.55 })); h2.position.set(back[0] * 1.05, haloY, back[1] * 1.05); h2.rotation.y = YAW; fx.add(h2); e.halos.push([h2, -0.12]); }
+    if (B.halo === 'clock') { // 시곗바늘
+      for (const [len, sp] of [[1.1, 0.5], [0.75, 0.06]]) { const hand = new THREE.Mesh(new THREE.PlaneGeometry(0.08 * sz, len * sz), addM({ color: B.c2, opacity: 0.95 })); hand.geometry.translate(0, len * sz / 2, 0); hand.position.set(back[0] * 0.97, haloY, back[1] * 0.97); hand.rotation.y = YAW; fx.add(hand); e.halos.push([hand, -sp]); }
+    }
+  }
+  // ── 왕관 ──
+  const crown = bossCrown(B.crown, B.c, B.c2, s); crown.position.y = topH + 0.15 * s; body.add(crown); e.crown = crown;
+  // ── 날개 (뒤쪽 · 천천히 퍼덕) ──
+  e.wings = [];
+  if (B.wings) {
+    const geo = wingGeo(s * 1.2), pairs = B.wings3 ? 3 : 1;
+    for (let k = 0; k < pairs; k++) for (const sd of [-1, 1]) {
+      const w = new THREE.Mesh(geo, addM({ map: featherTex(), color: B.wings, opacity: 0.7 - k * 0.15 }));
+      const piv = new THREE.Group(); piv.position.set(-0.25 * s, topH * (0.62 - k * 0.14), sd * 0.18 * s); piv.add(w);
+      piv.userData = { sd, base: sd > 0 ? -Math.PI / 2 - 0.45 : Math.PI / 2 + 0.45, tilt: (k - 1) * 0.35 * (pairs > 1 ? 1 : 0) - 0.1, k };
+      w.scale.set(1 - k * 0.2, 1 - k * 0.2, 1); body.add(piv); e.wings.push(piv);
+    }
+  }
+  // ── 망토 ──
+  if (B.cape) {
+    const h = topH * 0.72, geo = new THREE.PlaneGeometry(0.85 * s, h, 4, 8);
+    const pos = geo.attributes.position; for (let i = 0; i < pos.count; i++) { const y = pos.getY(i), t = (h / 2 - y) / h; pos.setX(i, pos.getX(i) * (1 + t * 0.7)); pos.setZ(i, -Math.pow(t, 1.5) * 0.25 * s); }
+    geo.translate(0, -h / 2, 0); geo.computeVertexNormals();
+    const cape = new THREE.Mesh(geo, lam(B.cape, { side: THREE.DoubleSide, emissive: B.cape, emissiveIntensity: 0.15 }));
+    const piv = new THREE.Group(); piv.position.set(-0.22 * s, topH * 0.78, 0); piv.rotation.y = -Math.PI / 2; piv.add(cape);
+    const trim = new THREE.Mesh(new THREE.TorusGeometry(0.22 * s, 0.035 * s, 6, 16, Math.PI), lam('#e8b840', { emissive: '#ff9020', emissiveIntensity: 0.3 })); trim.rotation.set(Math.PI / 2, 0, 0); trim.position.y = 0.02; piv.add(trim);
+    body.add(piv); e.cape = piv; e.capeGeo = geo; e.capeBase = Float32Array.from(pos.array);
+  }
+  // ── 깃발 (족장) ──
+  if (B.banner) for (const sd of [-1, 1]) {
+    const pole = new THREE.Mesh(Cyl(0.03 * s, 0.03 * s, 1.6 * s, 6), lam('#5a3820')); pole.position.set(-0.3 * s, topH * 0.9, sd * 0.3 * s); pole.rotation.x = sd * 0.25; body.add(pole);
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(0.5 * s, 0.7 * s), lam(B.banner, { side: THREE.DoubleSide })); fl.position.set(-0.3 * s, topH * 0.9 + 0.5 * s, sd * (0.3 * s + 0.2 * s)); fl.rotation.set(sd * 0.25, Math.PI / 2, 0); body.add(fl); (e.flags = e.flags || []).push(fl);
+  }
+  // ── 주위를 도는 것 ──
+  const orb = new THREE.Group(); orb.position.y = topH * EL * 0.55; fx.add(orb); e.orb = orb;
+  const n = B.orbit === 'gear' || B.orbit === 'eye' ? 4 : 6;
+  for (let i = 0; i < n; i++) { const o = orbitObj(B.orbit, B.c, B.c2, sz); const a = (i / n) * Math.PI * 2; o.position.set(Math.cos(a) * 2.2 * sz, 0, Math.sin(a) * 2.2 * sz); o.userData.ph = a; orb.add(o); }
+  // ── 눈빛 ──
+  if (e.hero) for (const zz of [-0.1, 0.1]) { const ey = glowSp(B.c2 === '#ffffff' ? B.c : B.c2, 0.25 * s, 0.9); ey.position.set(0.3 * s, topH * 0.86, zz * s); body.add(ey); }
+  // 몸 테두리를 그 보스 빛깔로
+  for (const m of e.mats || []) if (m.emissive) { m.emissive.set(B.c).multiplyScalar(0.35); m.emissiveIntensity = 0.35; m.userData.em0 = { c: m.emissive.getHex(), i: 0.35 }; }
   e.emberT = 0;
 }
 /** 동료 발밑의 빛나는 마법진 (나는 금빛, 동료는 보랏빛) */
@@ -1100,22 +1318,58 @@ function footCircle(e, me) {
   glow.rotation.x = -Math.PI / 2; glow.position.y = 0.01; g.add(glow);
   e.root.add(g); e.foot = { g, disc, glow };
 }
+const BFX = {
+  ember: ['#ff5020', '#ffa040', 1, 'up'], spore: ['#c0ff70', '#fff0a0', 0.6, 'float'], smoke: ['#402858', '#7040a0', 0.5, 'smoke'], spark: ['#a0f0ff', '#ffffff', 1.4, 'up'],
+  snow: ['#ffffff', '#c8f0ff', 0.8, 'fall'], bubble: ['#a0f0ff', '#e0ffff', 0.6, 'float'], gold: ['#ffd040', '#fff0a0', 0.9, 'up'], petal: ['#ffb0e0', '#fff0ff', 0.7, 'fall'],
+  wisp: ['#70f0c0', '#c0fff0', 0.7, 'float'], feather: ['#d8b0ff', '#ffffff', 0.6, 'fall'], star: ['#c0a0ff', '#ffffff', 1.0, 'float'],
+};
 function bossAnim(dt, now) {
   for (const e of S.players.values()) if (e.foot) { e.foot.disc.rotation.z += dt * 0.5; e.foot.glow.material.opacity = 0.35 + Math.sin(now * 2.5) * 0.12; e.foot.g.visible = !(e.d && e.d.dead); }
   for (const e of S.mobs.values()) {
     if (!e.bossFx) continue;
+    const B = e.look || bossLook(e.def.id), sz = e.def.size || 1;
     e.bossFx.position.copy(e.root.position);
-    e.rune1.rotation.z += dt * 0.6; e.rune2.rotation.z -= dt * 1.1;
-    const enr = e.hp / Math.max(1, e.mhp) < 0.3;
-    const pulse = 0.5 + Math.sin(now * (enr ? 7 : 3)) * 0.25;
-    e.rune1.material.opacity = 0.45 + pulse * 0.4; e.redSp.material.opacity = (enr ? 0.5 : 0.25) + pulse * 0.2;
+    const hpf = e.hp / Math.max(1, e.mhp), enr = hpf < 0.33, ph2 = hpf < 0.66, sp = enr ? 2.2 : ph2 ? 1.5 : 1;
+    // 힘이 빠질수록 붉게 타오름
+    const tint = enr ? '#ff2040' : B.c;
+    e.rune1.rotation.z += dt * 0.5 * sp; e.rune2.rotation.z -= dt * 0.9 * sp; e.rune3.rotation.z += dt * 0.2 * sp;
+    const pulse = 0.5 + Math.sin(now * (enr ? 7 : 2.5)) * 0.25;
+    e.rune1.material.color.set(tint); e.rune3.material.color.set(tint);
+    const K = enr ? 1 : (e.fxK || 1);
+    e.rune1.material.opacity = (0.22 + pulse * 0.25) * K; e.rune3.material.opacity = (ph2 ? 0.14 + pulse * 0.15 : 0.1) * K; e.rune2.material.opacity = 0.3 * K;
+    e.redSp.material.opacity = ((enr ? 0.35 : 0.14) + pulse * 0.12) * K; if (enr) e.redSp.material.color.set('#ff3040');
+    e.disc.material.opacity = (0.1 + pulse * 0.1) * K;
     e.darkSp.material.rotation += dt * 0.3;
-    if (e.crown) { e.crown.rotation.y += dt * 0.8; e.crown.position.y += Math.sin(now * 2) * 0.002; }
+    e.shards.rotation.y += dt * 0.25 * sp;
+    for (const m of e.shards.children) { m.position.y = (0.6 + Math.sin(now * 1.8 + m.userData.ph * 3) * 0.25) * sz; m.rotation.y += dt * 1.5; }
+    e.pillars.forEach((p, i) => { p.material.opacity = ((ph2 ? 0.22 : 0.12) + Math.sin(now * 2 + i) * 0.05) * K; p.material.color.set(tint); });
+    for (const [h, v] of e.halos) h.rotation.z += dt * v * sp;
+    if (e.crown) {
+      e.crown.position.y = (e.topH || 1.5) + 0.15 * sz + Math.sin(now * 1.6) * 0.03 * sz;
+      e.crown.traverse((o) => { if (o.userData.spin) o.rotation.y += dt * o.userData.spin; if (o.userData.spinZ) o.rotation.z += dt * o.userData.spinZ; if (o.userData.flick !== undefined) o.scale.y = 0.8 + Math.sin(now * 12 + o.userData.flick) * 0.25; if (o.userData.bob !== undefined) o.position.y = (0.2 + Math.sin(now * 3 + o.userData.bob) * 0.03) * sz; });
+    }
+    for (const w of e.wings) { const U = w.userData, f = Math.sin(now * (enr ? 4 : 2.2) + U.k * 0.6) * 0.28; w.rotation.set(U.tilt + f * 0.3, U.base + U.sd * f, 0); }
+    if (e.cape) { // 바람에 펄럭이는 망토
+      const pos = e.capeGeo.attributes.position, b = e.capeBase;
+      for (let i = 0; i < pos.count; i++) { const y = b[i * 3 + 1], x = b[i * 3], t = -y / ((e.topH || 1.5) * 0.72); pos.setZ(i, b[i * 3 + 2] - Math.sin(now * 3 + t * 4 + x * 3) * 0.08 * t * sz - (e.mv ? 0.25 * t * sz : 0)); }
+      pos.needsUpdate = true;
+    }
+    if (e.flags) for (const fl of e.flags) fl.rotation.z = Math.sin(now * 4 + fl.position.z) * 0.15;
+    e.orb.rotation.y += dt * 0.7 * sp;
+    e.orb.position.y = (e.topH || 1.5) * (e.elite || 1) * 0.55 + Math.sin(now * 1.3) * 0.15;
+    for (const o of e.orb.children) { o.position.y = Math.sin(now * 2 + o.userData.ph * 2) * 0.3 * sz; o.rotation.y += dt * 2; o.rotation.x = Math.sin(now + o.userData.ph) * 0.4; }
+    // 날리는 것
     e.emberT -= dt;
     if (e.emberT <= 0) {
-      e.emberT = enr ? 0.03 : 0.08;
-      const p = e.root.position, a = Math.random() * 6.28, r = Math.random() * 1.6 * (e.def.size || 1);
-      particle(p.x + Math.cos(a) * r, 0.2, p.z + Math.sin(a) * r, Math.random() < 0.5 ? '#ff5020' : '#ffa040', { vy: 1.5 + Math.random() * 2, grav: -0.6, life: 1.2, size: 0.25 });
+      const P = BFX[B.fx] || BFX.ember;
+      e.emberT = (enr ? 0.025 : 0.06) / P[2];
+      const p = e.root.position, a = Math.random() * 6.28, r = Math.random() * 2.4 * sz, col = Math.random() < 0.5 ? P[0] : P[1];
+      const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
+      if (P[3] === 'fall') particle(x, 4 + Math.random() * 2, z, col, { vx: (Math.random() - 0.5) * 0.8, vy: -0.8, grav: 0.2, life: 2.2, size: 0.28 });
+      else if (P[3] === 'float') particle(x, 0.3 + Math.random() * 1.5, z, col, { vy: 0.5 + Math.random() * 0.6, grav: -0.1, life: 2.0, size: 0.3 });
+      else if (P[3] === 'smoke') particle(x, 0.2, z, col, { vy: 0.8, grav: -0.2, life: 1.8, size: 0.7 });
+      else particle(x, 0.2, z, col, { vy: 1.5 + Math.random() * 2, grav: -0.6, life: 1.2, size: 0.25 });
+      if (enr && Math.random() < 0.3) particle(p.x + Math.cos(a) * 3.2 * sz, 0.2, p.z + Math.sin(a) * 3.2 * sz, '#ff3020', { vy: 3, grav: -0.5, life: 0.9, size: 0.35 });
     }
   }
 }
@@ -2555,7 +2809,7 @@ function frame() {
   S.beams = S.beams.filter((b) => { b.t += dt; if (b.t >= b.life) { S.dyn.remove(b.obj); b.obj.geometry.dispose(); b.obj.material.dispose(); return false; } b.obj.material.opacity = 1 - b.t / b.life; return true; });
   // 카메라
   const me = S.players.get(S.meId);
-  if (me) S.camTarget.lerp(tmpV.set(me.x, 0, me.y), Math.min(1, dt * 8));
+  if (window.__camAt) S.camTarget.set(window.__camAt[0], 0, window.__camAt[1]); else if (me) S.camTarget.lerp(tmpV.set(me.x, 0, me.y), Math.min(1, dt * 8));
   const dist = CAM_DIST * S.zoom;
   const off = new THREE.Vector3(Math.sin(YAW) * Math.cos(PITCH), Math.sin(PITCH), Math.cos(YAW) * Math.cos(PITCH)).multiplyScalar(dist);
   S.shake = Math.max(0, S.shake - dt * 1.6);
@@ -2675,7 +2929,7 @@ function drawOverlay(dt) {
     const H = S.houses && S.houses.get(pl.i);
     const [dx, dz] = { E: [pl.x1, pl.cy], W: [pl.x0, pl.cy], N: [pl.cx, pl.y0], S: [pl.cx, pl.y1] }[pl.door];
     const [sx, sy, sz] = project(dx, 3.0, dz); if (sz > 1) continue;
-    const txt = H ? `🏠 ${H.name}의 집` : '빈 집터';
+    const pr = S.cat.housePrice && S.cat.housePrice[S.zoneId], txt = H ? `🏠 ${H.name}` : `🪧 빈 집 · 🪙${(pr || 0).toLocaleString()}`;
     g.font = H ? '14px Jua, sans-serif' : '12px Jua, sans-serif'; g.lineWidth = 4; g.strokeStyle = '#2a1a10'; g.strokeText(txt, sx, sy); g.fillStyle = H ? (H.me ? '#ffe070' : '#ffe8d0') : '#b0a898'; g.fillText(txt, sx, sy);
   }
   // 채집물 이름 (가까운 것만, 숙련도가 모자라면 회색 + 자물쇠)
@@ -2943,4 +3197,4 @@ function houseUpdate(v) {
   }
   for (const [i, H] of S.houses) if (!live.has(i)) { S.dyn.remove(H.grp); S.houses.delete(i); }
 }
-window.World3D = { get _S() { return S; }, previewSpin: (v) => { PV.spin = v; }, init, update, setZone, preview, groundPoint, moveDir, setLocal, setTarget, screenOf, effect, bossIntro, setGfx, GFX_MODES, get gfx() { return S.gfx; }, get ready() { return S.ready; }, get zoneId() { return S.zoneId; }, _S: S };
+window.World3D = { bossTitle: (k) => (BOSS_LOOK[k] || {}).t || '', get _S() { return S; }, previewSpin: (v) => { PV.spin = v; }, init, update, setZone, preview, groundPoint, moveDir, setLocal, setTarget, screenOf, effect, bossIntro, setGfx, GFX_MODES, get gfx() { return S.gfx; }, get ready() { return S.ready; }, get zoneId() { return S.zoneId; }, _S: S };

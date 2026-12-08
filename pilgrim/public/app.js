@@ -610,7 +610,7 @@ function renderHud() {
   } else if (mh) mh.remove();
   // 보스
   const bb = $('#bossbar');
-  if (v.boss) { bb.classList.remove('hidden'); bb.innerHTML = `<div class="bn">👑 Lv.${v.boss.lv} ${esc(v.boss.n)}${v.boss.g === 'd' ? ' <span class="bguard">🥁 북이 지켜 주는 중 · 북을 부수세요!</span>' : v.boss.g === 'f' ? ' <span class="bguard">💎 수정 갑옷 · 등 뒤를 노리세요!</span>' : ''}</div>${gbar('', v.boss.hp, v.boss.mhp)}${v.boss.sh ? `<div class="bshield">🔮 보호막 ${v.boss.sh.toLocaleString()} (마법 ×2)</div>` : ''}<div class="btraits">${(app.cat.mobs[v.boss.k]?.traits || []).map((k) => { const T = app.cat.bossTraits[k]; const st = k === 'frenzy' && v.boss.fr ? ` +${v.boss.fr * 10}%` : k === 'ward' && v.boss.wd ? (v.boss.wd === 'p' ? ' · 지금 물리 보호' : ' · 지금 마법 보호') : ''; return `<span class="btrait ${(k === 'frenzy' && v.boss.fr) || (k === 'ward' && v.boss.wd) || (k === 'shieldcycle' && v.boss.sh) ? 'on' : ''}" title="${esc(T.desc)}">${T.icon} ${T.name}${st}</span>`; }).join('')}</div>`; }
+  if (v.boss) { bb.classList.remove('hidden'); bb.innerHTML = `<div class="bn">👑 Lv.${v.boss.lv} ${esc(v.boss.n)}${window.World3D?.bossTitle?.(v.boss.k) ? ` <span class="btitle">— ${esc(window.World3D.bossTitle(v.boss.k))} —</span>` : ''}${v.boss.g === 'd' ? ' <span class="bguard">🥁 북이 지켜 주는 중 · 북을 부수세요!</span>' : v.boss.g === 'f' ? ' <span class="bguard">💎 수정 갑옷 · 등 뒤를 노리세요!</span>' : ''}</div>${gbar('', v.boss.hp, v.boss.mhp)}${v.boss.sh ? `<div class="bshield">🔮 보호막 ${v.boss.sh.toLocaleString()} (마법 ×2)</div>` : ''}<div class="btraits">${(app.cat.mobs[v.boss.k]?.traits || []).map((k) => { const T = app.cat.bossTraits[k]; const st = k === 'frenzy' && v.boss.fr ? ` +${v.boss.fr * 10}%` : k === 'ward' && v.boss.wd ? (v.boss.wd === 'p' ? ' · 지금 물리 보호' : ' · 지금 마법 보호') : ''; return `<span class="btrait ${(k === 'frenzy' && v.boss.fr) || (k === 'ward' && v.boss.wd) || (k === 'shieldcycle' && v.boss.sh) ? 'on' : ''}" title="${esc(T.desc)}">${T.icon} ${T.name}${st}</span>`; }).join('')}</div>`; }
   else bb.classList.add('hidden');
   // 핫바 쿨타임
   const slots = document.querySelectorAll('#hotbar .slot');
@@ -760,7 +760,7 @@ function drawZoneMap(cv, span) {
   }
   if (map.town) for (const n of npcsHere()) { const [x, y] = P(n.x, n.y); g.fillText(({ shop: '💰', master: '🎓', warp: '✨', story: '💬', style: '👗', craft: '⚒', bank: '📦', quest: '📋', medal: '🎖', play: '🎲' }[n.role] || '•'), x, y); }
   if (app.v.tev) for (const [, k, tx, ty, c] of app.v.tev.pts) if (k === 'balloon') { const [x, y] = P(tx, ty); g.fillStyle = c; g.beginPath(); g.arc(x, y, 2.5, 0, 7); g.fill(); }
-  if (map.plots && app.sheet && app.sheet.plot >= 0) { const pl = map.plots[app.sheet.plot], [x0, y0] = P(pl.x0, pl.y0), [x1, y1] = P(pl.x1, pl.y1); g.strokeStyle = '#ffe070'; g.lineWidth = 1.5; g.strokeRect(x0, y0, x1 - x0, y1 - y0); g.font = '10px sans-serif'; g.textAlign = 'center'; g.fillText('🏠', (x0 + x1) / 2, (y0 + y1) / 2 + 4); }
+  if (map.plots) for (const pl of map.plots) { const [x0, y0] = P(pl.x0, pl.y0), [x1, y1] = P(pl.x1, pl.y1), own = houseOwned(pl.i); g.strokeStyle = own ? '#ffe070' : 'rgba(176,168,152,0.8)'; g.lineWidth = own ? 1.5 : 1; g.strokeRect(x0, y0, x1 - x0, y1 - y0); if (own) { g.font = '10px sans-serif'; g.textAlign = 'center'; g.fillStyle = '#ffe070'; g.fillText('🏠', (x0 + x1) / 2, (y0 + y1) / 2 + 4); } }
   for (const d of app.v.dr) { const [x, y] = P(d[1], d[2]); g.fillStyle = d[3] >= 0 ? app.cat.rarity[d[3]].color : '#f88'; g.fillRect(x - 1.5, y - 1.5, 3, 3); }
   for (const m of app.v.ms) {
     const [x, y] = P(m[2], m[3]);
@@ -783,7 +783,7 @@ function drawMinimap() {
   drawZoneMap($('#minimap'), 110);
   const zc = app.wins.map && app.wins.map.querySelector('#zonemap');
   if (zc && !(app.zmAt > performance.now() - 250)) { app.zmAt = performance.now(); drawZoneMap(zc); }
-  if (app.wins.house) { const h = atHomeNow(); if (h !== app.wasHome) { app.wasHome = h; renderWin('house'); } }
+  if (app.wins.house) { const h = atHomeNow() + '|' + (plotHere(4)?.i ?? -1); if (h !== app.wasHome) { app.wasHome = h; renderWin('house'); } }
 }
 
 // ───────────── 창 ─────────────
@@ -821,6 +821,7 @@ function renderWin(k) {
   const w = app.wins[k];
   if (!w) return;
   const body = w.querySelector('.wb');
+  if (k === 'house' && document.activeElement && document.activeElement.id === 'hnick') return; // 집 이름 쓰는 중에는 그대로
   const fn = { char: winChar, inv: winInv, skill: winSkill, quest: winQuest, map: winMap, menu: winMenu, shop: winShop, master: winMaster, warp: winWarp, story: winStory, style: winStyle, trade: winTrade, emote: winEmote, craft: winCraft, house: winHouse, bank: winBank, task: winTask, medal: winMedal, play: winPlay }[k];
   const sc = body.scrollTop;
   body.innerHTML = fn();
@@ -859,8 +860,8 @@ function bindTips(root) {
       const [kind, id] = el.dataset.tip.split(':');
       let html = '';
       if (kind === 'skill') html = skillTip(id);
-      else if (kind === 'item') { const tr = app.sheet.trade; const it = app.sheet.inv.find((x) => x.uid === id) || Object.values(app.sheet.equip).find((x) => x && x.uid === id) || tr?.theirs.find((x) => x.uid === id) || (app.sheet.shop || []).find((x) => x.uid === id) || (app.sheet.bank || []).find((x) => x && x.uid === id); const inBank = 'bank' in el.dataset, inShop = (app.sheet.shop || []).includes(it);
-        if (it) html = itemTip(it, !Object.values(app.sheet.equip).includes(it)) + (inBank ? '<div class="hint">클릭: 가방으로 꺼내기</div>' : inShop ? '' : app.wins.bank && app.sheet.inv.includes(it) ? '<div class="hint">클릭: 창고에 넣기</div>' : tr ? '<div class="hint">클릭: 교환에 올리기 / 내리기</div>' : app.wins.shop ? '<div class="hint">클릭: 착용 · 우클릭: 팔기</div>' : '<div class="hint">클릭: 착용 / 벗기 · 우클릭: 버리기</div>'); }
+      else if (kind === 'item') { const tr = app.sheet.trade; const it = app.sheet.inv.find((x) => x.uid === id) || Object.values(app.sheet.equip).find((x) => x && x.uid === id) || tr?.theirs.find((x) => x.uid === id) || (app.sheet.shop || []).find((x) => x.uid === id) || (app.sheet.bank || []).find((x) => x && x.uid === id) || (app.sheet.hcur?.bank || []).find((x) => x && x.uid === id); const inBank = 'bank' in el.dataset || 'hbank' in el.dataset, inShop = (app.sheet.shop || []).includes(it);
+        if (it) html = itemTip(it, !Object.values(app.sheet.equip).includes(it)) + (inBank ? '<div class="hint">클릭: 가방으로 꺼내기</div>' : inShop ? '' : (app.wins.bank || (app.wins.house && app.sheet.hcur)) && app.sheet.inv.includes(it) ? `<div class="hint">클릭: ${app.wins.bank ? '' : '집 '}창고에 넣기</div>` : tr ? '<div class="hint">클릭: 교환에 올리기 / 내리기</div>' : app.wins.shop ? '<div class="hint">클릭: 착용 · 우클릭: 팔기</div>' : '<div class="hint">클릭: 착용 / 벗기 · 우클릭: 버리기</div>'); }
       else if (kind === 'pot') { const list = Object.values(app.cat.potions).filter((p) => p.kind === id && app.sheet.pots[p.id] > 0).sort((a, b) => b.rk - a.rk); html = list.length ? list.map((p) => `<div class="tn">${p.icon} ${p.name} × ${app.sheet.pots[p.id]}</div><div class="hint">${p.desc}</div>`).join('') + '<div class="hint">좋은 물약부터 먼저 써요</div>' : '<div>물약이 없어요. 마을 상인에게서 사세요.</div>'; }
       else if (kind === 'stat') html = `<div class="tn">${app.cat.statNames[id]}</div><div>${app.cat.statDesc[id]}</div>`;
       showTip(html, e);
@@ -903,7 +904,7 @@ function winInv() {
   }
   return `<div class="money"><span>🪙 ${s.silver.toLocaleString()} 실버</span><span data-tip="pot:hp">${bestPot('hp').icon} ${potCount('hp')}</span><span data-tip="pot:sp">${bestPot('sp').icon} ${potCount('sp')}</span><span title="별조각: 장비 강화 재료">💠 ${s.shards}</span><span title="이벤트 코인">🎟 ${s.evc}</span><span title="훈장: 의뢰 · 이벤트 보스 보상, 훈장 상인에게서 써요">🎖 ${s.medals || 0}</span><span class="hint">${s.inv.length}/${s.bag || app.cat.consts.invMax}</span></div><div class="potrow">${Object.values(app.cat.potions).filter((p) => s.pots[p.id] > 0).sort((a, b) => a.kind.localeCompare(b.kind) || a.rk - b.rk).map((p) => `<button class="potb" data-usepot="${p.id}" title="${esc(p.name)} — ${esc(p.desc)} (눌러서 마시기)">${p.icon}<i>${p.size === 'l' ? '大' : p.size === 'm' ? '中' : p.size === 'x' ? '✦' : '小'}</i><b>${s.pots[p.id]}</b></button>`).join('') || '<span class="hint">물약이 없어요</span>'}</div>
     <div class="inv" style="margin-top:8px">${cells.join('')}</div>
-    <p class="hint">${app.wins.bank ? '창고가 열려 있어요: 아이템을 누르면 창고에 맡겨요.' : `아이템을 누르면 착용해요. ${app.wins.shop ? '상점이 열려 있으면 우클릭으로 팔 수 있어요.' : '우클릭하면 버려요.'}`}</p>`;
+    <p class="hint">${app.wins.house && app.sheet.hcur ? '집 창고가 열려 있어요: 아이템을 누르면 집 창고에 넣어요.' : app.wins.bank ? '창고가 열려 있어요: 아이템을 누르면 창고에 맡겨요.' : `아이템을 누르면 착용해요. ${app.wins.shop ? '상점이 열려 있으면 우클릭으로 팔 수 있어요.' : '우클릭하면 버려요.'}`}</p>`;
 }
 function winSkill() {
   const s = app.sheet;
@@ -1064,15 +1065,38 @@ function scrollBtn(it) {
   return sc ? `<button class="small" data-enh="${it.uid}" data-scr="${sc.id}" title="${esc(sc.desc)}">📃 주문서 (${s.cons[sc.id]})</button>` : '';
 }
 // ───────── 🏠 내 집 (가구 꾸미기 · 펫 돌보기) ─────────
-function myPlot() { const s = app.sheet, map = app.cat.maps[app.v?.z]; return map && map.plots && s.plot >= 0 ? map.plots[s.plot] : null; }
-function atHomeNow() { const pl = myPlot(), me = app.local || app.v?.me; return !!(pl && me && me.x > pl.x0 && me.x < pl.x1 && me.y > pl.y0 && me.y < pl.y1); }
+/** 지금 서 있는 집터 (산 집이면 owned) */
+function plotHere(pad = 0) {
+  const map = app.cat.maps[app.v?.z], me = app.local || app.v?.me;
+  if (!map || !map.plots || !me) return null;
+  return map.plots.find((pl) => me.x > pl.x0 - pad && me.x < pl.x1 + pad && me.y > pl.y0 - pad && me.y < pl.y1 + pad) || null;
+}
+const houseOwned = (i) => (app.v?.hs || []).some((h) => h[0] === i);
+/** 집 안에 있으면 그 집 번호 (화면 위치로 바로 판단) */
+function atHomeNow() { const pl = plotHere(); return pl && houseOwned(pl.i) ? pl.i : -1; }
 function winHouse() {
-  const s = app.sheet, C = app.cat, town = C.maps[app.v.z]?.town, home = atHomeNow();
-  const F = C.furn, furn = s.furn || {}, house = s.house || [], tr = s.treats || {};
-  const hasBowl = house.some(([f]) => F[f]?.m === 'bowl');
-  let h = `<p class="hint">${s.plot < 0 ? '주택가 집터가 모두 찼어요 (8채). 누가 나가면 내 집이 생겨요.' : `마을마다 남쪽 주택가에 <b>내 집</b>이 있어요 (어느 마을이든 같은 집). 가구는 작업대에서 지역 재료로 만들거나 제작 장인에게서 사요.`}</p>`;
-  if (town && s.plot >= 0) h += `<div style="display:flex;gap:6px;align-items:center">${home ? '<b style="color:#ffe070">🏠 지금 내 집 안이에요</b>' : `<button class="small primary" data-gohome>🏠 내 집으로 가기</button>`}</div>`;
-  else if (!town) h += '<p class="hint"><b>마을에 있을 때 집에 갈 수 있어요.</b></p>';
+  const s = app.sheet, C = app.cat, z = app.v.z, map = C.maps[z], town = map?.town;
+  const F = C.furn, furn = s.furn || {}, tr = s.treats || {}, houses = s.houses || [];
+  const cur = atHomeNow() >= 0 ? s.hcur : null, home = !!cur, items = cur ? cur.items : [];
+  const hasBowl = items.some(([f]) => F[f]?.m === 'bowl');
+  let h = `<p class="hint">마을마다 남쪽 주택가에 집터가 8곳 있어요. 마음에 드는 곳을 사면 <b>우리 모두의 집</b>이 돼요 — 누구나 꾸미고, 펫 밥을 주고, <b>집 창고</b>를 같이 써요.</p>`;
+  // 지금 선 곳: 빈 집터면 사기
+  const near = town ? plotHere(4) : null;
+  if (near && !houseOwned(near.i)) {
+    const price = C.housePrice[z] || 5000;
+    h += `<div class="shop-item"><span class="ic">🪧</span><span class="nm"><b>${esc(C.zones[z].name)} ${near.i + 1}번 집터</b> <span class="hint">빈 집 · 사면 다 함께 써요</span></span><button class="small primary" data-hbuy="${near.i}" ${s.silver < price ? 'disabled' : ''}>🪙 ${price.toLocaleString()} 사기</button></div>`;
+  } else if (town && !home) h += `<p class="hint">🪧 빈 집터 앞에 가서 이 창을 열면 살 수 있어요. 미니맵의 <b style="color:#b0a898">회색 네모</b>가 빈 집터예요.</p>`;
+  // 우리 집 목록
+  h += `<h3>🏡 우리 집 ${houses.length}채</h3>`;
+  h += houses.length ? houses.map((H) => `<div class="shop-item"><span class="ic">🏠</span><span class="nm"><b>${esc(H.nick || `${H.byName}네 집`)}</b> <span class="hint">${esc(C.zones[H.z].name)} ${H.i + 1}번 · 가구 ${H.n} · 창고 ${H.b}/${C.hbankMax}</span></span>${s.hin === H.k ? '<b class="hint" style="color:#ffe070">지금 여기</b>' : `<button class="small" data-gohome="${H.k}" ${H.z > s.maxZone ? 'disabled title="아직 못 가 본 마을"' : ''}>가기</button>`}</div>`).join('') : '<p class="hint">아직 산 집이 없어요.</p>';
+  if (cur) {
+    h += `<h3>🏠 ${esc(cur.nick || `${cur.byName}네 집`)} <span class="hint">(지금 이 집 안)</span></h3>`;
+    h += `<div style="display:flex;gap:6px;align-items:center"><input id="hnick" maxlength="12" placeholder="집 이름 (12자)" value="${esc(cur.nick)}" style="flex:1;min-width:0;padding:4px 8px"><button class="small" data-hname style="flex:none;white-space:nowrap">✏️ 이름 짓기</button></div>`;
+    // 집 창고
+    const bank = cur.bank || [], cells = [];
+    for (let i = 0; i < C.hbankMax; i++) { const it = bank[i]; cells.push(it ? `<div class="cell r${it.rarity}" data-hbank="${it.uid}" data-tip="item:${it.uid}">${it.icon}</div>` : '<div class="cell"></div>'); }
+    h += `<h3>📦 집 창고 ${bank.length}/${C.hbankMax} <span class="hint">(같이 써요: 칸을 누르면 꺼내고, 가방(I)에서 누르면 넣어요)</span></h3><div class="inv">${cells.join('')}</div>`;
+  }
   // 펫
   const P = s.pet;
   h += '<h3>🐾 내 펫</h3>';
@@ -1082,20 +1106,25 @@ function winHouse() {
     const fmt = (v) => (P.st === 'crit' ? `+${v}` : P.st === 'cdr' || P.st === 'dmgRed' ? `-${(v * 100).toFixed(1)}%` : P.st === 'regen' ? `+${(v * 100).toFixed(2)}%/초` : `+${(v * 100).toFixed(1)}%`);
     h += `<div class="shop-item"><span class="ic">🐾</span><span class="nm"><b>${esc(pn)}</b> 친밀도 Lv.${P.lv}/${C.petMax}${P.need ? ` <span class="hint">(${P.xp}/${P.need})</span>` : ' <span class="hint">(최고!)</span>'}<br><span class="hint">능력: <b>${esc(stn)} ${fmt(P.v)}</b>${P.fed ? ` · 🍽 배불러요! 30분 동안 ${fmt(P.st === 'crit' ? Math.round(P.v * 5) / 10 : P.v * 0.5)} 더` : ' · 밥을 주면 30분 동안 1.5배'}</span></span></div>`;
     const ts = Object.keys(tr).filter((k) => tr[k] > 0 && C.treats[k]);
-    h += `<p class="hint">${!home ? '펫 밥은 <b>내 집 안</b>에서 줄 수 있어요.' : !hasBowl ? '<b>집에 🥣 펫 밥그릇을 먼저 놓아 주세요.</b>' : '간식을 골라 먹여 주세요. 친밀도가 오르면 능력치도 커져요!'} 간식은 지역 재료로 만들거나(작업대 🧺 지역 특산) 상인·제작 장인에게서 기본 사료를 사요.</p>`;
+    h += `<p class="hint">${!home ? '펫 밥은 <b>우리 집 안</b>에서 줄 수 있어요.' : !hasBowl ? '<b>이 집에 🥣 펫 밥그릇을 먼저 놓아 주세요.</b>' : '간식을 골라 먹여 주세요. 친밀도가 오르면 능력치도 커져요!'} 간식은 지역 재료로 만들거나(작업대 🧺 지역 특산) 상인·제작 장인에게서 기본 사료를 사요.</p>`;
     h += ts.length ? `<div class="mats">${ts.map((k) => `<button class="small" data-feed="${k}" ${home && hasBowl ? '' : 'disabled'} title="친밀도 +${C.treats[k].xp}">${C.treats[k].icon} ${esc(C.treats[k].name)} ×${tr[k]}</button>`).join('')}</div>` : '<p class="hint">간식이 없어요.</p>';
   }
   // 가구
   const own = Object.keys(furn).filter((k) => furn[k] > 0 && F[k]);
   h += `<h3>🪑 가진 가구 <span class="hint">(놓기: 내가 선 자리에 놓여요)</span></h3>`;
   h += own.length ? `<div class="mats">${own.map((k) => `<span class="mat">${esc(F[k].name)} ×${furn[k]} <button class="small" data-fplace="${k}" ${home ? '' : 'disabled'}>놓기</button></span>`).join('')}</div>` : '<p class="hint">가구가 없어요.</p>';
-  h += `<h3>🏠 놓은 가구 ${house.length}/60 <span class="hint">(📍 여기로: 내가 선 자리로 옮겨요)</span></h3>`;
-  h += house.length ? house.map(([k, , , r], i) => `<div class="shop-item"><span class="nm">${esc(F[k]?.name || k)}</span><button class="small" data-frot="${i}" data-r="${((r || 0) + 1) & 7}" ${home ? '' : 'disabled'}>↻ 돌리기</button><button class="small" data-fhere="${i}" ${home ? '' : 'disabled'}>📍 여기로</button><button class="small" data-ftake="${i}" ${home ? '' : 'disabled'}>치우기</button></div>`).join('') : '<p class="hint">아직 놓은 가구가 없어요.</p>';
+  if (cur) {
+    h += `<h3>🏠 이 집에 놓은 가구 ${items.length}/60 <span class="hint">(📍 여기로: 내가 선 자리로 옮겨요 · 치우면 내 가방으로)</span></h3>`;
+    h += items.length ? items.map(([k, , , r], i) => `<div class="shop-item"><span class="nm">${esc(F[k]?.name || k)}</span><button class="small" data-frot="${i}" data-r="${((r || 0) + 1) & 7}">↻ 돌리기</button><button class="small" data-fhere="${i}">📍 여기로</button><button class="small" data-ftake="${i}">치우기</button></div>`).join('') : '<p class="hint">아직 놓은 가구가 없어요.</p>';
+  } else h += '<p class="hint">가구는 우리 집 안에 들어가서 놓을 수 있어요.</p>';
   return h;
 }
 function bindHouse(body) {
   const me = () => app.local || app.v.me;
-  for (const b of body.querySelectorAll('[data-gohome]')) b.onclick = () => cmd({ t: 'goHome' });
+  for (const b of body.querySelectorAll('[data-hbuy]')) b.onclick = () => { if (confirm('이 집을 살까요? 우리 모두 함께 쓰는 집이 돼요.')) { cmd({ t: 'houseBuy', i: +b.dataset.hbuy }); Sound.play('buff'); } };
+  for (const b of body.querySelectorAll('[data-gohome]')) b.onclick = () => cmd({ t: 'goHome', h: b.dataset.gohome });
+  for (const b of body.querySelectorAll('[data-hname]')) b.onclick = () => cmd({ t: 'hname', n: body.querySelector('#hnick').value });
+  for (const b of body.querySelectorAll('[data-hbank]')) b.onclick = () => { cmd({ t: 'hbank', act: 'take', uid: b.dataset.hbank }); hideTip(); };
   for (const b of body.querySelectorAll('[data-feed]')) b.onclick = () => { cmd({ t: 'feedPet', id: b.dataset.feed }); Sound.play('buff'); };
   for (const b of body.querySelectorAll('[data-fplace]')) b.onclick = () => { cmd({ t: 'furnPlace', f: b.dataset.fplace, x: me().x, y: me().y, r: 0 }); Sound.play('click'); };
   for (const b of body.querySelectorAll('[data-frot]')) b.onclick = () => cmd({ t: 'furnMove', i: +b.dataset.frot, r: +b.dataset.r });
@@ -1282,7 +1311,7 @@ function bindWin(k, body) {
   for (const b of body.querySelectorAll('[data-st]')) b.onclick = (e) => cmd({ t: 'stat', s: b.dataset.st, n: e.shiftKey ? 5 : 1 });
   for (const b of body.querySelectorAll('[data-uneq]')) b.onclick = () => cmd({ t: 'unequip', slot: b.dataset.uneq });
   for (const b of body.querySelectorAll('[data-item]')) {
-    b.onclick = () => { const tr = app.sheet.trade; if (tr) cmd({ t: 'trade', act: tr.mine.some((x) => x.uid === b.dataset.item) ? 'remove' : 'add', uid: b.dataset.item }); else if (app.wins.bank && k === 'inv') cmd({ t: 'bank', act: 'put', uid: b.dataset.item }); else cmd({ t: 'equip', uid: b.dataset.item }); hideTip(); };
+    b.onclick = () => { const tr = app.sheet.trade; if (tr) cmd({ t: 'trade', act: tr.mine.some((x) => x.uid === b.dataset.item) ? 'remove' : 'add', uid: b.dataset.item }); else if (app.wins.bank && k === 'inv') cmd({ t: 'bank', act: 'put', uid: b.dataset.item }); else if (app.wins.house && k === 'inv' && app.sheet.hcur && atHomeNow() >= 0) cmd({ t: 'hbank', act: 'put', uid: b.dataset.item }); else cmd({ t: 'equip', uid: b.dataset.item }); hideTip(); };
     b.oncontextmenu = (e) => { e.preventDefault(); hideTip(); if (app.wins.shop) cmd({ t: 'sell', uid: b.dataset.item }); else if (confirm('이 아이템을 버릴까요?')) cmd({ t: 'drop', uid: b.dataset.item }); };
   }
   for (const b of body.querySelectorAll('[data-tab]')) b.onclick = () => { app.skillTab = b.dataset.tab; renderWin('skill'); };

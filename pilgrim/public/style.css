@@ -370,3 +370,5 @@ input.vol { width: 110px; accent-color: #ffc860; vertical-align: middle; }
 .tr-crow { gap: 3px; }
 .tr-mbox { max-height: 240px; overflow-y: auto; }
 .zonemap { width: 100%; border-radius: 10px; border: 2px solid #0004; background: #0a0810; display: block; }
+
+.btitle { color: #ffe8a0; font-size: 12px; opacity: 0.85; font-style: italic; margin-left: 4px; }

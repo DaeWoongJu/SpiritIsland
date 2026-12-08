@@ -1208,34 +1208,68 @@ test('지역 특산 · 내 집 · 펫: 지역 재료로 가구를 만들고 집�
   assert.match(w.command('a', { t: 'craft', id: 'h_fz1a', n: 1 }), /재료/);
   assert.strictEqual(w.command('a', { t: 'furnBuy', f: 'f_bowl' }), null);
   assert.strictEqual(w.command('a', { t: 'treatBuy', id: 't_basic', n: 30 }), null);
-  // 집 밖에서는 못 놓고, 집에 가면 놓을 수 있음
+  // 집은 아직 없음 → 빈 집터 앞에서 사면 모두의 집
+  assert.match(w.command('a', { t: 'goHome' }), /산 집이 없어요/);
+  assert.match(w.command('a', { t: 'houseBuy', i: 2 }), /가까이/);
+  const pl = z.map.plots[2];
+  w.place(a, 0, pl.cx, pl.cy);
   assert.match(w.command('a', { t: 'furnPlace', f: 'fz1a', x: 0, y: 0 }), /집 안/);
-  assert.strictEqual(w.command('a', { t: 'goHome' }), null);
-  const pl = w.homePlot(a, z);
+  c.silver = 100;
+  assert.match(w.command('a', { t: 'houseBuy', i: 2 }), /실버/);
+  c.silver = 99999;
+  assert.strictEqual(w.command('a', { t: 'houseBuy', i: 2 }), null);
+  assert.strictEqual(c.silver, 99999 - D.HOUSE_PRICE[0]);
+  assert.match(w.command('a', { t: 'houseBuy', i: 2 }), /이미/);
   assert.ok(w.atHome(a, z) && !w.blockedAt(z, a.x, a.y, 0.45));
   assert.strictEqual(w.command('a', { t: 'furnPlace', f: 'fz1a', x: pl.cx + 99, y: pl.cy, r: 2 }), null);
-  assert.ok(c.house[0][1] < (pl.x1 - pl.x0) / 2, '집 밖으로 못 나감');
-  // 다른 사람에게도 가구가 보임
+  const H = w.houses['0:2'];
+  assert.ok(H.items[0][1] < (pl.x1 - pl.x0) / 2, '집 밖으로 못 나감');
+  // 다른 마을에도 하나 더 (여기저기 하나씩)
+  c.maxZone = 8; const pl8 = w.zone(8).map.plots[5];
+  w.place(a, 8, pl8.cx, pl8.y1 + 1);
+  assert.strictEqual(w.command('a', { t: 'houseBuy' }), null);
+  assert.ok(w.houses['8:5']);
+  assert.strictEqual(w.command('a', { t: 'goHome', h: '0:2' }), null);
+  assert.strictEqual(a.zone, 0); assert.ok(w.atHome(a, z));
+  // 함께 쓰는 집: 다른 사람도 보고, 꾸미고, 집 창고를 같이 씀
   const b = w.addPlayer('b', newChar({ id: 'cb', name: 'B', base: 'mg' }));
-  w.place(b, 0, 30, 60);
+  w.place(b, 0, 60, 40);
   const vb = w.view('b');
-  assert.ok(vb.hs.some(([i, n]) => i === pl.i && n === 'A') && vb.hsd[pl.i].length === 1);
-  assert.notStrictEqual(w.homePlot(b, z).i, pl.i, '집은 한 사람에 한 채');
+  assert.ok(vb.hs.some(([i, n]) => i === pl.i && /A/.test(n)) && vb.hsd[pl.i].length === 1);
+  assert.match(w.command('b', { t: 'goHome', h: '8:5' }), /가 본 적 없는/);
+  assert.strictEqual(w.command('b', { t: 'goHome', h: '0:2' }), null);
+  w.view('b'); assert.strictEqual(w.sheet(b).hin, '0:2');
+  b.char.furn.f_bowl = 1;
+  assert.strictEqual(w.command('b', { t: 'furnPlace', f: 'f_bowl', x: pl.cx, y: pl.cy }), null);
+  assert.strictEqual(H.items.length, 2);
+  const it = makeItem(1, 2, 'sword'); a.char.inv.push(it);
+  assert.strictEqual(w.command('a', { t: 'hbank', act: 'put', uid: it.uid }), null);
+  assert.strictEqual(H.bank.length, 1);
+  w.view('b'); assert.strictEqual(w.sheet(b).hcur.bank.length, 1);
+  assert.strictEqual(w.command('b', { t: 'hbank', act: 'take', uid: it.uid }), null);
+  assert.ok(b.char.inv.some((x) => x.uid === it.uid), 'B가 집 창고에서 꺼냄');
+  assert.strictEqual(w.command('b', { t: 'hname', n: '별빛 오두막' }), null);
+  assert.ok(w.view('a').hs.some(([i, n]) => i === pl.i && n === '별빛 오두막'));
   // 펫 밥: 펫 + 밥그릇이 있어야
-  assert.match(w.command('a', { t: 'feedPet', id: 't_basic' }), /펫이 없어요/);
+  w.place(a, 0, 60, 40);
   c.look.pet = 'kitty'; a.S = calcStats(c);
-  assert.match(w.command('a', { t: 'feedPet', id: 't_basic' }), /밥그릇/);
-  w.command('a', { t: 'furnPlace', f: 'f_bowl', x: pl.cx, y: pl.cy });
+  assert.match(w.command('a', { t: 'feedPet', id: 't_basic' }), /집 안/);
+  w.command('a', { t: 'goHome', h: '0:2' });
   const crit0 = w.stat(a, 'crit');
   for (let i = 0; i < 20; i++) assert.strictEqual(w.command('a', { t: 'feedPet', id: 't_basic' }), null);
   assert.ok(c.pets.kitty.lv >= 3);
   assert.ok(w.stat(a, 'crit') > crit0, '펫 친밀도 · 배부름으로 치명타가 오름');
-  // 치우면 가방으로
-  assert.strictEqual(w.command('a', { t: 'furnTake', i: 0 }), null);
-  assert.strictEqual(c.furn.fz1a, 1);
-  // 나가면 집터가 비워짐
+  // 치우면 치운 사람 가방으로
+  assert.strictEqual(w.command('a', { t: 'furnTake', i: 1 }), null);
+  assert.strictEqual(c.furn.f_bowl, 2, "B가 놓은 밥그릇을 A가 치우면 A 가방으로");
+  assert.match(w.command('a', { t: 'feedPet', id: 't_basic' }), /밥그릇/);
+  // 나가도 집은 그대로 (모두의 집)
   w.removePlayer('a');
-  assert.ok(!w.plotOwners.includes('a'));
+  assert.ok(w.houses['0:2'] && w.houses['8:5']);
+  // 예전 혼자 쓰던 집의 가구는 가방으로 돌아옴
+  const old = newChar({ id: 'cc', name: 'C', base: 'sw' }); old.house = [['fz1a', 0, 0, 0]];
+  const cc = w.addPlayer('c', old);
+  assert.strictEqual(cc.char.furn.fz1a, 1); assert.ok(!cc.char.house);
 });
 
 test('마을 이벤트: 고양이 찾기 · 풍선 · 보물찾기 · 춤 파티, 마을 채집', () => {
