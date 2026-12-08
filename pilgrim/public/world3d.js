@@ -131,6 +131,11 @@ function propParts(k, theme, rnd, extra = {}) {
       break;
     }
     case 'stump': add(Cyl(0.45, 0.55, 0.5, 8), '#8a6040', [0, 0.25, 0]); add(Cyl(0.42, 0.42, 0.04, 8), '#d8b080', [0, 0.51, 0]); break;
+    case 'bone': { // 커다란 갈비뼈
+      for (let i = -1; i <= 1; i++) { add(new THREE.TorusGeometry(1.1 - Math.abs(i) * 0.2, 0.13, 6, 14, Math.PI), i ? '#e8e0cc' : '#f4eedc', [i * 0.55, 0, 0], [0, Math.PI / 2, 0]); }
+      add(Cyl(0.16, 0.16, 1.9, 6), '#ddd4bc', [0, 0.12, 0], [0, 0, Math.PI / 2]);
+      break;
+    }
     case 'pillar': {
       const c = theme === 'star' ? '#9888c8' : '#c8c0b0';
       add(Box(0.9, 0.3, 0.9), shade(c, 0.85), [0, 0.15, 0]);
@@ -1227,6 +1232,16 @@ function setZone(zid) {
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(map.w, map.h), new THREE.MeshLambertMaterial({ map: paintGround(map, theme) }));
   ground.rotation.x = -Math.PI / 2; ground.position.set(map.w / 2, 0, map.h / 2); ground.receiveShadow = true; grp.add(ground);
   S.ground = ground;
+  // 보스 방 위험지대 (용암 · 독 늪 · 얼음판…): 은은하게 일렁여요
+  S.hzMesh = [];
+  if (map.arena && map.arena.hz) for (const h of map.arena.hz) {
+    const H = (cat.hazards || {})[h.k] || { c: '#ff6020' };
+    const m = new THREE.Mesh(new THREE.CircleGeometry(h.r, 32), new THREE.MeshBasicMaterial({ color: H.c, transparent: true, opacity: 0.45, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2; m.position.set(h.x, 0.035, h.y); grp.add(m);
+    const rim = new THREE.Mesh(new THREE.RingGeometry(h.r - 0.12, h.r, 36), new THREE.MeshBasicMaterial({ color: H.c, transparent: true, opacity: 0.8, depthWrite: false }));
+    rim.rotation.x = -Math.PI / 2; rim.position.set(h.x, 0.04, h.y); grp.add(rim);
+    S.hzMesh.push([m, Math.random() * 6]);
+  }
   // 물 (반짝이는 물결이 흘러요)
   S.waterTex = null;
   const wt = map.water;
@@ -1646,12 +1661,14 @@ function update(v, meId) {
       const obj = new THREE.Group(); obj.position.set(x, 0.06, y);
       let shape, fill;
       if (k === 'circle') { shape = new THREE.CircleGeometry(r, 40); fill = new THREE.CircleGeometry(r, 40); }
+      else if (k === 'ring') { shape = new THREE.RingGeometry(w, r, 56); fill = new THREE.RingGeometry(w, r, 56); }
       else { shape = new THREE.PlaneGeometry(len, w); shape.translate(len / 2, 0, 0); fill = new THREE.PlaneGeometry(len, w); fill.translate(len / 2, 0, 0); obj.rotation.y = -a; }
       const out = new THREE.Mesh(shape, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: mob ? 0.22 : 0.15, depthWrite: false }));
       out.rotation.x = -Math.PI / 2; obj.add(out);
       const inn = new THREE.Mesh(fill, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: mob ? 0.35 : 0.22, depthWrite: false }));
       inn.rotation.x = -Math.PI / 2; inn.position.y = 0.01; obj.add(inn);
-      const edge = k === 'circle' ? new THREE.Mesh(new THREE.RingGeometry(r - 0.08, r, 48), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide })) : null;
+      if (k === 'ring') { const ie = new THREE.Mesh(new THREE.RingGeometry(w, w + 0.08, 48), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide })); ie.rotation.x = -Math.PI / 2; ie.position.y = 0.015; obj.add(ie); }
+      const edge = k === 'circle' || k === 'ring' ? new THREE.Mesh(new THREE.RingGeometry(r - 0.08, r, 48), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide })) : null;
       if (edge) { edge.rotation.x = -Math.PI / 2; edge.position.y = 0.015; obj.add(edge); }
       S.dyn.add(obj);
       e = { obj, inn, k }; S.warns.set(id, e);
@@ -2323,6 +2340,7 @@ function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, S.clock.getDelta());
   const now = performance.now() / 1000;
+  if (S.hzMesh) for (const [m, ph] of S.hzMesh) m.material.opacity = 0.42 + Math.sin(now * 2 + ph) * 0.12;
   if (S.waterTex) { S.waterTex.offset.x = now * 0.012; S.waterTex.offset.y = Math.sin(now * 0.4) * 0.02; }
   if (S.hooks.onFrame) S.hooks.onFrame(dt);
   if (S.zoneId < 0) { S.renderer.shadowMap.needsUpdate = true; S.renderer.render(S.scene, S.camera); return; }
@@ -2431,7 +2449,7 @@ function frame() {
   // 투사체
   for (const e of S.projs.values()) { e.x += (e.tx - e.x) * Math.min(1, k * 1.6); e.y += (e.ty - e.y) * Math.min(1, k * 1.6); e.obj.position.set(e.x, 1.0, e.y); if (Math.random() < dt * 45) particle(e.x, 1.0, e.y, e.c || '#ffffff', { vy: 0.2, grav: 0, life: 0.28, size: e.big ? 0.9 : 0.5 }); }
   for (const e of S.gzs.values()) { if (e.tx !== undefined && (e.tx !== e.x || e.ty !== e.y)) { e.x += (e.tx - e.x) * Math.min(1, dt * 16); e.y += (e.ty - e.y) * Math.min(1, dt * 16); e.obj.position.x = e.x; e.obj.position.z = e.y; } if (e.obj.userData.orb) e.obj.userData.orb.rotation.y += dt * 6; if (e.obj.userData.spin) e.obj.userData.spin.rotation.z += dt * 1.5; if (Math.random() < dt * 14 * e.r / 3) { const a = Math.random() * 6.28, r = Math.random() * e.r; particle(e.x + Math.cos(a) * r, 0.1, e.y + Math.sin(a) * r, e.c, { vy: e.heal ? 1.5 : 2.5, grav: -0.5, life: 0.9, size: 0.3 }); } }
-  for (const e of S.warns.values()) { const p = Math.max(0.02, Math.min(1, e.prog + dt)); e.prog = p; if (e.k === 'circle') e.inn.scale.setScalar(p); else e.inn.scale.set(p, 1, 1); }
+  for (const e of S.warns.values()) { const p = Math.max(0.02, Math.min(1, e.prog + dt)); e.prog = p; if (e.k === 'circle') e.inn.scale.setScalar(p); else if (e.k === 'ring') e.inn.material.opacity = 0.1 + p * 0.35; else e.inn.scale.set(p, 1, 1); }
   for (const e of S.drops.values()) { const t = Math.min(1, (performance.now() - e.born) / 400); e.bag.position.y = 0.3 + Math.sin(t * Math.PI) * 0.9 + Math.sin(now * 3 + e.y0) * 0.05; e.bag.rotation.y += dt; }
   for (const p of S.portals) { p.disc.material.opacity = 0.8 + Math.sin(now * 3) * 0.12; p.disc.rotation.z = -now * 1.5; p.ring.rotation.z = now * 0.6; if (Math.random() < dt * 6) particle(p.pt.x + (Math.random() - 0.5) * 2, 0.3, p.pt.y + (Math.random() - 0.5) * 2, '#c0b0ff', { vy: 2, grav: -0.5, life: 1.2, size: 0.3 }); }
   if (S.warpStar) S.warpStar.rotation.y += dt * 1.2;

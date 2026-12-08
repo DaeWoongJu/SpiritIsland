@@ -1731,6 +1731,7 @@ class World {
       }
       if (z.fb && !z.mobs.includes(z.fb)) { z.fb = null; z.fbAt = this.time + FIELD_BOSS.every; }
     }
+    this.arenaHazards(z);
     // 장판
     for (const g of z.gz) {
       if (g.follow) { const o = this.player(g.follow); if (!o || o.dead || o.zone !== z.id) g.until = 0; else { g.x = o.x; g.y = o.y; } }
@@ -1886,7 +1887,9 @@ class World {
     m.f = Math.atan2(t.y - m.y, t.x - m.x);
     if (m.boss || m.wb) this.bossTraits(z, m);
     // 보스 패턴
-    if (m.boss && this.time >= m.nextPat && d < 18) { this.bossPattern(z, m, t); return; }
+    // 단계 바뀜 (체력 66% · 33%)
+    if (m.boss && z.map.arena && !z.noPhase) { const ph = m.hp < m.mhp * 0.33 ? 2 : m.hp < m.mhp * 0.66 ? 1 : 0; if (ph > (m.phase || 0)) { m.phase = ph; this.bossPhase(z, m, ph); return; } }
+    if (m.boss && this.time >= m.nextPat && d < (z.map.arena ? z.map.arena.r * 1.6 : 18)) { this.bossPattern(z, m, t); return; }
     const range = this.mobRange(m);
     if (m.ai === 'charge' && m.atkCd <= 0 && d > 3 && d < 9 && !this.rooted(m)) {
       const a = m.f;
@@ -2053,6 +2056,129 @@ class World {
         m.wind = { at: this.time + 0.3, fn: () => {} };
         break;
       }
+      // ───── 넓은 보스 방용 새 패턴 ─────
+      case 'quake': { // 바둑판 땅울림: 한 칸씩 번갈아 터짐 (안 터진 칸으로 옮겨 다니기)
+        const A = z.map.arena, T = 5, tiles = [];
+        for (let gx = -4; gx < 4; gx++) for (let gy = -4; gy < 4; gy++) { const x = A.x + gx * T, y = A.y + gy * T; if (Math.hypot(x + T / 2 - A.x, y + T / 2 - A.y) < A.r + 1) tiles.push([x, y, (gx + gy + 8) % 2]); }
+        this.msgs.push({ text: `⚠ ${M.name}이(가) 땅을 울려요! 빛나지 않는 칸으로!`, kind: 'bad' });
+        for (let w = 0; w < 2; w++) {
+          const set = tiles.filter((q) => q[2] === w), at = 1.4 + w * 1.5;
+          this.later(z, w * 1.5, () => { for (const [x, y] of set) this.warn(z, { k: 'line', x, y: y + T / 2, a: 0, len: T, w: T, team: 'mob', c: '#ff3020' }, 1.4); });
+          this.later(z, at, () => {
+            for (const [x, y] of set) this.fx(z, { k: 'boom', x: r1(x + T / 2), y: r1(y + T / 2), r: 2.4, c });
+            for (const f of this.foes(z, 'mob')) if (set.some(([x, y]) => f.x >= x && f.x < x + T && f.y >= y && f.y < y + T)) this.damage(z, f, hit(1.4, 'm'));
+          });
+        }
+        m.wind = { at: this.time + 3, fn: () => {} };
+        break;
+      }
+      case 'sweep': { // 회전 광선: 보스가 멈춰 서서 광선을 한 바퀴 휘두름 (광선이 도는 쪽으로 같이 돌기)
+        const A = z.map.arena, dir = Math.random() < 0.5 ? 1 : -1, a0 = Math.atan2(t.y - m.y, t.x - m.x) + dir * 0.9, L = A.r * 2, steps = enraged ? 22 : 16;
+        m.status.rootUntil = this.time + 1.2 + steps * 0.18;
+        this.msgs.push({ text: `⚠ ${M.name}이(가) 광선을 휘둘러요! ${dir > 0 ? '시계' : '반시계'} 방향으로 함께 도세요!`, kind: 'bad' });
+        const hitAt = new Map();
+        for (let i = 0; i < steps; i++) {
+          const a = a0 + dir * i * 0.34;
+          this.later(z, 0.5 + i * 0.18, () => this.warn(z, { k: 'line', x: m.x, y: m.y, a, len: L, w: 2.2, team: 'mob', c: '#ff3020' }, 0.7));
+          this.later(z, 1.2 + i * 0.18, () => {
+            this.fx(z, { k: 'line', x: r1(m.x), y: r1(m.y), a: r1(a), len: L, w: 2.2, c });
+            for (const f of this.foes(z, 'mob')) if (this.inLine(f, m.x, m.y, a, L, 2.2) && !(hitAt.get(f.id) > this.time - 0.8)) { hitAt.set(f.id, this.time); this.damage(z, f, hit(1.1, 'm')); }
+          });
+        }
+        m.wind = { at: this.time + 1.2, fn: () => {} };
+        break;
+      }
+      case 'pull': { // 빨아들이기 → 폭발 (끌려가지 않게 밖으로 뛰기)
+        const R = 6;
+        this.msgs.push({ text: `⚠ ${M.name}이(가) 모든 걸 빨아들여요! 밖으로 버티세요!`, kind: 'bad' });
+        this.warn(z, { k: 'circle', x: m.x, y: m.y, r: R, team: 'mob', c: '#ff3020' }, 2.4);
+        m.status.rootUntil = this.time + 2.5;
+        for (let i = 0; i < 12; i++) this.later(z, 0.2 + i * 0.17, () => this.pullFoes(z, 'mob', m.x, m.y, z.map.arena.r * 2, 0.32));
+        m.wind = { at: this.time + 2.4, fn: () => {
+          this.fx(z, { k: 'boom', x: r1(m.x), y: r1(m.y), r: R, c, big: true });
+          for (const f of this.foes(z, 'mob')) if (Math.hypot(f.x - m.x, f.y - m.y) < R) this.damage(z, f, hit(2.2, 'm'));
+        } };
+        break;
+      }
+      case 'donut': { // 고리 폭발: 보스 품만 안전 (nova의 반대)
+        const A = z.map.arena, inner = 4.5, R = A.r * 1.6;
+        this.msgs.push({ text: `⚠ ${M.name} 둘레가 빛나요! 보스 곁으로 파고드세요!`, kind: 'bad' });
+        this.warn(z, { k: 'ring', x: m.x, y: m.y, r: R, w: inner, team: 'mob', c: '#ff3020' }, 2.0);
+        m.status.rootUntil = this.time + 2.1;
+        m.wind = { at: this.time + 2.0, fn: () => {
+          this.fx(z, { k: 'nova', x: r1(m.x), y: r1(m.y), r: A.r, c });
+          for (const f of this.foes(z, 'mob')) { const d = Math.hypot(f.x - m.x, f.y - m.y); if (d > inner && d < R) this.damage(z, f, hit(2.0, 'm')); }
+        } };
+        break;
+      }
+      case 'waves': { // 퍼져 나가는 고리 파도: 지나간 자리로 들어가기
+        const n = enraged ? 5 : 4, Wd = 3.4;
+        this.msgs.push({ text: `⚠ ${M.name}에게서 파도가 퍼져요! 지나간 자리로!`, kind: 'bad' });
+        m.status.rootUntil = this.time + 1 + n * 0.75;
+        for (let i = 0; i < n; i++) {
+          const inner = 1.5 + i * Wd, R = inner + Wd, at = 1.1 + i * 0.75;
+          this.later(z, i * 0.75, () => this.warn(z, { k: 'ring', x: m.x, y: m.y, r: R, w: inner, team: 'mob', c: '#ff3020' }, 1.1));
+          this.later(z, at, () => {
+            this.fx(z, { k: 'nova', x: r1(m.x), y: r1(m.y), r: R, c });
+            for (const f of this.foes(z, 'mob')) { const d = Math.hypot(f.x - m.x, f.y - m.y); if (d > inner && d < R) this.damage(z, f, hit(1.2, 'm')); }
+          });
+        }
+        m.wind = { at: this.time + 1.1, fn: () => {} };
+        break;
+      }
+      case 'mines': { // 방 곳곳에 지뢰 (터지기 전 빈 곳 찾기)
+        const A = z.map.arena, n = enraged ? 16 : 11;
+        this.msgs.push({ text: `⚠ ${M.name}이(가) 방 곳곳에 폭탄을 뿌려요!`, kind: 'bad' });
+        for (let i = 0; i < n; i++) {
+          const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * (A.r - 1), x = A.x + Math.cos(a) * d, y = A.y + Math.sin(a) * d, delay = 2.2 + (i % 3) * 0.5;
+          this.warn(z, { k: 'circle', x, y, r: 2.6, team: 'mob', c: '#ff3020' }, delay);
+          this.later(z, delay, () => { this.fx(z, { k: 'boom', x: r1(x), y: r1(y), r: 2.6, c }); for (const f of this.foes(z, 'mob')) if (Math.hypot(f.x - x, f.y - y) < 2.6) this.damage(z, f, hit(1.5, 'm')); });
+        }
+        m.wind = { at: this.time + 0.6, fn: () => {} };
+        break;
+      }
+      case 'leap': { // 도약: 누군가에게 뛰어내려 쾅 (표식에서 벗어나기)
+        const tx = t.x, ty = t.y, R = 4;
+        this.warn(z, { k: 'circle', x: tx, y: ty, r: R, team: 'mob', c: '#ff3020' }, 1.4);
+        this.msgs.push({ text: `⚠ ${M.name}이(가) ${t.name || '누군가'}에게 뛰어올라요!`, kind: 'bad' });
+        m.wind = { at: this.time + 1.4, fn: () => {
+          const sx = m.x, sy = m.y; m.x = tx; m.y = ty;
+          this.fx(z, { k: 'dash', x: r1(sx), y: r1(sy), x2: r1(tx), y2: r1(ty), c });
+          this.fx(z, { k: 'boom', x: r1(tx), y: r1(ty), r: R, c, big: true });
+          for (const f of this.foes(z, 'mob')) { const d = Math.hypot(f.x - tx, f.y - ty); if (d < R) { this.damage(z, f, hit(1.8)); if (!f.isMob) this.sweep(z, f, Math.atan2(f.y - ty, f.x - tx), 3); } }
+        } };
+        break;
+      }
+      case 'firewall': { // 불벽이 방을 가로질러 밀려옴 (틈으로 빠져나가기)
+        const A = z.map.arena, dirs = [0, Math.PI / 2, Math.PI, -Math.PI / 2], a = dirs[Math.floor(Math.random() * 4)], ca = Math.cos(a), sa = Math.sin(a);
+        const span = A.r * 2.2, gap = (Math.random() - 0.5) * A.r * 1.2, gw = 5, steps = 9, depth = (A.r * 2) / steps;
+        this.msgs.push({ text: `⚠ 불벽이 밀려와요! 틈을 찾아 빠져나가세요!`, kind: 'bad' });
+        for (let i = 0; i < steps; i++) {
+          const along = -A.r + i * depth, cx0 = A.x + ca * along, cy0 = A.y + sa * along;
+          // 벽은 진행 방향에 수직, 틈(gap)은 비워 둠 → 두 조각
+          const px = -sa, py = ca;
+          const segs = [[-span / 2, gap - gw / 2], [gap + gw / 2, span / 2]];
+          this.later(z, i * 0.42, () => { for (const [u0, u1] of segs) this.warn(z, { k: 'line', x: cx0 + px * u0, y: cy0 + py * u0, a: Math.atan2(py, px), len: u1 - u0, w: depth + 0.2, team: 'mob', c: '#ff3020' }, 0.9); });
+          this.later(z, 0.9 + i * 0.42, () => {
+            for (const [u0, u1] of segs) this.fx(z, { k: 'line', x: r1(cx0 + px * u0), y: r1(cy0 + py * u0), a: r1(Math.atan2(py, px)), len: u1 - u0, w: depth, c: '#ff8040' });
+            for (const f of this.foes(z, 'mob')) for (const [u0, u1] of segs) if (this.inLine(f, cx0 + px * u0, cy0 + py * u0, Math.atan2(py, px), u1 - u0, depth + 0.2)) { this.damage(z, f, hit(1.0, 'm')); break; }
+          });
+        }
+        m.wind = { at: this.time + 0.8, fn: () => {} };
+        break;
+      }
+      case 'puddle': { // 발밑에 남는 웅덩이 (흩어져서 자리를 아끼기)
+        const A = z.map.arena, H = D.HAZARDS[(D.ARENAS[m.k]?.hz?.[0]?.[0]) || 'poison'] || D.HAZARDS.poison;
+        this.msgs.push({ text: `⚠ ${M.name}이(가) 발밑에 ${H.n}을(를) 남겨요! 흩어지세요!`, kind: 'bad' });
+        for (const f of this.arenaPlayers(z)) {
+          const x = f.x, y = f.y;
+          this.warn(z, { k: 'circle', x, y, r: 2.6, team: 'mob', c: '#ff3020' }, 1.2);
+          this.later(z, 1.2, () => z.gz.push({ id: this.uid(), team: 'mob', k: 'zone', x, y, r: 2.6, until: this.time + 12, tick: 0.5, next: this.time + 0.1, hit: hit(0.35, 'm'), c: H.c, src: m.id, bossOf: m.id }));
+        }
+        m.wind = { at: this.time + 0.6, fn: () => {} };
+        void A;
+        break;
+      }
       case 'summon': {
         this.msgs.push({ text: `⚠ ${M.name}이(가) 부하를 불러냅니다!`, kind: 'bad' });
         const mk = M.minion || z.def.mobs[0];
@@ -2072,6 +2198,35 @@ class World {
     }
   }
 
+  /** 보스 단계 바뀜: 가운데로 뛰어올라 모두를 밀어내고, 방에 위험지대가 늘어남 */
+  bossPhase(z, m, ph) {
+    const M = D.MOBS[m.k], A = z.map.arena, AR = D.ARENAS[m.k] || {};
+    const hk = (AR.hz && AR.hz[0] && AR.hz[0][0]) || 'void', H = D.HAZARDS[hk];
+    this.msgs.push({ text: `🔥 ${M.name}이(가) ${ph === 1 ? '분노해요! (2단계)' : '마지막 힘을 끌어내요! (3단계)'} 방에 ${H.n}이(가) 번져요!`, kind: 'bad' });
+    const sx = m.x, sy = m.y; m.x = A.x; m.y = A.y;
+    this.fx(z, { k: 'dash', x: r1(sx), y: r1(sy), x2: r1(A.x), y2: r1(A.y), c: M.c2 });
+    this.fx(z, { k: 'boom', x: r1(A.x), y: r1(A.y), r: 6, c: M.c2, big: true });
+    for (const f of this.arenaPlayers(z)) { const a = Math.atan2(f.y - A.y, f.x - A.x); this.sweep(z, f, a, 4); }
+    const n = 2 + ph * 2;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, d = 5 + Math.random() * (A.r - 7), x = A.x + Math.cos(a) * d, y = A.y + Math.sin(a) * d;
+      z.gz.push({ id: this.uid(), team: 'mob', k: 'zone', x, y, r: 2.4, until: this.time + 900, tick: 0.5, next: this.time + 1, hit: { atk: m.atk, type: 'm', mult: 0.3, src: m.id, team: 'mob' }, c: H.c, src: m.id, bossOf: m.id });
+    }
+    m.pcd = {}; m.sigNext = this.time + 6; m.nextPat = this.time + 2.2;
+  }
+  /** 보스 방 바닥 위험지대 (보스가 있을 때만) */
+  arenaHazards(z) {
+    const A = z.map.arena;
+    if (z.hzOff || !A || !A.hz || !A.hz.length || !z.boss || z.boss.hp <= 0) return;
+    if (z.hzAt > this.time) return;
+    z.hzAt = this.time + 0.5;
+    for (const p of this.arenaPlayers(z)) for (const h of A.hz) {
+      if (Math.hypot(p.x - h.x, p.y - h.y) > h.r) continue;
+      const H = D.HAZARDS[h.k]; if (!H) continue;
+      if (H.dmg) this.damage(z, p, { flat: Math.round(p.S.mhp * H.dmg), team: 'mob', src: z.boss.id });
+      if (H.slow) { const st = p.status || (p.status = {}), prev = st.slowUntil > this.time ? st.slowK || 0 : 0; st.slowUntil = Math.max(st.slowUntil || 0, this.time + 0.7); st.slowK = Math.max(prev, H.slow); }
+    }
+  }
   /** 보스 방 안의 살아 있는 사람들 */
   arenaPlayers(z) { const a = z.map.arena; return this.players.filter((p) => p.zone === z.id && !p.dead && Math.hypot(p.x - a.x, p.y - a.y) < a.r + 3); }
   /** 보스 고유 협동 패턴 */
@@ -2333,6 +2488,7 @@ class World {
     }
   }
   bossReset(z, m) {
+    m.phase = 0; z.gz = z.gz.filter((g) => g.bossOf !== m.id);
     m.guard = null; z.mech = null; m.shield = 0; m.frenzy = 0; m.ward = null; m.blinkAt = m.pullAt = m.shAt = 0;
     for (const x of z.mobs.filter((q) => q.minionOf === m.id && (q.drumOf || q.prisonOf))) this.releaseProp(z, x);
     z.mobs = z.mobs.filter((q) => !(q.minionOf === m.id && (q.drumOf || q.prisonOf || q.pillarOf || q.orbOf)));

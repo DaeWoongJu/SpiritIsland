@@ -450,7 +450,7 @@ function bossRoom(zid, opts = {}) {
   const b = opts.bot ? w.addPlayer('b', newChar({ id: 'cb', name: 'B', base: 'sw' }), { bot: true, leader: 'a' }) : w.addPlayer('b', newChar({ id: 'cb', name: 'B', base: 'sw' }));
   for (const p of [a, b]) { w.travel(p, zid, 'start'); p.S.mhp = p.hp = 1e6; p.S.def = p.S.mdef = 0; }
   const z = w.zone(zid), A = z.map.arena;
-  z.mobs = []; z.bossAt = 0;
+  z.mobs = []; z.bossAt = 0; z.hzOff = !opts.hz; z.noPhase = !opts.phase;
   const boss = w.spawnMob(z, z.def.boss, z.def.bossLv, A.x, A.y);
   z.boss = boss; boss.engaged = true; boss.nextPat = 1e9; boss.atkCd = 1e9;
   a.x = A.x + 3; a.y = A.y + 3; b.x = A.x - 3; b.y = A.y + 3;
@@ -1166,4 +1166,26 @@ test('교환: 광석 · 물고기 같은 재료도 개수를 정해 맞바꾼다
   assert.strictEqual(b.char.mats[ore], 15);
   assert.strictEqual(a.char.mats[fish], 5);
   assert.ok(!b.char.mats[fish], '다 넘긴 재료는 사라짐');
+});
+
+test('보스 방: 보스마다 방 모양이 다르고 새 패턴·위험지대·단계 변화가 돈다', () => {
+  const arenas = MAPS.filter((m) => m.arena && !m.town);
+  assert.ok(new Set(arenas.map((m) => m.arena.n)).size >= arenas.length - 1, '방 이름이 제각각');
+  assert.ok(arenas.every((m) => m.arena.r >= 16), '넓은 방');
+  assert.ok(arenas.some((m) => m.arena.hz.length) && arenas.some((m) => m.props.some((p) => p.arena)), '위험지대·장애물');
+  // 새 패턴이 오류 없이 돌고 경고를 띄움
+  const r = bossRoom(4);
+  for (const k of ['quake', 'sweep', 'pull', 'donut', 'waves', 'mines', 'leap', 'firewall', 'puddle']) {
+    D.MOBS[r.boss.k].patterns.splice(0, 99, k); r.boss.pcd = {}; r.boss.sigNext = 1e9;
+    r.boss.x = r.A.x; r.boss.y = r.A.y;
+    r.w.bossPattern(r.z, r.boss, r.a);
+    let hit = 0; for (let i = 0; i < 80; i++) { r.w.tick(); r.w.flush(); hit = Math.max(hit, lost(r.a) + lost(r.b)); }
+    if (k !== 'donut' && k !== 'mines') assert.ok(hit > 0, k + ' 패턴에 맞음');
+  }
+  // 단계 변화: 체력이 2/3 아래로 떨어지면 장판이 생김
+  const q = bossRoom(4, { phase: true, hz: true });
+  q.boss.hp = q.boss.mhp * 0.6; q.boss.nextPat = 0;
+  run(q.w, 1);
+  assert.strictEqual(q.boss.phase, 1);
+  assert.ok(q.z.gz.some((g) => g.bossOf === q.boss.id), '단계 장판');
 });

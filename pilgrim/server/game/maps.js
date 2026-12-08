@@ -14,7 +14,7 @@ function rng(seed) {
 }
 
 // 소품 충돌 반지름 (0 = 그냥 장식)
-const PROP_R = { tree: 0.9, pine: 0.8, rock: 1.0, bush: 0, flower: 0, stump: 0.5, pillar: 0.8, ruin: 1.5, grave: 0.45, deadtree: 0.6, crystal: 0.9, stalag: 0.8, lava: 0, fence: 0, snowpine: 0.85, icerock: 1.0, startree: 0.9, house: 3.2, fountain: 2.0, lamp: 0.25, barrel: 0.5, cart: 1.2, well: 1.2, market: 1.9, rack: 0.6, crates: 0.6, tent: 1.5, flag: 0.2, bench: 0.5, flowerbed: 0.9, stall: 1.4, swing: 1.3, slide: 1.2, statue2: 0.9, townhouse: 1.9, wall: 0, tower: 1.6, gate: 0, clocktower: 2.4 };
+const PROP_R = { tree: 0.9, pine: 0.8, rock: 1.0, bush: 0, flower: 0, stump: 0.5, pillar: 0.8, ruin: 1.5, grave: 0.45, deadtree: 0.6, crystal: 0.9, stalag: 0.8, lava: 0, fence: 0, snowpine: 0.85, icerock: 1.0, startree: 0.9, house: 3.2, fountain: 2.0, lamp: 0.25, barrel: 0.5, cart: 1.2, well: 1.2, market: 1.9, rack: 0.6, crates: 0.6, tent: 1.5, flag: 0.2, bench: 0.5, flowerbed: 0.9, stall: 1.4, swing: 1.3, slide: 1.2, statue2: 0.9, townhouse: 1.9, wall: 0, tower: 1.6, gate: 0, clocktower: 2.4, bone: 0.7 };
 
 /** 점 p 에서 꺾은선 path 까지의 거리 */
 function distToPath(path, x, y) {
@@ -172,7 +172,9 @@ function buildField(z) {
   const r = rng(1000 + z.id * 97);
   const cx = w / 2;
   // 위쪽은 벽으로 막힌 보스 방(던전), 아래쪽은 사냥터. 보스 방은 문(차원문)으로 들어가요
-  const arena = { x: cx, y: 15, r: 10 };
+  // 보스 방: 예전보다 훨씬 넓고 (반지름 17), 보스마다 모양이 달라요
+  const AR = D.ARENAS[z.boss] || {};
+  const arena = { x: cx, y: 21, r: 17, n: AR.n || '', hz: [] };
   const wallY = arena.y + arena.r + 2.5;
   const gate = { x: cx, y: wallY + 4.5 };
   // 길: 입구(아래) → 보스 던전 문(위). 모양은 지역마다 달라요
@@ -328,9 +330,41 @@ function buildField(z) {
   for (const rm of rooms) for (const [x, y] of [[rm.x0 + 1.6, 2], [rm.x1 - 1.6, 2], [rm.x0 + 1.6, wallY - 2], [rm.x1 - 1.6, wallY - 2]]) props.push({ k: 'lamp', x, y, r: 0, s: 1, rot: 0 });
   const dungeon = { midY, rooms, doors, entry: [3.8, midY] };
   // 보스 방 안 장식: 둘레 기둥 (그림만)
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2;
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
     props.push({ k: wallK, x: arena.x + Math.cos(a) * (arena.r + 0.6), y: arena.y + Math.sin(a) * (arena.r + 0.6), r: 0, s: 1.1, rot: a });
+  }
+  // 보스 방 장애물 · 바닥 위험지대 (보스마다 다름)
+  const R = arena.r, entryX = arena.x - R, entryY = midY;
+  const place = (pat, n, frac, i) => {
+    const d = R * frac;
+    switch (pat) {
+      case 'ring': { const a = (i / n) * Math.PI * 2 + 0.3; return [arena.x + Math.cos(a) * d, arena.y + Math.sin(a) * d]; }
+      case 'arc': { const a = -Math.PI * 0.9 + (i / Math.max(1, n - 1)) * Math.PI * 0.8; return [arena.x + Math.cos(a) * d, arena.y + Math.sin(a) * d]; } // 뒤쪽(위) 반원
+      case 'corners': { const a = Math.PI / 4 + (i % 4) * (Math.PI / 2); return [arena.x + Math.cos(a) * d, arena.y + Math.sin(a) * d]; }
+      case 'cross': { const arm = i % 4, k = Math.floor(i / 4) + 1, m = Math.ceil(n / 4), a = arm * (Math.PI / 2) + Math.PI / 4 * 0; return [arena.x + Math.cos(a) * d * (k / m), arena.y + Math.sin(a) * d * (k / m)]; }
+      case 'rows': { const half = Math.ceil(n / 2), j = i % half, side = i < half ? -1 : 1; return [arena.x - R * 0.7 + (j / Math.max(1, half - 1)) * R * 1.4, arena.y + side * d * 0.75]; }
+      case 'pairs': { const half = Math.ceil(n / 2), j = i % half, side = i < half ? -1 : 1; return [arena.x - R * 0.65 + (j / Math.max(1, half - 1)) * R * 1.3, arena.y + side * d * 0.55]; }
+      case 'center': return [arena.x, arena.y];
+      default: { // scatter
+        for (let t = 0; t < 40; t++) { const a = r() * Math.PI * 2, dd = (0.3 + r() * 0.7) * d + 2; const x = arena.x + Math.cos(a) * dd, y = arena.y + Math.sin(a) * dd; if (Math.hypot(x - arena.x, y - arena.y) > 5 && Math.hypot(x - arena.x, y - arena.y) < R - 1.5) return [x, y]; }
+        return [arena.x + d, arena.y];
+      }
+    }
+  };
+  for (const [k, pat, n, frac, sz] of AR.obs || []) for (let i = 0; i < n; i++) {
+    const [x, y] = place(pat, n, frac, i);
+    if (Math.hypot(x - entryX, y - entryY) < 5) continue; // 들어오는 길은 비워 둠
+    if (Math.hypot(x - arena.x, y - (arena.y + arena.r - 3)) < 4.5) continue; // 나가는 석상 자리도
+    if (pat !== 'center' && Math.hypot(x - arena.x, y - arena.y) < 3.5) continue; // 보스 자리도
+    const rot = pat === 'pairs' ? (y < arena.y ? 0 : Math.PI) : r() * 6;
+    props.push({ k, x, y, r: (PROP_R[k] || 0.8) * sz, s: sz, rot, arena: 1 });
+  }
+  for (const [k, pat, n, rr] of AR.hz || []) for (let i = 0; i < n; i++) {
+    const [x, y] = place(pat, n, pat === 'center' ? 0 : pat === 'ring' ? 0.55 : 0.62, i);
+    if (Math.hypot(x - entryX, y - entryY) < 4 + rr) continue;
+    if (Math.hypot(x - arena.x, y - (arena.y + arena.r - 1.5)) < 3 + rr) continue;
+    arena.hz.push({ k, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, r: rr });
   }
   // 즐길거리: 보물상자 · 축복의 제단 · 별조각 광맥 (길에서 조금 떨어진 곳)
   const spots = (n, dmin, dmax, gap) => {

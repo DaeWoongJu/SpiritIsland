@@ -1172,10 +1172,47 @@ for (const [k, c] of Object.entries(CONS)) c.id = k;
 const PASSIVE = ['shroom', 'bunny', 'wolf', 'turtle', 'crab', 'bogshroom', 'bogtree', 'scarab', 'cloudsp', 'seacrab', 'jelly', 'bonedeer', 'aurdeer', 'nebshroom', 'windsp', 'icewolf'];
 for (const k of PASSIVE) if (MOBS[k]) MOBS[k].passive = true;
 
+
+// ───────── 보스 방 ─────────
+// 바닥 위험지대: 밟고 있으면 0.5초마다 최대 체력의 dmg 만큼 아프고 / slow 만큼 느려져요
+const HAZARDS = {
+  lava: { n: '용암', c: '#ff6020', dmg: 0.045 }, poison: { n: '독 늪', c: '#90e040', dmg: 0.025, slow: 0.3 }, ice: { n: '얼음판', c: '#a8ecff', slow: 0.45 },
+  void: { n: '공허', c: '#9050e0', dmg: 0.045 }, tide: { n: '물웅덩이', c: '#50b0f0', slow: 0.35 }, thorn: { n: '가시덤불', c: '#b08040', dmg: 0.03, slow: 0.15 },
+  spark: { n: '번개 장판', c: '#ffe040', dmg: 0.04 }, holy: { n: '성스러운 빛', c: '#fff0a0', dmg: 0.035 }, sand: { n: '모래 수렁', c: '#e0b060', slow: 0.5 },
+};
+// 보스마다 방 모양이 달라요: obs = [소품, 배치, 개수, 거리(반지름 비율), 크기], hz = [위험지대, 배치, 개수, 크기]
+//  배치: ring 둘레 · scatter 흩어짐 · rows 양쪽 열주 · cross 십자 · corners 네 귀퉁이 · center 한가운데 · pairs 갈비뼈 · arc 뒤쪽 반원
+const ARENAS = {
+  b_shroom: { n: '포자 버섯 숲', obs: [['tree', 'ring', 9, 0.78, 1.1], ['stump', 'scatter', 5, 0.55, 1]], hz: [['poison', 'scatter', 6, 2.2]], pats: ['puddle', 'leap', 'donut'] },
+  b_goblin: { n: '고블린 전쟁 막사', obs: [['tent', 'corners', 4, 0.68, 0.9], ['crates', 'scatter', 6, 0.6, 1], ['flag', 'ring', 8, 0.88, 1]], hz: [['lava', 'center', 1, 2.6]], pats: ['leap', 'firewall', 'mines'] },
+  b_abbot: { n: '무너진 대성당', obs: [['pillar', 'rows', 10, 0.55, 1.2], ['grave', 'scatter', 6, 0.7, 1]], hz: [['void', 'arc', 3, 2.4]], pats: ['sweep', 'waves', 'puddle'] },
+  b_crystal: { n: '수정 광맥 심장', obs: [['crystal', 'scatter', 9, 0.62, 1.3]], hz: [['spark', 'corners', 4, 2.4]], pats: ['quake', 'sweep', 'pull'] },
+  b_wyvern: { n: '잿불 분화구', obs: [['stalag', 'ring', 10, 0.86, 1.2]], hz: [['lava', 'center', 1, 4.2], ['lava', 'scatter', 3, 1.8]], pats: ['firewall', 'leap', 'puddle'], ring: true },
+  b_queen: { n: '서리 왕좌의 방', obs: [['icerock', 'cross', 8, 0.6, 1.1]], hz: [['ice', 'scatter', 6, 2.6]], pats: ['donut', 'waves', 'quake'] },
+  b_lord: { n: '그림자 별 제단', obs: [['startree', 'corners', 4, 0.66, 1.1], ['pillar', 'ring', 6, 0.42, 1]], hz: [['void', 'ring', 6, 2.2]], pats: ['sweep', 'pull', 'mines', 'leap'] },
+  b_hydra: { n: '썩은 늪지 둥지', obs: [['deadtree', 'scatter', 8, 0.65, 1.1]], hz: [['poison', 'scatter', 9, 2.4]], pats: ['puddle', 'pull', 'waves'] },
+  b_pharaoh: { n: '태양왕의 묘실', obs: [['pillar', 'corners', 4, 0.6, 1.4], ['ruin', 'arc', 4, 0.82, 1]], hz: [['sand', 'scatter', 5, 2.4], ['holy', 'center', 1, 2]], pats: ['quake', 'firewall', 'mines'] },
+  b_storm: { n: '번개 피뢰침 정상', obs: [['pillar', 'ring', 8, 0.7, 1]], hz: [['spark', 'ring', 4, 2.2]], pats: ['sweep', 'waves', 'mines'] },
+  b_titan: { n: '용암 거신의 대장간', obs: [['stalag', 'cross', 8, 0.68, 1.3]], hz: [['lava', 'corners', 4, 3.2], ['lava', 'center', 1, 2.2]], pats: ['quake', 'pull', 'firewall', 'leap'] },
+  b_dream: { n: '꿈의 거울 정원', obs: [['crystal', 'ring', 7, 0.58, 1], ['startree', 'scatter', 4, 0.8, 1]], hz: [['void', 'scatter', 5, 2]], pats: ['donut', 'waves', 'sweep', 'mines'] },
+  b_crabking: { n: '산호 모래톱', obs: [['rock', 'scatter', 7, 0.66, 1.2]], hz: [['tide', 'scatter', 6, 2.6], ['sand', 'corners', 4, 2]], pats: ['leap', 'quake', 'pull'] },
+  b_siren: { n: '노래하는 수몰 홀', obs: [['pillar', 'rows', 8, 0.6, 1.1]], hz: [['tide', 'center', 1, 3.4], ['tide', 'ring', 4, 2]], pats: ['waves', 'donut', 'puddle'] },
+  b_abyss: { n: '심연의 낭떠러지', obs: [['crystal', 'arc', 5, 0.86, 1.1]], hz: [['void', 'center', 1, 4], ['void', 'scatter', 3, 2]], pats: ['pull', 'sweep', 'puddle'], ring: true },
+  b_whale: { n: '고래 뼈 갈비 동굴', obs: [['bone', 'pairs', 10, 0.55, 1.2]], hz: [['tide', 'scatter', 4, 2.4]], pats: ['waves', 'leap', 'firewall'] },
+  b_nereus: { n: '해왕의 물길 옥좌', obs: [['pillar', 'corners', 4, 0.5, 1.3], ['pillar', 'arc', 5, 0.85, 1]], hz: [['tide', 'cross', 4, 2.2]], pats: ['firewall', 'donut', 'sweep', 'quake'] },
+  b_harpyq: { n: '바람 둥지 꼭대기', obs: [['rock', 'ring', 6, 0.82, 1.1]], hz: [['spark', 'scatter', 4, 2]], pats: ['mines', 'sweep', 'leap'] },
+  b_clock: { n: '톱니바퀴 시계탑', obs: [['pillar', 'cross', 12, 0.66, 1]], hz: [['spark', 'corners', 4, 2.4]], pats: ['quake', 'sweep', 'firewall', 'mines'] },
+  b_frostd: { n: '오로라 빙하 협곡', obs: [['icerock', 'scatter', 8, 0.68, 1.3]], hz: [['ice', 'scatter', 7, 2.8]], pats: ['waves', 'donut', 'puddle', 'quake'] },
+  b_witch: { n: '성운 버섯 실험실', obs: [['crystal', 'ring', 6, 0.5, 1], ['startree', 'corners', 4, 0.82, 1]], hz: [['poison', 'scatter', 4, 2], ['void', 'scatter', 3, 2]], pats: ['mines', 'puddle', 'donut', 'sweep'] },
+  b_astra: { n: '창세의 별 제단', obs: [['pillar', 'ring', 8, 0.72, 1.3], ['startree', 'corners', 4, 0.9, 1]], hz: [['holy', 'ring', 4, 2.4]], pats: ['quake', 'sweep', 'pull', 'donut', 'waves', 'mines', 'leap', 'firewall', 'puddle'] },
+};
+// 새 패턴을 보스 공격 목록에 더함
+for (const [b, A] of Object.entries(ARENAS)) if (MOBS[b]) MOBS[b].patterns = [...MOBS[b].patterns, ...A.pats.filter((k) => !MOBS[b].patterns.includes(k))];
+
 module.exports = {
   MISSIONS, MISSION, MOB_EXP, CHAPTERS, MAX_LV, CLASS_MAX, MAX_RANK, RANK_LV, SKILL_MAX, STATS, STAT_NAMES, STAT_DESC, expNeed, classNeed,
   MINIGAMES, WSKINS, BASE, CLASSES, SKILLS, ADVANCE, LINES, advOptions, PETS, MOBS, mobStats, ZONES, THEMES, NPCS, QUESTS,
   RARITY, ITEM_BASES, SLOTS, SETS, BOSS_TRAITS, MOUNTS, MEDAL_SHOP, TASK, TIER_NAMES, BONUS_KEYS, BONUS_NAMES, POTIONS, potKey, ENHANCE, SHRINES, EVENTS, STYLE,
   skillPower, rankPower,
-  GATHER, MATS, PROFS, PROF_MAX, profNeed, CONS, RECIPES,
+  GATHER, MATS, PROFS, PROF_MAX, profNeed, CONS, RECIPES, HAZARDS, ARENAS,
 };

@@ -574,7 +574,7 @@ function talk(n) {
 function zoneTitle(z) {
   const el = $('#zone-title');
   const zd = app.cat.zones[z];
-  el.innerHTML = `${esc(zd.name)}<small>${zd.town ? '안전한 마을' : `권장 레벨 ${zd.lv[0]}~${zd.lv[1]}`}</small>`;
+  el.innerHTML = `${esc(zd.name)}<small>${zd.town ? '안전한 마을' : `권장 레벨 ${zd.lv[0]}~${zd.lv[1]}`}${(app.cat.maps[z] || {}).arena?.n ? ` · 보스 방 「${esc(app.cat.maps[z].arena.n)}」` : ''}</small>`;
   el.classList.add('show');
   clearTimeout(zoneTitle.t); zoneTitle.t = setTimeout(() => el.classList.remove('show'), 2600);
   $('#mini-name').textContent = zd.name;
@@ -720,6 +720,7 @@ function zoneBg(map) {
     b.strokeStyle = th.path; b.lineWidth = 3.2 * sc; b.lineCap = 'round'; b.lineJoin = 'round';
     for (const pth of [map.path, ...(map.routes || [])]) { b.beginPath(); pth.forEach(([x, y], i) => (i ? b.lineTo(ox + x * sc, oy + y * sc) : b.moveTo(ox + x * sc, oy + y * sc))); b.stroke(); }
     if (map.arena) { b.fillStyle = th.path; b.beginPath(); b.arc(ox + map.arena.x * sc, oy + map.arena.y * sc, map.arena.r * sc, 0, 7); b.fill(); }
+    if (map.arena && map.arena.hz) for (const h of map.arena.hz) { b.fillStyle = ((app.cat.hazards || {})[h.k] || {}).c || '#f60'; b.globalAlpha = 0.7; b.beginPath(); b.arc(ox + h.x * sc, oy + h.y * sc, h.r * sc, 0, 7); b.fill(); b.globalAlpha = 1; }
     b.fillStyle = '#00000055';
     for (const p of map.props) if (p.r > 0.5) { b.beginPath(); b.arc(ox + p.x * sc, oy + p.y * sc, Math.max(1, p.r * sc), 0, 7); b.fill(); }
   c.zid = map.id; c.Z = Z;
