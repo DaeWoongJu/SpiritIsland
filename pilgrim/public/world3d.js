@@ -2230,7 +2230,7 @@ function makePet(k, x, y) {
   if (C) root.scale.setScalar(1.25); // 귀여운 펫은 조금 더 크게
   const sh = shadowDisc(0.25); root.add(sh);
   S.dyn.add(root);
-  return { ...M, root, body, cu, x: x - 1, y, f: 0, fly: C ? C.fly : ['hawk', 'bat', 'wraith', 'starsp', 'voidb'].includes(k0), sp: 0, emo: 4 + Math.random() * 6 };
+  return { ...M, root, body, cu, x: x - 1, y, f: 0, hopK: C ? C.hopK : 1, fly: C ? C.fly : ['hawk', 'bat', 'wraith', 'starsp', 'voidb'].includes(k0), sp: 0, emo: 4 + Math.random() * 6 };
 }
 function petTick(P, e, dt, now) {
   // 주인 뒤쪽 옆에서 졸졸 따라옴
@@ -2242,7 +2242,7 @@ function petTick(P, e, dt, now) {
   else P.f += (Math.atan2(e.y - P.y, e.x - P.x) - P.f) * Math.min(1, dt * 3);
   // 통통 튀는 걸음 + 착지할 때 찌그러짐, 가만히 있을 땐 숨쉬듯 말랑말랑
   const hop = Math.abs(Math.sin(now * 9));
-  P.root.position.set(P.x, P.fly ? 0.9 + Math.sin(now * 3) * 0.15 : hop * (moving ? 0.22 : 0), P.y);
+  P.root.position.set(P.x, P.fly ? 0.9 + Math.sin(now * 3) * 0.15 : hop * (moving ? 0.22 * (P.hopK ?? 1) : 0), P.y);
   P.root.rotation.y = -P.f;
   if (P.body) {
     const sq = moving && !P.fly ? 1 + (hop < 0.25 ? (0.25 - hop) * 0.9 : -hop * 0.06) : 1 + Math.sin(now * 2.6) * 0.045;
