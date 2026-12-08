@@ -3335,11 +3335,12 @@ class World {
         const zs = D.ZONES.filter((q) => (q.chapter || 1) === R.g && !q.town && q.id <= ch.maxZone);
         const tier = zs.length ? zs[zs.length - 1].id : D.ZONES.find((q) => (q.chapter || 1) === R.g && !q.town).id;
         const base = o.gear === 'weapon' ? D.BASE[ch.base].weapon : o.gear === 'armor' ? (ch.base === 'mg' || ch.base === 'cl' ? 'robe' : 'armor') : o.gear;
-        const rar = Math.random() < 0.06 + pr.lv * 0.012 ? 3 : 2;
-        const it = makeItem(tier, rar, base, 1.05);
+        const od = D.craftOdds(pr.lv), r0 = Math.random();
+        const rar = r0 < od.leg ? 4 : r0 < od.leg + od.hero ? 3 : 2;
+        const it = makeItem(tier, rar, base, od.q);
         it.name = '✦ ' + it.name; it.crafted = 1;
         ch.inv.push(it);
-        this.note(p, `${D.PROFS[R.prof].icon} ${it.name} 완성!${rar >= 3 ? ' (영웅!)' : ''}`, rar >= 3 ? 'loot3' : 'loot2');
+        this.note(p, `${D.PROFS[R.prof].icon} ${it.name} 완성!${rar >= 4 ? ' (전설!!)' : rar >= 3 ? ' (영웅!)' : ''}`, rar >= 4 ? 'loot4' : rar >= 3 ? 'loot3' : 'loot2');
       }
       made++;
       if (region) continue;

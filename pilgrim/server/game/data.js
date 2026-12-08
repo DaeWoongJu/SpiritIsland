@@ -1140,6 +1140,14 @@ const PROFS = {
   scroll: { name: '주문서', icon: '📜', desc: '정수로 강화 주문서(실패 없는 강화)와 힘의 주문서를 써요.' },
 };
 const PROF_MAX = 20;
+/** 대장장이 · 세공 레벨 → 만든 장비 등급 확률 (희귀 2 · 영웅 3 · 전설 4)
+ *  Lv.10부터 전설이 나오고, Lv.15부터는 영웅 이상만 나와요. q = 능력치 배율 */
+function craftOdds(lv) {
+  lv = Math.max(1, Math.min(PROF_MAX, lv | 0));
+  const leg = lv >= 10 ? 0.02 + (lv - 10) * 0.02 : 0;
+  const hero = lv >= 15 ? 1 - leg : Math.min(1 - leg, 0.08 + lv * 0.03);
+  return { rare: Math.max(0, 1 - hero - leg), hero, leg, q: 1.05 + lv * 0.006, min: lv >= 15 ? 3 : 2 };
+}
 const profNeed = (lv) => 20 + lv * 15;
 /** 먹거나 쓰는 것 (요리 · 영약 · 주문서) — buff: 지속 버프 */
 const CONS = {};
@@ -1318,5 +1326,5 @@ module.exports = {
   MINIGAMES, WSKINS, BASE, CLASSES, SKILLS, ADVANCE, LINES, advOptions, PETS, MOBS, mobStats, ZONES, THEMES, NPCS, QUESTS,
   RARITY, ITEM_BASES, SLOTS, SETS, BOSS_TRAITS, MOUNTS, MEDAL_SHOP, TASK, TIER_NAMES, BONUS_KEYS, BONUS_NAMES, POTIONS, potKey, ENHANCE, SHRINES, EVENTS, STYLE,
   skillPower, rankPower,
-  GATHER, MATS, PROFS, PROF_MAX, profNeed, CONS, RECIPES, HAZARDS, ARENAS,
+  GATHER, MATS, PROFS, PROF_MAX, profNeed, craftOdds, CONS, RECIPES, HAZARDS, ARENAS,
 };

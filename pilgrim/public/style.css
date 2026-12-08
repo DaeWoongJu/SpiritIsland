@@ -387,3 +387,7 @@ input.vol { width: 110px; accent-color: #ffc860; vertical-align: middle; }
 .mbar { height: 5px; border-radius: 3px; background: #0004; margin-top: 3px; overflow: hidden; }
 .mbar i { display: block; height: 100%; background: linear-gradient(90deg, #70e090, #c0ff80); }
 .ctabs button.glow { box-shadow: 0 0 8px #90ff90; border-color: #90ff90; }
+.craft-odds { font-size: 12.5px; line-height: 1.5; padding: 7px 10px; margin: 6px 0 8px; border-radius: 10px; background: rgba(255, 200, 120, 0.1); border: 1px solid rgba(255, 200, 120, 0.35); }
+.gguide { display: flex; flex-direction: column; gap: 5px; margin-bottom: 6px; }
+.gg { display: flex; gap: 10px; align-items: flex-start; padding: 5px 8px; border-radius: 8px; background: #0002; font-size: 12.5px; line-height: 1.45; }
+.gg-h { flex: 0 0 120px; } .gg-b { flex: 1; }

@@ -826,8 +826,12 @@ function renderWin(k) {
   if (k === 'house' && document.activeElement && document.activeElement.id === 'hnick') return; // 집 이름 쓰는 중에는 그대로
   const fn = { char: winChar, inv: winInv, skill: winSkill, quest: winQuest, map: winMap, menu: winMenu, shop: winShop, master: winMaster, warp: winWarp, story: winStory, style: winStyle, trade: winTrade, emote: winEmote, craft: winCraft, house: winHouse, bank: winBank, task: winTask, medal: winMedal, play: winPlay }[k];
   const sc = body.scrollTop;
+  // 안쪽 목록(옷장 카드 목록 등)도 스크롤 위치를 기억했다가 되돌림
+  const inner = [...body.querySelectorAll('*')].filter((e) => e.scrollTop > 0).map((e) => [e.id ? '#' + e.id : e.className ? '.' + String(e.className).trim().split(/\s+/).join('.') : '', e.scrollTop]).filter(([q]) => q);
   body.innerHTML = fn();
   body.scrollTop = sc;
+  const tabSig = [app.styleTab, app.craftTab, app.skillTab, app.tokTab].join('|'), sameTab = w.dataset.tabSig === tabSig; w.dataset.tabSig = tabSig;
+  if (sameTab) for (const [q, t] of inner) { try { const e = body.querySelector(q); if (e) e.scrollTop = t; } catch { /* 무시 */ } }
   bindWin(k, body);
 }
 
@@ -1194,7 +1198,7 @@ function winCraft() {
   if (tab === 'mats') {
     const have = Object.keys(mats).filter((k) => mats[k] > 0 && C.mats[k]);
     body = `<p class="hint">사냥터 양옆의 꽃 들판(몬스터가 오지 않는 곳)에서 약초 🌿 · 광석 ⛏️ · 나무 🪓 를, 물가에서 낚시 🎣 를 [F]로 해요. 🔮 정수는 몬스터가 가끔 떨어뜨려요. 맞거나 움직이면 멈춰요.</p>
-      <h3>채집 숙련도</h3><div class="mats">${Object.entries(C.gather).map(([k, G]) => `<span class="mat">${G.icon} ${G.name} <b>Lv.${s.glv?.[k] || 1}</b>${s.gxp?.[k]?.[1] ? ` <small>${s.gxp[k][0]}/${s.gxp[k][1]}</small>` : ''}</span>`).join('')}</div>
+      <h3>채집 숙련도 · 어디로 갈까?</h3><div class="gguide">${Object.entries(C.gather).map(([k, G]) => gatherGuide(k, G, s)).join('')}</div>
       <p class="hint">숙련도가 오를수록 더 깊은 지역의 채집물 · 희귀 채집물(✨)을 캘 수 있고, 내 숙련도보다 낮은 채집터일수록 훨씬 빨리 캐요(최대 70% 단축). 지역마다 나는 약초 · 광석 · 물고기 · 나무가 달라요. 🎣 낚시는 강 · 호수 · 바다가 있는 지역의 물가에서만 돼요. 제작 재료는 "그 장의 같은 종류 아무거나"로 쓸 수 있고, 희귀 채집물은 2개 몫이에요.</p>
       <h3>가진 재료</h3><div class="mats">${have.length ? have.map((k) => matCell(k)).join('') : '<span class="hint">아직 없어요.</span>'}</div>`;
   } else if (tab === 'prof') {
@@ -1209,8 +1213,11 @@ function winCraft() {
   } else if (C.profs[tab]) {
     const pr = s.profs[tab];
     const list = Object.values(C.recipes).filter((r) => r.prof === tab);
-    body = `<p class="hint">${C.profs[tab].icon} ${C.profs[tab].name} Lv.${pr.lv} — ${bench ? '작업대 앞이에요. 만들 수 있어요!' : '<b>마을의 작업대(⚒ 제작 장인) 곁에서 만들 수 있어요.</b>'}</p>` + list.map((r) => {
-      const o = r.out, nm = o.cons ? C.cons[o.cons].name : o.pot ? C.potions[o.pot].name : o.mat ? C.mats[o.mat].name : `✦ ${r.g}장 ${{ weapon: '무기', armor: '갑옷', ring: '반지', amulet: '목걸이', helm: '투구', gloves: '장갑', boots: '신발' }[o.gear]} (희귀~영웅)`;
+    const gearProf = list.some((r) => r.out.gear), od = C.craftOdds?.[pr.lv], pc = (v) => `${Math.round(v * 100)}%`;
+    const oddsBox = gearProf && od ? `<div class="craft-odds"><b>⚒ 지금 Lv.${pr.lv}로 만들면</b> — <span class="tc2">희귀 ${pc(od.rare)}</span> · <span class="tc3">영웅 ${pc(od.hero)}</span> · <span class="tc4">전설 ${pc(od.leg)}</span> · 능력치 ×${od.q.toFixed(2)}
+      <div class="hint">레벨이 오를수록 높은 등급이 잘 나와요: <b>Lv.10</b> 전설 등장 · <b>Lv.15</b> 영웅 이상만 · <b>Lv.20</b> 전설 ${pc(C.craftOdds[20].leg)}. 장비 하나 만들 때마다 기술 경험치를 많이 받아요.</div></div>` : '';
+    body = `<p class="hint">${C.profs[tab].icon} ${C.profs[tab].name} Lv.${pr.lv} — ${bench ? '작업대 앞이에요. 만들 수 있어요!' : '<b>마을의 작업대(⚒ 제작 장인) 곁에서 만들 수 있어요.</b>'}</p>${oddsBox}` + list.map((r) => {
+      const o = r.out, nm = o.cons ? C.cons[o.cons].name : o.pot ? C.potions[o.pot].name : o.mat ? C.mats[o.mat].name : `✦ ${r.g}장 ${{ weapon: '무기', armor: '갑옷', ring: '반지', amulet: '목걸이', helm: '투구', gloves: '장갑', boots: '신발' }[o.gear]} (${od && od.leg > 0 ? (od.min >= 3 ? '영웅~전설' : '희귀~전설') : '희귀~영웅'})`;
       const ic = o.cons ? C.cons[o.cons].icon : o.pot ? C.potions[o.pot].icon : o.mat ? C.mats[o.mat].icon : { weapon: '🗡', armor: '🥋', ring: '💍', amulet: '📿', helm: '⛑️', gloves: '🧤', boots: '👢' }[o.gear];
       const desc = o.cons ? C.cons[o.cons].desc : o.pot ? C.potions[o.pot].desc : '';
       const ok = pr.lv >= r.lv && Object.entries(r.mats).every(([k, v]) => (s.pools?.[k] ?? mats[k] ?? 0) >= v) && s.silver >= (r.silver || 0);
@@ -1219,6 +1226,18 @@ function winCraft() {
     }).join('');
   }
   return tabs + body;
+}
+/** 채집 숙련도별 추천 장소: 지금 캘 수 있는 가장 깊은 곳 · 다음에 열리는 곳 */
+function gatherGuide(k, G, s) {
+  const C = app.cat, lv = s.glv?.[k] || 1, mx = s.maxZone || 1;
+  const spots = C.zones.filter((z) => !z.town && z.gather?.[k]).map((z) => ({ z, need: C.mats[z.gather[k][0]].need, rare: C.mats[z.gather[k][1]].need, seen: z.id <= mx }));
+  const can = spots.filter((p) => p.need <= lv), best = can.filter((p) => p.seen).pop() || can[can.length - 1];
+  const next = spots.find((p) => p.need > lv);
+  const zn = (p) => `<b>${esc(p.z.name)}</b>${p.seen ? '' : ' <span class="hint">(아직 못 가 봄)</span>'}`;
+  const xp = s.gxp?.[k]?.[1] ? ` <small>${s.gxp[k][0]}/${s.gxp[k][1]}</small>` : '';
+  const goRare = best && lv >= best.rare ? ' · ✨희귀도 캐요' : best ? ` · ✨희귀는 Lv.${best.rare}` : '';
+  return `<div class="gg"><span class="gg-h">${G.icon} ${G.name} <b>Lv.${lv}</b>${xp}</span>
+    <span class="gg-b">👉 추천: ${best ? `${zn(best)} <span class="hint">(필요 Lv.${best.need}${goRare})</span>` : '마을 연못 · 공원'}${next ? `<br>🔒 다음: ${zn(next)} <span class="hint">Lv.${next.need}부터</span>` : '<br>🏆 모든 곳을 캘 수 있어요!'}</span></div>`;
 }
 function winShop() {
   const s = app.sheet;

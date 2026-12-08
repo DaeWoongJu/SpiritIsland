@@ -744,6 +744,12 @@ test('채집 · 제작: 들판에서 캐고, 마을에서 기술을 배워 만�
   c.mats = { ore_z1: 2, ore_z2r: 2, wood_z3: 2, ess1: 2 };
   assert.strictEqual(w.command('a', { t: 'craft', id: 's_wep1' }), null);
   assert.ok(!c.mats.ore_z1 && !c.mats.ore_z2r && !c.mats.wood_z3, '보통부터 쓰고 희귀로 채움');
+  // 대장장이 레벨이 높으면 더 높은 등급: Lv.15부터 영웅 이상만, 전설도 나옴
+  assert.strictEqual(D.craftOdds(5).leg, 0); assert.ok(D.craftOdds(10).leg > 0); assert.strictEqual(D.craftOdds(15).min, 3);
+  assert.ok(D.craftOdds(20).hero + D.craftOdds(20).leg > 0.99 && D.craftOdds(20).q > D.craftOdds(1).q);
+  c.profs.smith.lv = 20; const rs = [];
+  for (let i = 0; i < 40; i++) { c.mats = { ore1: 6, wood1: 2, ess1: 2 }; c.silver = 1e6; c.inv.length = 0; assert.strictEqual(w.command('a', { t: 'craft', id: 's_wep1' }), null); rs.push(c.inv[0].rarity); }
+  assert.ok(rs.every((r) => r >= 3), '영웅 이상만'); assert.ok(rs.some((r) => r === 4), '전설도 나옴');
 });
 
 test('지역마다 채집물이 다르고, 물이 있는 곳에서만 물가에서 낚시를 한다. 숙련도가 오르면 깊은 곳도 캔다', () => {
