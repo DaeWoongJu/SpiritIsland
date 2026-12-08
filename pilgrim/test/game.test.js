@@ -1189,3 +1189,90 @@ test('보스 방: 보스마다 방 모양이 다르고 새 패턴·위험지대�
   assert.strictEqual(q.boss.phase, 1);
   assert.ok(q.z.gz.some((g) => g.bossOf === q.boss.id), '단계 장판');
 });
+
+test('지역 특산 · 내 집 · 펫: 지역 재료로 가구를 만들고 집에 놓고, 펫 밥을 주면 능력치가 오른다', () => {
+  const w = new World();
+  const a = w.addPlayer('a', newChar({ id: 'ca', name: 'A', base: 'sw' }));
+  const z = w.zone(0), c = a.char;
+  // 지역마다 레시피가 다르고 그 지역 재료만 씀
+  const r1 = Object.values(D.RECIPES).filter((r) => r.prof === 'region' && r.zone === 1), r5 = Object.values(D.RECIPES).filter((r) => r.prof === 'region' && r.zone === 5);
+  assert.ok(r1.length >= 5 && r5.length >= 4);
+  assert.ok(r1.every((r) => Object.keys(r.mats).every((k) => D.MATS[k].zone === 1)));
+  assert.notDeepStrictEqual(r1.map((r) => D.FURN[r.out.furn]?.m).filter(Boolean), r5.map((r) => D.FURN[r.out.furn]?.m).filter(Boolean));
+  const cr = D.NPCS.find((n) => n.z === 0 && n.role === 'craft'); w.place(a, 0, cr.x, cr.y + 1.5);
+  c.silver = 99999; c.mats.wood_z1 = 3; c.mats.fish_z1 = 2; c.mats.herb_z1 = 1;
+  assert.strictEqual(w.command('a', { t: 'craft', id: 'h_fz1a', n: 1 }), null);
+  assert.strictEqual(c.furn.fz1a, 1); assert.strictEqual(c.mats.wood_z1, 0);
+  assert.strictEqual(w.command('a', { t: 'craft', id: 'h_dish1', n: 1 }), null);
+  assert.strictEqual(c.cons.dish_z1, 2);
+  assert.match(w.command('a', { t: 'craft', id: 'h_fz1a', n: 1 }), /재료/);
+  assert.strictEqual(w.command('a', { t: 'furnBuy', f: 'f_bowl' }), null);
+  assert.strictEqual(w.command('a', { t: 'treatBuy', id: 't_basic', n: 30 }), null);
+  // 집 밖에서는 못 놓고, 집에 가면 놓을 수 있음
+  assert.match(w.command('a', { t: 'furnPlace', f: 'fz1a', x: 0, y: 0 }), /집 안/);
+  assert.strictEqual(w.command('a', { t: 'goHome' }), null);
+  const pl = w.homePlot(a, z);
+  assert.ok(w.atHome(a, z) && !w.blockedAt(z, a.x, a.y, 0.45));
+  assert.strictEqual(w.command('a', { t: 'furnPlace', f: 'fz1a', x: pl.cx + 99, y: pl.cy, r: 2 }), null);
+  assert.ok(c.house[0][1] < (pl.x1 - pl.x0) / 2, '집 밖으로 못 나감');
+  // 다른 사람에게도 가구가 보임
+  const b = w.addPlayer('b', newChar({ id: 'cb', name: 'B', base: 'mg' }));
+  w.place(b, 0, 30, 60);
+  const vb = w.view('b');
+  assert.ok(vb.hs.some(([i, n]) => i === pl.i && n === 'A') && vb.hsd[pl.i].length === 1);
+  assert.notStrictEqual(w.homePlot(b, z).i, pl.i, '집은 한 사람에 한 채');
+  // 펫 밥: 펫 + 밥그릇이 있어야
+  assert.match(w.command('a', { t: 'feedPet', id: 't_basic' }), /펫이 없어요/);
+  c.look.pet = 'kitty'; a.S = calcStats(c);
+  assert.match(w.command('a', { t: 'feedPet', id: 't_basic' }), /밥그릇/);
+  w.command('a', { t: 'furnPlace', f: 'f_bowl', x: pl.cx, y: pl.cy });
+  const crit0 = w.stat(a, 'crit');
+  for (let i = 0; i < 20; i++) assert.strictEqual(w.command('a', { t: 'feedPet', id: 't_basic' }), null);
+  assert.ok(c.pets.kitty.lv >= 3);
+  assert.ok(w.stat(a, 'crit') > crit0, '펫 친밀도 · 배부름으로 치명타가 오름');
+  // 치우면 가방으로
+  assert.strictEqual(w.command('a', { t: 'furnTake', i: 0 }), null);
+  assert.strictEqual(c.furn.fz1a, 1);
+  // 나가면 집터가 비워짐
+  w.removePlayer('a');
+  assert.ok(!w.plotOwners.includes('a'));
+});
+
+test('마을 이벤트: 고양이 찾기 · 풍선 · 보물찾기 · 춤 파티, 마을 채집', () => {
+  const w = new World();
+  const a = w.addPlayer('a', newChar({ id: 'ca', name: 'A', base: 'sw' }));
+  w.place(a, 0, 22, 30);
+  const z = w.zone(0);
+  const start = (k) => { z.tev = null; z.tevAt = 0; z.tevForce = k; w.tick(); w.flush(); assert.strictEqual(z.tev.k, k); };
+  // 고양이: 먼저 닿은 사람이 별 토큰
+  start('cat');
+  const cat = z.tev.pts[0];
+  assert.ok(!w.blockedAt(z, cat.x, cat.y, 0.5));
+  assert.match(w.view('a').tev.h, /야옹/);
+  const tok = a.char.tokens || 0;
+  a.x = cat.x; a.y = cat.y; w.tick(); w.flush();
+  assert.strictEqual(z.tev, null); assert.strictEqual(a.char.tokens, tok + 3);
+  // 풍선: 닿으면 터지고 은화
+  start('balloon');
+  const n0 = z.tev.pts.length, sv = a.char.silver, bl = z.tev.pts[0];
+  a.x = bl.x; a.y = bl.y; w.tick(); w.flush();
+  assert.ok(z.tev.pts.length < n0 && a.char.silver > sv);
+  // 보물찾기: 사람마다 따로, 같은 보물은 한 번만
+  start('hunt');
+  const gm = z.tev.pts[0];
+  a.x = gm.x; a.y = gm.y; w.tick(); w.tick(); w.flush();
+  assert.strictEqual(z.tev.got.a.length, 1);
+  assert.strictEqual(w.view('a').tev.pts.length, 5);
+  // 춤 파티: 광장에서 감정 표현을 하면 점수
+  start('dance');
+  const P = z.map.plazas[0]; a.x = P.x + P.r - 1; a.y = P.y;
+  w.command('a', { t: 'emote', e: 0 }); z.tev.tickAt = 0; w.tick(); w.flush();
+  assert.strictEqual(z.tev.sc.a, 1);
+  const tk = a.char.tokens; z.tev.until = w.time; w.tick(); w.flush();
+  assert.strictEqual(z.tev, null); assert.strictEqual(a.char.tokens, tk + 3);
+  // 마을 채집 (호숫가 낚시 · 공원 약초)
+  const gs = z.map.gathers;
+  assert.ok(gs.some((g) => g.k === 'fish') && gs.some((g) => g.k === 'herb'));
+  const f = gs.find((g) => g.k === 'fish'); a.x = f.x; a.y = f.y + 1;
+  assert.strictEqual(w.startGather(a, z, f.id), null);
+});

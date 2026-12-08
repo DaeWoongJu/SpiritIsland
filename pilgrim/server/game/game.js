@@ -15,6 +15,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
 const r1 = (v) => Math.round(v * 10) / 10;
+const xy = ([x, y]) => ({ x, y });
+const dirName = (a) => ['동쪽', '남동쪽', '남쪽', '남서쪽', '서쪽', '북서쪽', '북쪽', '북동쪽'][((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8];
 
 // ───────────── 캐릭터 (저장되는 부분) ─────────────
 /** 클래스를 얻으면 그 클래스 스킬 3개를 모두 1레벨로 배우고 단축키 빈칸에 넣음 */
@@ -178,6 +180,7 @@ function rollRarity(boost = 0) {
 const topClass = (c) => c.classes[c.classes.length - 1];
 const rankOf = (c) => c.classes.length;
 
+const petKey = (c) => { const k = String(c.look?.pet || '').split('~')[0]; return k && k !== 'none' ? k : null; };
 /** 능력치 계산 */
 function calcStats(c) {
   const B = D.BASE[c.base];
@@ -186,6 +189,9 @@ function calcStats(c) {
   const eq = { patk: 0, matk: 0, def: 0, mdef: 0, hp: 0, crit: 0 };
   for (const it of Object.values(c.equip)) if (it) for (const [k, v] of Object.entries(it.s)) { if (k in st) st[k] += v; else eq[k] = (eq[k] || 0) + v; }
   const sb = setBonus(c);
+  // 데리고 다니는 펫의 작은 능력치 (친밀도가 오를수록 커져요)
+  const pk = petKey(c);
+  if (pk) { const pb = D.petBonus(pk, c.pets?.[pk]?.lv || 1); sb.b[pb.k] = (sb.b[pb.k] || 0) + pb.v; }
   return {
     ...st,
     sets: sb.cnt, setB: sb.b,
@@ -388,6 +394,8 @@ class World {
     if (char.equip.acc && char.equip.acc.slot === 'neck') { if (!char.equip.neck) char.equip.neck = char.equip.acc; else char.inv.push(char.equip.acc); char.equip.acc = null; }
     char.medals = char.medals || 0; char.bag = char.bag || INV_MAX; char.bank = char.bank || []; char.mounts = char.mounts || []; char.tasks = char.tasks || {};
     char.mats = char.mats || {}; char.profs = char.profs || {}; char.cons = char.cons || {}; char.glv = char.glv || {};
+    char.furn = char.furn || {}; char.house = char.house || []; char.treats = char.treats || {}; char.pets = char.pets || {};
+    if (!p.bot) { this.plotOwners = this.plotOwners || []; let i = this.plotOwners.findIndex((x) => !x); if (i < 0 && this.plotOwners.length < 8) i = this.plotOwners.length; if (i >= 0) this.plotOwners[i] = id; }
     const cq = D.QUESTS[char.quest];
     if (cq && char.maxZone < cq.zone) char.maxZone = cq.zone;
     p.S = calcStats(char);
@@ -404,6 +412,7 @@ class World {
     const tr = this.tradeOf(id);
     if (tr) this.tradeCancel(tr, `${p.name}님이 나가서 교환이 취소됐어요.`);
     this.players = this.players.filter((x) => x !== p);
+    if (this.plotOwners) { const i = this.plotOwners.indexOf(id); if (i >= 0) this.plotOwners[i] = null; }
     for (const z of this.zs.values()) z.mobs = z.mobs.filter((m) => m.owner !== id);
   }
   place(p, zid, x, y) {
@@ -639,6 +648,7 @@ class World {
         ch.silver -= cost; ch.evc = (ch.evc || 0) - evCost; ch.tokens = (ch.tokens || 0) - tokCost;
         ch.owned = [...new Set([...(ch.owned || []), ...buy])];
         ch.look = next;
+        p.S = calcStats(ch);
         this.checkTitles(p);
         this.fx(z, { k: 'buff', id: p.id, c: '#ffb0d8' });
         p.dirty = true;
@@ -819,6 +829,7 @@ class World {
         p.dirty = true; return null;
       }
       case 'craft': return this.craft(p, z, String(c.id || ''), clamp(Number(c.n) | 0, 1, 20));
+      case 'furnPlace': case 'furnMove': case 'furnTake': case 'furnBuy': case 'treatBuy': case 'feedPet': case 'goHome': return this.houseCmd(p, z, c);
       case 'useCons': {
         const C = D.CONS[c.id];
         if (!C || !C.buff || !(ch.cons[c.id] > 0) || p.dead) return null;
@@ -1573,6 +1584,7 @@ class World {
       if (!active.has(id)) continue;
       this.tickZone(z);
       this.eventZoneTick(z);
+      if (z.map.town) this.townEvTick(z);
     }
     this.eventTick();
   }
@@ -2716,6 +2728,8 @@ class World {
     if (!z.map.town) { if (z.fb) v.fb = { n: '거대한 ' + D.MOBS[z.fb.k].name, x: r1(z.fb.x), y: r1(z.fb.y), hp: Math.round(z.fb.hp), mhp: z.fb.mhp }; else if (z.fbAt > t) v.fbIn = Math.ceil(z.fbAt - t); }
     if (this.wb && (this.wb.mob || this.wb.zone)) { const W = this.wb; v.wb = W.mob ? { n: D.MOBS[WB_KIND].name, z: W.zone, hp: Math.round(W.mob.hp), mhp: W.mob.mhp, l: Math.ceil(W.until - t), sh: W.mob.shield ? Math.round(W.mob.shield) : 0, fr: W.mob.frenzy || 0 } : { n: D.MOBS[WB_KIND].name, z: W.zone, in: Math.max(0, Math.ceil(W.next - t)) }; }
     if (z.map.dungeon) v.dg = this.dgView(z);
+    if (z.map.town) this.houseView(p, z, v);
+    if (z.map.town) this.townEvView(p, z, v);
     if (z.mg) { const M = z.mg; v.mg = { ph: M.phase === 'ready' ? 0 : 1, l: Math.max(0, Math.ceil(M.t1 - t)), st: M.stars.map((s) => [s.id, r1(s.x), r1(s.y), s.land > t ? r1(s.land - t) : 0, s.k]), sc: M.ids.map((id) => [this.player(id).name, M.sc[id], id === p.id ? 1 : 0]), in: M.ids.includes(p.id) ? 1 : 0 }; }
     if (p.notes.length) { v.notes = p.notes; p.notes = []; }
     if (this.msgs.length) v.msgs = this.msgs;
@@ -2865,7 +2879,7 @@ class World {
     return {
       id: c.id, name: c.name, base: c.base, look: c.look, owned: c.owned || [], lv: c.lv, exp: c.exp, need: D.expNeed(c.lv), statPts: c.statPts, alloc: c.alloc,
       classes: c.classes.map((x) => ({ ...x, need: x.lv < D.CLASS_MAX ? D.classNeed(c.classes.indexOf(x) + 1, x.lv) : 0 })),
-      skills: c.skills, skillPts: c.skillPts, reset: { pts: skillRefund(c), cost: resetCost(c) }, carry: c.carry || 0, inv: c.inv, equip: c.equip, silver: c.silver, shards: c.shards || 0, evc: c.evc || 0, mats: c.mats, profs: c.profs, cons: c.cons, glv: Object.fromEntries(Object.keys(D.GATHER).map((k) => [k, gatherLv(c, k)])), gxp: Object.fromEntries(Object.keys(D.GATHER).map((k) => { const l = gatherLv(c, k); return [k, [(c.glv[k] || 0) - glvNext(l - 1), l >= GLV_MAX ? 0 : glvNext(l) - glvNext(l - 1)]]; })), pools: Object.fromEntries(Object.values(D.RECIPES).flatMap((r) => Object.keys(r.mats)).filter((k, i, a) => a.indexOf(k) === i).map((k) => [k, matHave(c, k)])), pots: c.pots, quest: c.quest, qprog: c.qprog, maxZone: c.maxZone, medals: c.medals || 0, bag: invMax(c), bagCost: bagCost(c), bank: c.bank || [], mounts: c.mounts || [], mount: c.mount || null, tasks: c.tasks || {}, missions: this.missions(c), tokens: c.tokens || 0, mg: Object.fromEntries(Object.keys(D.MINIGAMES).map((g) => [g, this.mgLeft(c, g)])), mgRun: p.mgRun || null, wskins: c.wskins || [],
+      skills: c.skills, skillPts: c.skillPts, reset: { pts: skillRefund(c), cost: resetCost(c) }, carry: c.carry || 0, inv: c.inv, equip: c.equip, silver: c.silver, shards: c.shards || 0, evc: c.evc || 0, mats: c.mats, profs: c.profs, cons: c.cons, glv: Object.fromEntries(Object.keys(D.GATHER).map((k) => [k, gatherLv(c, k)])), gxp: Object.fromEntries(Object.keys(D.GATHER).map((k) => { const l = gatherLv(c, k); return [k, [(c.glv[k] || 0) - glvNext(l - 1), l >= GLV_MAX ? 0 : glvNext(l) - glvNext(l - 1)]]; })), pools: Object.fromEntries(Object.values(D.RECIPES).flatMap((r) => Object.keys(r.mats)).filter((k, i, a) => a.indexOf(k) === i).map((k) => [k, matHave(c, k)])), pots: c.pots, quest: c.quest, qprog: c.qprog, maxZone: c.maxZone, medals: c.medals || 0, bag: invMax(c), bagCost: bagCost(c), bank: c.bank || [], mounts: c.mounts || [], mount: c.mount || null, tasks: c.tasks || {}, missions: this.missions(c), tokens: c.tokens || 0, mg: Object.fromEntries(Object.keys(D.MINIGAMES).map((g) => [g, this.mgLeft(c, g)])), mgRun: p.mgRun || null, wskins: c.wskins || [], furn: c.furn || {}, house: c.house || [], treats: c.treats || {}, plot: (this.plotOwners || []).indexOf(p.id), pet: (() => { const pk = petKey(c); if (!pk) return null; const pc = (c.pets || {})[pk] || { lv: 1, xp: 0 }, pb = D.petBonus(pk, pc.lv); return { k: pk, lv: pc.lv, xp: pc.xp, need: pc.lv >= D.PET_MAX ? 0 : D.petNeed(pc.lv), st: pb.k, v: pb.v, fed: p.buffs.some((b) => b.id === 'petfed') }; })(),
       trade: this.tradeView(p), hotbar: c.hotbar, S: p.S, canAdvance: top.lv >= D.CLASS_MAX && c.classes.length < D.MAX_RANK && c.lv >= (D.RANK_LV[c.classes.length + 1] || 0),
       advOpts: D.advOptions(c), cleared: !!c.cleared, cleared2: !!c.cleared2, chapters: c.chapters || (c.cleared ? 1 : 0), kills: c.kills, playTime: Math.round(c.playTime || 0),
       shop: this.zone(p.zone).map.town ? this.shopStockCached(p) : null,
@@ -3050,7 +3064,7 @@ class World {
     if (spot.need && lv < spot.need) return `${G.name} 숙련도 ${spot.need}이(가) 필요해요. (지금 ${lv}) 더 쉬운 곳에서 숙련도를 올려 보세요.`;
     // 숙련도가 높을수록 조금 빨라지고, 내 숙련도보다 한참 낮은 곳은 훨씬 빨리 캠 (차이 1마다 4.5%, 최대 70% 단축)
     const gap = Math.max(0, lv - (spot.need || 1));
-    const T = G.time * Math.max(0.7, 1 - (lv - 1) * 0.01) * Math.max(0.3, 1 - gap * 0.045);
+    const T = G.time * Math.max(0.7, 1 - (lv - 1) * 0.01) * Math.max(0.3, 1 - gap * 0.045) / (1 + this.buffSum(p, 'gath'));
     p.gather = { id, k: spot.k, x0: p.x, y0: p.y, start: this.time, until: this.time + T, dur: T };
     p.f = Math.atan2(spot.y - p.y, spot.x - p.x);
     p.dirty = true;
@@ -3078,13 +3092,107 @@ class World {
     this.note(p, msg, 'loot1');
     p.dirty = true;
   }
+  // ───────── 내 집 · 가구 · 펫 돌보기 ─────────
+  /** 이 사람의 집 터 (마을마다 같은 자리) */
+  homePlot(p, z) { const i = (this.plotOwners || []).indexOf(p.id); return i >= 0 && z.map.plots ? z.map.plots[i] : null; }
+  atHome(p, z) { const pl = this.homePlot(p, z); return pl && p.x > pl.x0 && p.x < pl.x1 && p.y > pl.y0 && p.y < pl.y1 ? pl : null; }
+  houseCmd(p, z, c) {
+    const ch = p.char; ch.furn = ch.furn || {}; ch.house = ch.house || []; ch.treats = ch.treats || {}; ch.pets = ch.pets || {};
+    const bump = () => { ch.hver = (ch.hver || 0) + 1; p.dirty = true; };
+    const spot = (pl, x, y) => [r1(clamp(Number(x) - pl.cx, -(pl.x1 - pl.x0) / 2 + 0.5, (pl.x1 - pl.x0) / 2 - 0.5)), r1(clamp(Number(y) - pl.cy, -(pl.y1 - pl.y0) / 2 + 0.5, (pl.y1 - pl.y0) / 2 - 0.5))];
+    switch (c.t) {
+      case 'goHome': {
+        if (!z.map.town) return '마을에서만 집에 갈 수 있어요.';
+        const pl = this.homePlot(p, z); if (!pl) return '주택가 집터가 모두 찼어요.';
+        if (p.dead || this.inCombat?.(p)) return null;
+        this.place(p, z.id, pl.cx, pl.cy); p.dirty = true;
+        this.fx(z, { k: 'buff', id: p.id, c: '#ffe0a0' });
+        return null;
+      }
+      case 'furnPlace': {
+        const pl = this.atHome(p, z); if (!pl) return '내 집 안에서만 가구를 놓을 수 있어요. (마을 남쪽 주택가)';
+        const F = D.FURN[c.f]; if (!F || !(ch.furn[c.f] > 0)) return '그 가구가 없어요.';
+        if (ch.house.length >= 60) return '집이 가구로 가득 찼어요. (60개까지)';
+        if (!Number.isFinite(Number(c.x)) || !Number.isFinite(Number(c.y))) return null;
+        ch.furn[c.f]--; ch.house.push([c.f, ...spot(pl, c.x, c.y), (c.r | 0) & 7]); bump();
+        this.fx(z, { k: 'buff', id: p.id, c: '#ffe0a0' });
+        return null;
+      }
+      case 'furnMove': {
+        const pl = this.atHome(p, z); if (!pl) return '내 집 안에서만 옮길 수 있어요.';
+        const it = ch.house[c.i | 0]; if (!it) return null;
+        if (c.x != null && Number.isFinite(Number(c.x)) && Number.isFinite(Number(c.y))) [it[1], it[2]] = spot(pl, c.x, c.y);
+        if (c.r != null) it[3] = (c.r | 0) & 7;
+        bump(); return null;
+      }
+      case 'furnTake': {
+        const i = c.i | 0, it = ch.house[i]; if (!it) return null;
+        if (!this.atHome(p, z)) return '내 집 안에서만 치울 수 있어요.';
+        ch.house.splice(i, 1); ch.furn[it[0]] = (ch.furn[it[0]] || 0) + 1; bump(); return null;
+      }
+      case 'furnBuy': {
+        const F = D.FURN[c.f]; if (!F || !F.price) return null;
+        if (!this.nearNpc(p, 'craft')) return '기본 가구는 제작 장인에게서 살 수 있어요.';
+        const n = clamp(c.n | 0 || 1, 1, 10);
+        if (ch.silver < F.price * n) return `실버가 부족해요. (${(F.price * n).toLocaleString()} 필요)`;
+        ch.silver -= F.price * n; ch.furn[c.f] = (ch.furn[c.f] || 0) + n; p.dirty = true;
+        this.note(p, `🪑 ${F.name} ×${n} 샀어요! 내 집에 놓아 보세요.`, 'good'); return null;
+      }
+      case 'treatBuy': {
+        const T = D.TREATS[c.id]; if (!T || !T.price) return null;
+        if (!this.nearNpc(p, 'craft') && !this.nearNpc(p, 'shop')) return '펫 사료는 상인이나 제작 장인에게서 살 수 있어요.';
+        const n = clamp(c.n | 0 || 1, 1, 50);
+        if (ch.silver < T.price * n) return `실버가 부족해요. (${(T.price * n).toLocaleString()} 필요)`;
+        ch.silver -= T.price * n; ch.treats[c.id] = (ch.treats[c.id] || 0) + n; p.dirty = true;
+        this.note(p, `${T.icon} ${T.name} ×${n} 샀어요!`, 'good'); return null;
+      }
+      case 'feedPet': {
+        const pk = petKey(ch); if (!pk) return '데리고 다니는 펫이 없어요. 의상실(펫 탭)에서 펫을 골라 주세요.';
+        const pl = this.atHome(p, z); if (!pl) return '펫 밥은 내 집에서 줄 수 있어요. (마을 남쪽 주택가)';
+        if (!ch.house.some((it) => D.FURN[it[0]] && D.FURN[it[0]].m === 'bowl')) return '집에 펫 밥그릇을 먼저 놓아 주세요. (제작 장인에게서 살 수 있어요)';
+        const T = D.TREATS[c.id]; if (!T || !(ch.treats[c.id] > 0)) return '그 간식이 없어요.';
+        const pc = ch.pets[pk] = ch.pets[pk] || { lv: 1, xp: 0 };
+        ch.treats[c.id]--;
+        const petName = D.STYLE.items.pet[pk] ? D.STYLE.items.pet[pk].n : '펫';
+        let msg = `🐾 ${petName}: 냠냠! ${T.name} — 친밀도 +${T.xp}`;
+        if (pc.lv < D.PET_MAX) {
+          pc.xp += T.xp;
+          while (pc.lv < D.PET_MAX && pc.xp >= D.petNeed(pc.lv)) { pc.xp -= D.petNeed(pc.lv); pc.lv++; msg += ` · 친밀도 ${pc.lv}레벨! 💕`; }
+          if (pc.lv >= D.PET_MAX) pc.xp = 0;
+        }
+        // 배불러서 30분 동안 펫 능력치가 1.5배
+        const pb = D.petBonus(pk, pc.lv);
+        p.buffs = p.buffs.filter((b) => b.id !== 'petfed');
+        p.buffs.push({ id: 'petfed', name: `${petName} 배불러요`, icon: '🐾', v: { [pb.k]: pb.k === 'crit' ? Math.round(pb.v * 5) / 10 : pb.v * 0.5 }, until: this.time + 1800, dur: 1800 });
+        p.S = calcStats(ch); p.dirty = true;
+        this.fx(z, { k: 'buff', id: p.id, c: '#ffb0d0' });
+        this.note(p, msg, 'good');
+        return null;
+      }
+    }
+    return null;
+  }
+  /** 마을 주택가: 집 주인 · 가구 (바뀌었을 때와 3초마다만 보냄) */
+  houseView(p, z, v) {
+    if (!z.map.plots || !this.plotOwners) return;
+    const full = !(p.hsAt > this.time) || p.hsZone !== z.id;
+    if (full) { p.hsAt = this.time + 3; p.hsZone = z.id; p.hsSeen = {}; }
+    v.hs = [];
+    this.plotOwners.forEach((id, i) => {
+      const q = id && this.player(id); if (!q) return;
+      const pk = petKey(q.char), key = id + ':' + (q.char.hver || 0);
+      v.hs.push([i, q.name, q.id === p.id ? 1 : 0, pk || '']);
+      if (p.hsSeen[i] !== key) { (v.hsd = v.hsd || {})[i] = q.char.house || []; p.hsSeen[i] = key; }
+    });
+  }
   craft(p, z, id, n) {
     const ch = p.char, R = D.RECIPES[id];
     if (!R) return null;
     if (!this.nearNpc(p, 'craft')) return '마을의 작업대(제작 장인) 곁에서 만들 수 있어요.';
-    const pr = ch.profs[R.prof];
-    if (!pr) return `${D.PROFS[R.prof].name} 기술을 먼저 배워야 해요.`;
-    if (pr.lv < R.lv) return `${D.PROFS[R.prof].name} ${R.lv}레벨이 필요해요.`;
+    const region = R.prof === 'region', PR = D.PROFS[R.prof] || { name: '지역 특산', icon: '🧺' };
+    const pr = region ? { lv: 0, exp: 0 } : ch.profs[R.prof];
+    if (!pr) return `${PR.name} 기술을 먼저 배워야 해요.`;
+    if (pr.lv < R.lv) return `${PR.name} ${R.lv}레벨이 필요해요.`;
     if (R.out.gear) n = 1;
     let made = 0;
     for (let i = 0; i < n; i++) {
@@ -3094,6 +3202,8 @@ class World {
       ch.silver -= R.silver || 0;
       const o = R.out;
       if (o.cons) ch.cons[o.cons] = (ch.cons[o.cons] || 0) + o.n;
+      else if (o.furn) { ch.furn = ch.furn || {}; ch.furn[o.furn] = (ch.furn[o.furn] || 0) + o.n; }
+      else if (o.treat) { ch.treats = ch.treats || {}; ch.treats[o.treat] = (ch.treats[o.treat] || 0) + o.n; }
       else if (o.pot) ch.pots[o.pot] = (ch.pots[o.pot] || 0) + o.n;
       else if (o.mat) ch.mats[o.mat] = (ch.mats[o.mat] || 0) + o.n;
       else if (o.gear) {
@@ -3108,11 +3218,12 @@ class World {
         this.note(p, `${D.PROFS[R.prof].icon} ${it.name} 완성!${rar >= 3 ? ' (영웅!)' : ''}`, rar >= 3 ? 'loot3' : 'loot2');
       }
       made++;
+      if (region) continue;
       pr.exp += 6 + R.g * 4 + (R.out.gear ? 10 : 0);
       while (pr.lv < D.PROF_MAX && pr.exp >= D.profNeed(pr.lv)) { pr.exp -= D.profNeed(pr.lv); pr.lv++; this.note(p, `${D.PROFS[R.prof].icon} ${D.PROFS[R.prof].name} 레벨 ${pr.lv}!`, 'good'); }
     }
     if (!made) return '재료가 부족해요.';
-    if (!R.out.gear) { const o = R.out, nm = o.cons ? D.CONS[o.cons].name : o.pot ? D.POTIONS[o.pot].name : D.MATS[o.mat].name; this.note(p, `${D.PROFS[R.prof].icon} ${nm} ×${o.n * made} 만들었어요!`, 'loot2'); }
+    if (!R.out.gear) { const o = R.out, nm = o.cons ? D.CONS[o.cons].name : o.pot ? D.POTIONS[o.pot].name : o.furn ? D.FURN[o.furn].name : o.treat ? D.TREATS[o.treat].name : D.MATS[o.mat].name; this.note(p, `${PR.icon} ${nm} ×${o.n * made} 만들었어요!${o.furn ? ' (내 집에서 놓을 수 있어요)' : ''}`, 'loot2'); }
     this.fx(z, { k: 'buff', id: p.id, c: '#ffe0a0' });
     p.dirty = true;
     return null;
@@ -3129,6 +3240,88 @@ class World {
     ch.shards = (ch.shards || 0) + 1;
   }
   // ───────── 시간 이벤트 ─────────
+  // ───────── 마을 이벤트 (넓은 마을 곳곳을 누벼요) ─────────
+  /** 마을 거리 · 공원에서 걸어갈 수 있는 아무 자리 */
+  townSpot(z, far) {
+    const m = z.map, P = (m.plazas || [])[0] || { x: 60, y: 59 };
+    for (let t = 0; t < 80; t++) {
+      const x = 4 + Math.random() * (m.w - 8), y = 4 + Math.random() * (m.h - 8);
+      if (far && Math.hypot(x - P.x, y - P.y) < far) continue;
+      if ((m.plots || []).some((pl) => x > pl.x0 - 1 && x < pl.x1 + 1 && y > pl.y0 - 1 && y < pl.y1 + 1)) continue;
+      if (!this.blockedAt(z, x, y, 0.7)) return [r1(x), r1(y)];
+    }
+    return [r1(P.x + 3), r1(P.y + 3)];
+  }
+  townEvTick(z) {
+    const t = this.time, E = z.tev && D.TOWN_EVENTS[z.tev.k];
+    const here = this.players.filter((q) => q.zone === z.id && !q.bot && !q.dead);
+    if (!z.tev) {
+      if (z.tevAt === undefined) z.tevAt = t + 100;
+      if (t < z.tevAt) return;
+      if (!here.length) { z.tevAt = t + 20; return; }
+      const keys = Object.keys(D.TOWN_EVENTS), k = D.TOWN_EVENTS[z.tevForce] ? z.tevForce : keys[Math.floor(Math.random() * keys.length)], TE = D.TOWN_EVENTS[k]; z.tevForce = null;
+      const ev = z.tev = { k, until: t + TE.dur, pts: [], got: {}, sc: {} };
+      if (k === 'cat') ev.pts.push({ id: this.uid(), k: 'cat', ...xy(this.townSpot(z, 25)) });
+      else if (k === 'balloon') for (let i = 0; i < 26; i++) ev.pts.push({ id: this.uid(), k: 'balloon', c: ['#ff7a8a', '#ffd060', '#80c8ff', '#a0e080', '#e0a0ff', '#ffb070'][i % 6], ...xy(this.townSpot(z)) });
+      else if (k === 'hunt') for (let i = 0; i < 6; i++) ev.pts.push({ id: this.uid(), k: 'gem', ...xy(this.townSpot(z, 12)) });
+      this.msgs.push({ text: `🏘 ${z.def.name} 이벤트! ${TE.name} — ${TE.desc}`, kind: 'good' });
+      return;
+    }
+    const end = (why) => { this.msgs.push({ text: `🏘 ${E.name} 끝! ${why || ''}`, kind: 'good' }); z.tev = null; z.tevAt = t + 240 + Math.random() * 120; };
+    const ev = z.tev, rw = (q, sv, tok = 0, evc = 0) => { const ch = q.char; const s2 = Math.round(sv * (1 + ch.lv * 0.05)); ch.silver += s2; if (tok) ch.tokens = (ch.tokens || 0) + tok; if (evc) ch.evc = (ch.evc || 0) + evc; q.dirty = true; return `🪙${s2}${tok ? ` · ⭐${tok}` : ''}${evc ? ` · 🎟${evc}` : ''}`; };
+    if (ev.k === 'dance') {
+      const P = z.map.plazas[0];
+      if (!(ev.tickAt > t)) {
+        ev.tickAt = t + 5;
+        for (const q of here) if (Math.hypot(q.x - P.x, q.y - P.y) < P.r + 1.5 && q.emoteAt > t - 5) { ev.sc[q.id] = (ev.sc[q.id] || 0) + 1; this.fx(z, { k: 'buff', id: q.id, c: '#ff90d0' }); }
+      }
+      if (t >= ev.until) {
+        const ids = Object.keys(ev.sc).sort((a, b) => ev.sc[b] - ev.sc[a]);
+        ids.forEach((id, i) => { const q = this.player(id); if (q) this.note(q, `💃 춤 파티 보상 (${ev.sc[id]}번 춤): ${rw(q, 10 * ev.sc[id], i === 0 ? 3 : 1, 1)}${i === 0 ? ' · 🏆 오늘의 춤꾼!' : ''}`, 'loot2'); });
+        end(ids.length ? `🏆 최고 춤꾼: ${this.player(ids[0])?.name || '?'} (${ev.sc[ids[0]]}번)` : '아무도 춤추지 않았어요…');
+      }
+      return;
+    }
+    for (const q of here) for (let i = ev.pts.length - 1; i >= 0; i--) {
+      const pt = ev.pts[i];
+      if (Math.hypot(q.x - pt.x, q.y - pt.y) > (pt.k === 'balloon' ? 1.2 : 1.4)) continue;
+      if (pt.k === 'cat') {
+        q.char.treats = q.char.treats || {}; q.char.treats.t_basic = (q.char.treats.t_basic || 0) + 5;
+        this.note(q, `🐱 아기 고양이를 찾았어요! ${rw(q, 120, 3)} · 🥣 펫 사료 ×5`, 'loot3');
+        this.fx(z, { k: 'boom', x: pt.x, y: pt.y, r: 1.5, c: '#ffd0e0' });
+        return end(`${q.name}님이 아기 고양이를 찾아 주었어요! 🐱💕`);
+      }
+      if (pt.k === 'balloon') {
+        ev.pts.splice(i, 1);
+        this.fx(z, { k: 'boom', x: pt.x, y: pt.y, r: 1, c: pt.c });
+        this.note(q, `🎈 펑! ${rw(q, 12, 0, Math.random() < 0.12 ? 1 : 0)}`, 'loot1');
+        ev.sc[q.id] = (ev.sc[q.id] || 0) + 1;
+        if (!ev.pts.length) { const best = Object.keys(ev.sc).sort((a, b) => ev.sc[b] - ev.sc[a])[0], bq = this.player(best); if (bq) this.note(bq, `🎈 풍선 왕! ${rw(bq, 30, 2)}`, 'loot2'); return end(`풍선을 모두 터뜨렸어요! 🎈 풍선 왕: ${bq ? bq.name : '?'}`); }
+      }
+      if (pt.k === 'gem') {
+        const got = ev.got[q.id] = ev.got[q.id] || [];
+        if (got.includes(pt.id)) continue;
+        got.push(pt.id);
+        const g = clamp(z.def.chapter || 1, 1, 4), mk = ['herb', 'ore', 'fish', 'wood'][Math.floor(Math.random() * 4)] + g;
+        q.char.mats[mk] = (q.char.mats[mk] || 0) + 2;
+        this.fx(z, { k: 'boom', x: pt.x, y: pt.y, r: 1, c: '#a0f0ff' });
+        this.note(q, `💎 보물 ${got.length}/6! ${rw(q, 25)} · ${D.MATS[mk].icon} ${D.MATS[mk].name} ×2${got.length === ev.pts.length ? ` · 🎉 다 찾았어요! ${rw(q, 60, 2)}` : ''}`, 'loot2');
+      }
+    }
+    if (t >= ev.until) end(ev.k === 'cat' ? '아기 고양이는 스스로 집에 돌아갔대요.' : '');
+  }
+  townEvView(p, z, v) {
+    const ev = z.tev; if (!ev) return;
+    const E = D.TOWN_EVENTS[ev.k], got = ev.got[p.id] || [];
+    v.tev = { k: ev.k, n: E.name, d: E.desc, l: Math.max(0, Math.ceil(ev.until - this.time)), pts: ev.pts.filter((pt) => !got.includes(pt.id)).map((pt) => [pt.id, pt.k, pt.x, pt.y, pt.c || '']), me: ev.sc[p.id] || got.length || 0 };
+    if (ev.k === 'cat') { // 고양이는 지도에 안 나와요: 대략 방향 · 가까우면 "야옹" 힌트
+      const pt = ev.pts[0], d = Math.hypot(pt.x - p.x, pt.y - p.y), a = Math.atan2(pt.y - p.y, pt.x - p.x);
+      v.tev.h = d < 8 ? '야옹~ 바로 근처예요!' : d < 20 ? `야옹 소리가 ${dirName(a)}에서 가까이 들려요` : `저 멀리 ${dirName(a)}에서 야옹 소리가…`;
+    }
+    if (ev.k === 'hunt') { const left = ev.pts.filter((pt) => !got.includes(pt.id)).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0]; v.tev.h = `찾은 보물 ${got.length}/6${left ? ` — 가장 가까운 반짝임: ${dirName(Math.atan2(left.y - p.y, left.x - p.x))} ${Math.round(Math.hypot(left.x - p.x, left.y - p.y))}걸음` : ''}`; }
+    if (ev.k === 'dance') v.tev.h = `춤 ${ev.sc[p.id] || 0}번 — 광장 분수 둘레에서 T로 감정 표현!`;
+    if (ev.k === 'balloon') v.tev.h = `남은 풍선 ${ev.pts.length}개 · 내가 터뜨린 풍선 ${ev.sc[p.id] || 0}개`;
+  }
   eventTick() {
     if (this.evAt === undefined) this.evAt = this.time + 240;
     if (this.time < this.evAt) return;

@@ -1058,6 +1058,13 @@ const EVENTS = {
   golden: { name: '🐰 황금 토끼 사냥', desc: '도망치는 황금 토끼를 60초 안에 잡아요!', dur: 60, need: 1 },
 };
 
+/** 마을 이벤트 (마을에 사람이 있으면 몇 분마다 하나씩) */
+const TOWN_EVENTS = {
+  cat: { name: '🐱 길 잃은 아기 고양이', desc: '마을 어딘가에 숨은 아기 고양이를 먼저 찾아 주세요! (가까이 가면 데려와요)', dur: 180 },
+  balloon: { name: '🎈 풍선 축제', desc: '거리 곳곳에 뜬 풍선을 터뜨려요! (풍선에 닿으면 펑)', dur: 120 },
+  hunt: { name: '💎 마을 보물찾기', desc: '마을에 숨은 반짝이는 보물 6개를 찾아요! (사람마다 따로)', dur: 210 },
+  dance: { name: '💃 광장 춤 파티', desc: '중앙 광장에서 감정 표현(T)으로 춤을 춰요! 많이 출수록 보상이 커요.', dur: 90 },
+};
 // ───────── 채집 · 제작 ─────────
 /** 채집 종류 (필드 양옆의 한적한 들판에 있어요 — 몬스터 무리와 멀리 떨어짐) */
 const GATHER = {
@@ -1167,6 +1174,90 @@ for (let g = 1; g <= 4; g++) {
   R('r_enh' + g, 'scroll', { cons: 'escroll' + g, n: 1 }, { [m('ess')]: 3, [m('wood')]: 1, [m('herb')]: 1 });
   R('r_pow' + g, 'scroll', { cons: 'pow' + g, n: 1 }, { [m('ess')]: 2, [m('herb')]: 1, amber: 1 });
 }
+// ───────── 지역 특산 제작 · 가구 · 펫 간식 (기술 없이 누구나, 작업대에서) ─────────
+// 지역마다 나는 재료로만 만들 수 있어요: 나무 → 가구, 광석 → 장식, 희귀 꽃 → 화분, 희귀 물고기 → 어항, 물고기+약초 → 특산 요리, 약초 → 펫 간식
+const FMODEL = {
+  chair: '의자', table: '탁자', bed: '침대', shelf: '선반', bookcase: '책장', sofa: '소파', stool: '걸상', cabinet: '장식장', bench: '긴 의자',
+  lamp: '등불', statue: '조각상', clock: '괘종시계', chest: '보물 궤짝', hearth: '벽난로', lantern: '초롱', crystal: '수정 장식', banner: '깃발 장식',
+  plant: '화분', aquarium: '어항', rug: '깔개', bowl: '펫 밥그릇', petbed: '펫 방석', vase: '꽃병', wardrobe: '옷장',
+};
+const FURN = {};
+// 기본 가구 (제작 장인에게 은화로 사요)
+for (const [id, m, n, c, price] of [
+  ['f_bowl', 'bowl', '나무 펫 밥그릇', '#c89060', 200], ['f_petbed', 'petbed', '폭신 펫 방석', '#f0a0b0', 400], ['f_chair', 'chair', '소박한 나무 의자', '#b08050', 300],
+  ['f_table', 'table', '소박한 나무 탁자', '#b08050', 500], ['f_bed', 'bed', '포근한 침대', '#e0e8f8', 900], ['f_rug', 'rug', '둥근 털 깔개', '#e8c878', 400],
+  ['f_plant', 'plant', '작은 화분', '#78b858', 250], ['f_lamp', 'lamp', '스탠드 등불', '#f0d890', 450], ['f_shelf', 'shelf', '벽 선반', '#a87848', 400], ['f_wardrobe', 'wardrobe', '나무 옷장', '#a07040', 800],
+]) FURN[id] = { id, m, name: n, c, c2: shade2(c), price, icon: '🪑' };
+function shade2(c) { const n = parseInt(c.slice(1), 16); const f = (v) => Math.max(0, Math.min(255, Math.round(v * 0.72))); return '#' + [n >> 16, (n >> 8) & 255, n & 255].map((v) => f(v).toString(16).padStart(2, '0')).join(''); }
+// 지역 색: [나무, 광석, 꽃, 물고기]
+const ZCOL = {
+  1: ['#a07040', '#68a868', '#f0f0ff', '#c0d0e0'], 2: ['#e8dcc8', '#a0b8d0', '#f8e060', '#f0a0c0'], 3: ['#8a6a48', '#e0e0e8', '#ffffff', '#f0a040'],
+  4: ['#c8b8a0', '#b080f0', '#80e0ff', '#a0f0ff'], 5: ['#504038', '#e04838', '#ff8040', '#c0a080'], 6: ['#f0f4f8', '#4080e0', '#c0e8ff', '#f08080'],
+  7: ['#584898', '#f0d070', '#a080ff', '#ffd040'], 9: ['#6a7850', '#202028', '#c060e0', '#8090a0'], 10: ['#d8b070', '#f0c040', '#ff9040', '#f0c000'],
+  11: ['#e8f0ff', '#f0f080', '#a0a0ff', '#c0e0ff'], 12: ['#303030', '#ff3020', '#ff6040', '#ff9060'], 13: ['#d8b0e8', '#f0a0e0', '#ff80c0', '#ffb0e0'],
+  15: ['#d8c8a8', '#ff9090', '#ff6080', '#4090e0'], 16: ['#708878', '#40c0a0', '#a0e0ff', '#f0c050'], 17: ['#304860', '#2050c0', '#80ffe0', '#c0c8e0'],
+  18: ['#f0ece0', '#e0b060', '#a0c0ff', '#d0e0f0'], 19: ['#e06080', '#e0b040', '#40a0ff', '#ff6060'], 21: ['#7a9a78', '#90a8c0', '#f8f8a0', '#c0d8f0'],
+  22: ['#a08060', '#d0a040', '#f0e0a0', '#f0c060'], 23: ['#f0f8ff', '#80f0d0', '#ff80a0', '#ff9070'], 24: ['#504878', '#c0a0ff', '#e0c0ff', '#8090ff'],
+  25: ['#f0e0b0', '#ffffff', '#fff0a0', '#ffe080'],
+};
+const ZMODEL = {
+  1: ['chair', 'lamp'], 2: ['table', 'clock'], 3: ['bookcase', 'statue'], 4: ['stool', 'crystal'], 5: ['bench', 'hearth'], 6: ['bed', 'lantern'], 7: ['sofa', 'crystal'],
+  9: ['shelf', 'lantern'], 10: ['cabinet', 'statue'], 11: ['chair', 'banner'], 12: ['stool', 'hearth'], 13: ['bed', 'clock'], 15: ['bench', 'lamp'], 16: ['cabinet', 'statue'],
+  17: ['shelf', 'crystal'], 18: ['table', 'banner'], 19: ['sofa', 'chest'], 21: ['chair', 'banner'], 22: ['bookcase', 'clock'], 23: ['bed', 'lantern'], 24: ['sofa', 'crystal'], 25: ['table', 'statue'],
+};
+// 지역 요리 효과 (지역마다 달라요)
+const DISH_FX = [
+  [{ crit: 3 }, '치명타 +3'], [{ spd: 0.08 }, '이동 속도 +8%'], [{ regen: 0.004 }, '체력 회복 +0.4%/초'], [{ exp: 0.12 }, '경험치 +12%'], [{ dmgRed: 0.05 }, '받는 피해 -5%'],
+  [{ aspd: 0.08 }, '공격 속도 +8%'], [{ cdr: 0.06 }, '재사용 대기 -6%'], [{ def: 0.15, mdef: 0.15 }, '방어력 +15%'], [{ patk: 0.08, matk: 0.08 }, '공격력 +8%'], [{ gath: 0.15 }, '채집 속도 +15%'],
+];
+const DISH_SUF = ['구이', '조림', '맑은탕', '덮밥', '튀김', '찜', '꼬치', '전골'];
+/** 펫 간식 (먹이면 펫 친밀도가 올라요) */
+const TREATS = { t_basic: { name: '기본 펫 사료', icon: '🥣', xp: 8, price: 60 } };
+let zi = 0;
+for (const z of ZONES) {
+  if (z.town || !z.gather) continue;
+  const g = z.gather, nm = (k, rare) => g[k] && MATS[g[k][rare ? 1 : 0]].name, col = ZCOL[z.id] || ['#a07040', '#c0c0c0', '#ffffff', '#c0d0e0'], [mA, mB] = ZMODEL[z.id] || ['chair', 'lamp'];
+  const ch = z.chapter || 1, k = (t, r) => g[t] && g[t][r ? 1 : 0];
+  const add = (id, m, name, c, c2, mats) => { FURN[id] = { id, m, name, c, c2: c2 || shade2(c), zone: z.id, icon: '🪑' }; RECIPES['h_' + id] = { id: 'h_' + id, prof: 'region', zone: z.id, g: ch, lv: 0, out: { furn: id, n: 1 }, mats }; };
+  if (g.wood) add(`fz${z.id}a`, mA, `${nm('wood')} ${FMODEL[mA]}`, col[0], null, { [k('wood')]: 3 });
+  if (g.ore) add(`fz${z.id}b`, mB, `${nm('ore')} ${FMODEL[mB]}`, col[1], col[0], { [k('ore')]: 2, ...(g.wood ? { [k('wood')]: 1 } : {}) });
+  if (g.herb) add(`fz${z.id}c`, zi % 2 ? 'vase' : 'plant', `${nm('herb', 1)} ${zi % 2 ? '꽃병' : '화분'}`, col[2], col[0], { [k('herb', 1)]: 1, ...(g.wood ? { [k('wood')]: 1 } : {}) });
+  if (g.fish) add(`fz${z.id}d`, 'aquarium', `${nm('fish', 1)} 어항`, col[3], col[1], { [k('fish', 1)]: 1, ...(g.ore ? { [k('ore')]: 2 } : {}) });
+  else if (g.herb) add(`fz${z.id}d`, 'rug', `${nm('herb')} 깔개`, col[2], col[0], { [k('herb')]: 3 });
+  if (g.wood && g.ore) add(`fz${z.id}e`, zi % 3 === 0 ? 'chest' : zi % 3 === 1 ? 'wardrobe' : 'bookcase', `${nm('wood', 1)} ${FMODEL[zi % 3 === 0 ? 'chest' : zi % 3 === 1 ? 'wardrobe' : 'bookcase']}`, col[0], col[1], { [k('wood', 1)]: 1, [k('ore', 1)]: 1 });
+  // 특산 요리
+  const [fx, fdesc] = DISH_FX[zi % DISH_FX.length];
+  const dname = g.fish ? `${nm('fish')} ${DISH_SUF[zi % DISH_SUF.length]}` : `${nm('herb')} 차`;
+  CONS['dish_z' + z.id] = { name: dname, icon: g.fish ? ['🍤', '🐟', '🍲', '🍛', '🍢', '🥘', '🍡', '🍜'][zi % 8] : '🍵', buff: { id: 'dish', v: fx, dur: 900 }, desc: `${fdesc} (15분) · ${z.name} 특산 요리`, zone: z.id };
+  RECIPES['h_dish' + z.id] = { id: 'h_dish' + z.id, prof: 'region', zone: z.id, g: ch, lv: 0, out: { cons: 'dish_z' + z.id, n: 2 }, mats: g.fish ? { [k('fish')]: 2, [k('herb')]: 1 } : { [k('herb')]: 2, [k('wood')]: 1 } };
+  // 펫 간식: 깊은 지역일수록 친밀도가 많이 올라요 · 희귀 재료 간식은 세 배
+  const tid = 'treat_z' + z.id, tid2 = 'treat_z' + z.id + 'r';
+  TREATS[tid] = { name: `${nm('herb')} 펫 쿠키`, icon: '🍪', xp: 10 + zi * 2, zone: z.id };
+  TREATS[tid2] = { name: g.fish ? `${nm('fish', 1)} 펫 츄르` : `${nm('herb', 1)} 펫 젤리`, icon: g.fish ? '🍥' : '🍬', xp: (10 + zi * 2) * 3, zone: z.id };
+  RECIPES['h_' + tid] = { id: 'h_' + tid, prof: 'region', zone: z.id, g: ch, lv: 0, out: { treat: tid, n: 3 }, mats: { [k('herb')]: 2 } };
+  RECIPES['h_' + tid2] = { id: 'h_' + tid2, prof: 'region', zone: z.id, g: ch, lv: 0, out: { treat: tid2, n: 2 }, mats: g.fish ? { [k('fish', 1)]: 1, [k('herb')]: 1 } : { [k('herb', 1)]: 1, [k('herb')]: 1 } };
+  zi++;
+}
+for (const [k, t] of Object.entries(TREATS)) t.id = k;
+/** 펫 능력치 (소소하게): 친밀도 레벨 1~10 → 최대치의 37%~100%, 밥을 먹은 뒤 30분은 50% 더 */
+const PET_MAX = 10;
+const petNeed = (lv) => 30 + lv * 25;
+const PET_STATS = {
+  crit: ['치명타', 3, (v) => `+${v.toFixed(1)}`], spd: ['이동 속도', 0.05, (v) => `+${(v * 100).toFixed(1)}%`], exp: ['경험치', 0.06, (v) => `+${(v * 100).toFixed(1)}%`],
+  regen: ['체력 회복', 0.002, (v) => `+${(v * 100).toFixed(2)}%/초`], aspd: ['공격 속도', 0.05, (v) => `+${(v * 100).toFixed(1)}%`], cdr: ['재사용 대기', 0.05, (v) => `-${(v * 100).toFixed(1)}%`],
+  dmgRed: ['받는 피해', 0.03, (v) => `-${(v * 100).toFixed(1)}%`], patk: ['물리 공격', 0.05, (v) => `+${(v * 100).toFixed(1)}%`], matk: ['마법 공격', 0.05, (v) => `+${(v * 100).toFixed(1)}%`],
+  def: ['방어력', 0.08, (v) => `+${(v * 100).toFixed(1)}%`], gath: ['채집 속도', 0.1, (v) => `+${(v * 100).toFixed(1)}%`],
+};
+const PET_STAT_OF = {
+  kitty: 'crit', blackcat: 'crit', tabby: 'crit', tiger: 'crit', lion: 'patk', puppy: 'def', shiba: 'spd', fox: 'matk', hamster: 'gath', lopbun: 'spd', bunny: 'spd', goldbun: 'exp',
+  bear: 'regen', pig: 'regen', cow: 'regen', chick: 'exp', penguin: 'dmgRed', duck: 'spd', owl: 'matk', frog: 'aspd', slime: 'dmgRed', mochi: 'regen', axolotl: 'regen',
+  seal: 'aspd', whale: 'def', goldfish: 'exp', jelly: 'matk', bee: 'gath', ladybug: 'crit', snail: 'def', hedgehog: 'dmgRed', raccoon: 'gath', unicorn: 'cdr', dino: 'patk',
+  dragonp: 'matk', sheep: 'def', koala: 'regen', capy: 'cdr', otter: 'gath', cloud: 'cdr', angel: 'regen', pumpkinp: 'exp', moonbun: 'exp', panda2: 'def', bird: 'spd',
+  shroom: 'regen', sprout: 'def', wolf: 'spd', turtle: 'def', hawk: 'crit', bat: 'aspd', crab: 'def', goblin: 'patk', wraith: 'matk', lizard: 'patk', yeti: 'def', starsp: 'cdr', voidb: 'matk', imp: 'crit',
+};
+function petStatOf(k) { if (PET_STAT_OF[k]) return PET_STAT_OF[k]; const ks = Object.keys(PET_STATS); let h = 0; for (const c of String(k)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return ks[h % ks.length]; }
+function petBonus(k, lv, fed) { const st = petStatOf(k), P = PET_STATS[st]; const v = P[1] * (0.3 + 0.07 * Math.min(PET_MAX, Math.max(1, lv))) * (fed ? 1.5 : 1); return { k: st, v: st === 'crit' ? Math.round(v * 10) / 10 : Math.round(v * 10000) / 10000 }; }
+
 for (const [k, c] of Object.entries(CONS)) c.id = k;
 /** 공격하지 않는 순한 몬스터 (먼저 때리면 반격) */
 const PASSIVE = ['shroom', 'bunny', 'wolf', 'turtle', 'crab', 'bogshroom', 'bogtree', 'scarab', 'cloudsp', 'seacrab', 'jelly', 'bonedeer', 'aurdeer', 'nebshroom', 'windsp', 'icewolf'];
@@ -1210,7 +1301,7 @@ const ARENAS = {
 for (const [b, A] of Object.entries(ARENAS)) if (MOBS[b]) MOBS[b].patterns = [...MOBS[b].patterns, ...A.pats.filter((k) => !MOBS[b].patterns.includes(k))];
 
 module.exports = {
-  MISSIONS, MISSION, MOB_EXP, CHAPTERS, MAX_LV, CLASS_MAX, MAX_RANK, RANK_LV, SKILL_MAX, STATS, STAT_NAMES, STAT_DESC, expNeed, classNeed,
+  TOWN_EVENTS, FURN, FMODEL, TREATS, PET_STATS, PET_MAX, petNeed, petStatOf, petBonus, MISSIONS, MISSION, MOB_EXP, CHAPTERS, MAX_LV, CLASS_MAX, MAX_RANK, RANK_LV, SKILL_MAX, STATS, STAT_NAMES, STAT_DESC, expNeed, classNeed,
   MINIGAMES, WSKINS, BASE, CLASSES, SKILLS, ADVANCE, LINES, advOptions, PETS, MOBS, mobStats, ZONES, THEMES, NPCS, QUESTS,
   RARITY, ITEM_BASES, SLOTS, SETS, BOSS_TRAITS, MOUNTS, MEDAL_SHOP, TASK, TIER_NAMES, BONUS_KEYS, BONUS_NAMES, POTIONS, potKey, ENHANCE, SHRINES, EVENTS, STYLE,
   skillPower, rankPower,

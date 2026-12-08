@@ -313,6 +313,7 @@ window.addEventListener('keydown', (e) => {
     case 'KeyM': toggleWin('map'); break;
     case 'KeyU': toggleWin('style'); break;
     case 'KeyO': toggleWin('craft'); break;
+    case 'KeyH': toggleWin('house'); break;
     case 'KeyT': toggleWin('emote'); break;
     case 'KeyR': if (app.v && app.v.me.dead) cmd({ t: 'respawn' }); else if (app.sheet?.mounts?.length) { if (app.sheet.mount) { app.lastMount = app.sheet.mount; cmd({ t: 'mount', id: null }); } else cmd({ t: 'mount', id: app.lastMount && app.sheet.mounts.includes(app.lastMount) ? app.lastMount : app.sheet.mounts[app.sheet.mounts.length - 1] }); } break;
     case 'Escape': if (Object.keys(app.wins).length) closeAllWins(); else toggleWin('menu'); break;
@@ -641,6 +642,7 @@ function renderHud() {
   { const map = app.cat.maps[v.z], me2 = app.local;
     if (map?.dungeon && v.dg && me2 && me2.y < map.wallY) $('#tracker').innerHTML += dungeonGoal(map, v.dg, me2);
     bossIntroCheck(v, map, me2); }
+  if (v.tev) $('#tracker').innerHTML += `<div class="ev-box"><b>${esc(v.tev.n)}</b> <span class="hint">${v.tev.l}초</span><div class="hint">${esc(v.tev.d)}</div>${v.tev.h ? `<div class="prog">${esc(v.tev.h)}</div>` : ''}</div>`;
   if (v.ev) $('#tracker').innerHTML += `<div class="ev-box"><b>🎪 ${esc(v.ev.n)}</b> <span class="hint">${v.ev.l}초</span><div class="hint">${esc(v.ev.d)}</div>${gbar('', v.ev.p, v.ev.need, false)}<div class="prog">${v.ev.p} / ${v.ev.need}</div></div>`;
   if (v.fb) $('#tracker').innerHTML += `<div style="margin-top:6px;color:#ffd040">👑 필드 보스 「${esc(v.fb.n)}」 출현! <span class="hint">(지도에 ⭐)</span>${gbar('', v.fb.hp, v.fb.mhp, false)}</div>`;
   else if (v.fbIn) $('#tracker').innerHTML += `<div class="hint" style="margin-top:6px">👑 필드 보스까지 ${Math.floor(v.fbIn / 60)}:${String(v.fbIn % 60).padStart(2, '0')}</div>`;
@@ -757,6 +759,8 @@ function drawZoneMap(cv, span) {
     g.font = '12px sans-serif';
   }
   if (map.town) for (const n of npcsHere()) { const [x, y] = P(n.x, n.y); g.fillText(({ shop: '💰', master: '🎓', warp: '✨', story: '💬', style: '👗', craft: '⚒', bank: '📦', quest: '📋', medal: '🎖', play: '🎲' }[n.role] || '•'), x, y); }
+  if (app.v.tev) for (const [, k, tx, ty, c] of app.v.tev.pts) if (k === 'balloon') { const [x, y] = P(tx, ty); g.fillStyle = c; g.beginPath(); g.arc(x, y, 2.5, 0, 7); g.fill(); }
+  if (map.plots && app.sheet && app.sheet.plot >= 0) { const pl = map.plots[app.sheet.plot], [x0, y0] = P(pl.x0, pl.y0), [x1, y1] = P(pl.x1, pl.y1); g.strokeStyle = '#ffe070'; g.lineWidth = 1.5; g.strokeRect(x0, y0, x1 - x0, y1 - y0); g.font = '10px sans-serif'; g.textAlign = 'center'; g.fillText('🏠', (x0 + x1) / 2, (y0 + y1) / 2 + 4); }
   for (const d of app.v.dr) { const [x, y] = P(d[1], d[2]); g.fillStyle = d[3] >= 0 ? app.cat.rarity[d[3]].color : '#f88'; g.fillRect(x - 1.5, y - 1.5, 3, 3); }
   for (const m of app.v.ms) {
     const [x, y] = P(m[2], m[3]);
@@ -779,11 +783,12 @@ function drawMinimap() {
   drawZoneMap($('#minimap'), 110);
   const zc = app.wins.map && app.wins.map.querySelector('#zonemap');
   if (zc && !(app.zmAt > performance.now() - 250)) { app.zmAt = performance.now(); drawZoneMap(zc); }
+  if (app.wins.house) { const h = atHomeNow(); if (h !== app.wasHome) { app.wasHome = h; renderWin('house'); } }
 }
 
 // ───────────── 창 ─────────────
-const WIN_TITLES = { emote: '😊 감정 표현', char: '👤 캐릭터', inv: '🎒 가방', skill: '📘 스킬', quest: '📜 퀘스트', map: '🗺 세계 지도', menu: '⚙ 메뉴', shop: '💰 잡화상 마르타', master: '🎓 교관 이든', warp: '✨ 별의 석상', story: '💬 장로 한나', style: '👗 옷장 · 의상실', trade: '🤝 교환', craft: '⚒ 채집 · 제작', bank: '📦 창고', task: '📋 의뢰', medal: '🎖 훈장 상점 · 탈것', play: '🎲 마을 놀이터 · 별 토큰 상점' };
-const WIN_POS = { emote: [420, 380], char: [20, 120], inv: [-1, 120], skill: [420, 90], quest: [420, 120], map: [420, 100], menu: [420, 140], shop: [20, 120], master: [380, 90], warp: [420, 120], story: [420, 150], style: [380, 80], trade: [380, 120], craft: [400, 70], bank: [20, 120], task: [420, 130], medal: [380, 80], play: [380, 80] };
+const WIN_TITLES = { house: '🏠 내 집', emote: '😊 감정 표현', char: '👤 캐릭터', inv: '🎒 가방', skill: '📘 스킬', quest: '📜 퀘스트', map: '🗺 세계 지도', menu: '⚙ 메뉴', shop: '💰 잡화상 마르타', master: '🎓 교관 이든', warp: '✨ 별의 석상', story: '💬 장로 한나', style: '👗 옷장 · 의상실', trade: '🤝 교환', craft: '⚒ 채집 · 제작', bank: '📦 창고', task: '📋 의뢰', medal: '🎖 훈장 상점 · 탈것', play: '🎲 마을 놀이터 · 별 토큰 상점' };
+const WIN_POS = { house: [400, 90], emote: [420, 380], char: [20, 120], inv: [-1, 120], skill: [420, 90], quest: [420, 120], map: [420, 100], menu: [420, 140], shop: [20, 120], master: [380, 90], warp: [420, 120], story: [420, 150], style: [380, 80], trade: [380, 120], craft: [400, 70], bank: [20, 120], task: [420, 130], medal: [380, 80], play: [380, 80] };
 document.querySelectorAll('.mini-btns button').forEach((b) => { b.onclick = () => toggleWin(b.dataset.w); });
 function toggleWin(k) { if (app.wins[k]) closeWin(k); else { if (k === 'style') app.style = null; openWin(k); } Sound.play('click'); }
 function closeWin(k) { if (k === 'trade' && !app.tradeClosing && app.sheet?.trade) cmd({ t: 'trade', act: 'cancel' }); const w = app.wins[k]; if (w) { w.remove(); delete app.wins[k]; } hideTip(); }
@@ -816,7 +821,7 @@ function renderWin(k) {
   const w = app.wins[k];
   if (!w) return;
   const body = w.querySelector('.wb');
-  const fn = { char: winChar, inv: winInv, skill: winSkill, quest: winQuest, map: winMap, menu: winMenu, shop: winShop, master: winMaster, warp: winWarp, story: winStory, style: winStyle, trade: winTrade, emote: winEmote, craft: winCraft, bank: winBank, task: winTask, medal: winMedal, play: winPlay }[k];
+  const fn = { char: winChar, inv: winInv, skill: winSkill, quest: winQuest, map: winMap, menu: winMenu, shop: winShop, master: winMaster, warp: winWarp, story: winStory, style: winStyle, trade: winTrade, emote: winEmote, craft: winCraft, house: winHouse, bank: winBank, task: winTask, medal: winMedal, play: winPlay }[k];
   const sc = body.scrollTop;
   body.innerHTML = fn();
   body.scrollTop = sc;
@@ -1058,6 +1063,66 @@ function scrollBtn(it) {
   const sc = Object.values(app.cat.cons).filter((c) => c.enh && (s.cons?.[c.id] || 0) > 0 && en < 2 + c.enh * 2).sort((a, b) => a.enh - b.enh)[0];
   return sc ? `<button class="small" data-enh="${it.uid}" data-scr="${sc.id}" title="${esc(sc.desc)}">📃 주문서 (${s.cons[sc.id]})</button>` : '';
 }
+// ───────── 🏠 내 집 (가구 꾸미기 · 펫 돌보기) ─────────
+function myPlot() { const s = app.sheet, map = app.cat.maps[app.v?.z]; return map && map.plots && s.plot >= 0 ? map.plots[s.plot] : null; }
+function atHomeNow() { const pl = myPlot(), me = app.local || app.v?.me; return !!(pl && me && me.x > pl.x0 && me.x < pl.x1 && me.y > pl.y0 && me.y < pl.y1); }
+function winHouse() {
+  const s = app.sheet, C = app.cat, town = C.maps[app.v.z]?.town, home = atHomeNow();
+  const F = C.furn, furn = s.furn || {}, house = s.house || [], tr = s.treats || {};
+  const hasBowl = house.some(([f]) => F[f]?.m === 'bowl');
+  let h = `<p class="hint">${s.plot < 0 ? '주택가 집터가 모두 찼어요 (8채). 누가 나가면 내 집이 생겨요.' : `마을마다 남쪽 주택가에 <b>내 집</b>이 있어요 (어느 마을이든 같은 집). 가구는 작업대에서 지역 재료로 만들거나 제작 장인에게서 사요.`}</p>`;
+  if (town && s.plot >= 0) h += `<div style="display:flex;gap:6px;align-items:center">${home ? '<b style="color:#ffe070">🏠 지금 내 집 안이에요</b>' : `<button class="small primary" data-gohome>🏠 내 집으로 가기</button>`}</div>`;
+  else if (!town) h += '<p class="hint"><b>마을에 있을 때 집에 갈 수 있어요.</b></p>';
+  // 펫
+  const P = s.pet;
+  h += '<h3>🐾 내 펫</h3>';
+  if (!P) h += '<p class="hint">데리고 다니는 펫이 없어요. 옷장(👗 U)의 펫 탭에서 골라 주세요. 펫마다 작은 능력치를 줘요!</p>';
+  else {
+    const pn = C.style.items.pet[P.k]?.n || P.k, stn = C.petStats[P.st] || P.st;
+    const fmt = (v) => (P.st === 'crit' ? `+${v}` : P.st === 'cdr' || P.st === 'dmgRed' ? `-${(v * 100).toFixed(1)}%` : P.st === 'regen' ? `+${(v * 100).toFixed(2)}%/초` : `+${(v * 100).toFixed(1)}%`);
+    h += `<div class="shop-item"><span class="ic">🐾</span><span class="nm"><b>${esc(pn)}</b> 친밀도 Lv.${P.lv}/${C.petMax}${P.need ? ` <span class="hint">(${P.xp}/${P.need})</span>` : ' <span class="hint">(최고!)</span>'}<br><span class="hint">능력: <b>${esc(stn)} ${fmt(P.v)}</b>${P.fed ? ` · 🍽 배불러요! 30분 동안 ${fmt(P.st === 'crit' ? Math.round(P.v * 5) / 10 : P.v * 0.5)} 더` : ' · 밥을 주면 30분 동안 1.5배'}</span></span></div>`;
+    const ts = Object.keys(tr).filter((k) => tr[k] > 0 && C.treats[k]);
+    h += `<p class="hint">${!home ? '펫 밥은 <b>내 집 안</b>에서 줄 수 있어요.' : !hasBowl ? '<b>집에 🥣 펫 밥그릇을 먼저 놓아 주세요.</b>' : '간식을 골라 먹여 주세요. 친밀도가 오르면 능력치도 커져요!'} 간식은 지역 재료로 만들거나(작업대 🧺 지역 특산) 상인·제작 장인에게서 기본 사료를 사요.</p>`;
+    h += ts.length ? `<div class="mats">${ts.map((k) => `<button class="small" data-feed="${k}" ${home && hasBowl ? '' : 'disabled'} title="친밀도 +${C.treats[k].xp}">${C.treats[k].icon} ${esc(C.treats[k].name)} ×${tr[k]}</button>`).join('')}</div>` : '<p class="hint">간식이 없어요.</p>';
+  }
+  // 가구
+  const own = Object.keys(furn).filter((k) => furn[k] > 0 && F[k]);
+  h += `<h3>🪑 가진 가구 <span class="hint">(놓기: 내가 선 자리에 놓여요)</span></h3>`;
+  h += own.length ? `<div class="mats">${own.map((k) => `<span class="mat">${esc(F[k].name)} ×${furn[k]} <button class="small" data-fplace="${k}" ${home ? '' : 'disabled'}>놓기</button></span>`).join('')}</div>` : '<p class="hint">가구가 없어요.</p>';
+  h += `<h3>🏠 놓은 가구 ${house.length}/60 <span class="hint">(📍 여기로: 내가 선 자리로 옮겨요)</span></h3>`;
+  h += house.length ? house.map(([k, , , r], i) => `<div class="shop-item"><span class="nm">${esc(F[k]?.name || k)}</span><button class="small" data-frot="${i}" data-r="${((r || 0) + 1) & 7}" ${home ? '' : 'disabled'}>↻ 돌리기</button><button class="small" data-fhere="${i}" ${home ? '' : 'disabled'}>📍 여기로</button><button class="small" data-ftake="${i}" ${home ? '' : 'disabled'}>치우기</button></div>`).join('') : '<p class="hint">아직 놓은 가구가 없어요.</p>';
+  return h;
+}
+function bindHouse(body) {
+  const me = () => app.local || app.v.me;
+  for (const b of body.querySelectorAll('[data-gohome]')) b.onclick = () => cmd({ t: 'goHome' });
+  for (const b of body.querySelectorAll('[data-feed]')) b.onclick = () => { cmd({ t: 'feedPet', id: b.dataset.feed }); Sound.play('buff'); };
+  for (const b of body.querySelectorAll('[data-fplace]')) b.onclick = () => { cmd({ t: 'furnPlace', f: b.dataset.fplace, x: me().x, y: me().y, r: 0 }); Sound.play('click'); };
+  for (const b of body.querySelectorAll('[data-frot]')) b.onclick = () => cmd({ t: 'furnMove', i: +b.dataset.frot, r: +b.dataset.r });
+  for (const b of body.querySelectorAll('[data-fhere]')) b.onclick = () => cmd({ t: 'furnMove', i: +b.dataset.fhere, x: me().x, y: me().y });
+  for (const b of body.querySelectorAll('[data-ftake]')) b.onclick = () => cmd({ t: 'furnTake', i: +b.dataset.ftake });
+}
+/** 작업대: 🧺 지역 특산 (기술 없이 누구나) — 지역마다 만들 수 있는 게 달라요 */
+function craftRegion(bench) {
+  const s = app.sheet, C = app.cat, mats = s.mats || {};
+  const zsel = app.craftZone ?? (Object.values(C.recipes).find((r) => r.prof === 'region' && r.zone === app.v.z) ? app.v.z : 1);
+  const zones = [...new Set(Object.values(C.recipes).filter((r) => r.prof === 'region').map((r) => r.zone))];
+  let h = `<p class="hint">지역마다 나는 재료로 그 지역만의 가구 · 특산 요리 · 펫 간식을 만들어요. 기술을 배우지 않아도 누구나! ${bench ? '' : '<b>마을의 작업대(⚒ 제작 장인) 곁에서 만들 수 있어요.</b>'}</p>`;
+  h += `<div class="tabs">${zones.map((zid) => `<button class="small ${zsel === zid ? 'primary' : ''}" data-czone="${zid}" ${zid > (s.maxZone || 1) ? 'title="아직 못 가 본 곳"' : ''}>${zid > (s.maxZone || 1) ? '🔒' : ''}${esc(C.zones[zid].name)}</button>`).join('')}</div>`;
+  const cell = (k, v) => { const M = C.mats[k], have = mats[k] || 0; return `<span class="mat ${have >= v ? '' : 'lack'}">${M.icon} ${esc(M.name)} ${have}/${v}</span>`; };
+  h += Object.values(C.recipes).filter((r) => r.prof === 'region' && r.zone === zsel).map((r) => {
+    const o = r.out, it = o.furn ? C.furn[o.furn] : o.cons ? C.cons[o.cons] : C.treats[o.treat];
+    const kind = o.furn ? `🪑 가구 · ${C.fmodel[it.m] || ''}` : o.cons ? `🍽 ${esc(it.desc)}` : `🐾 펫 간식 · 친밀도 +${it.xp}`;
+    const ok = Object.entries(r.mats).every(([k, v]) => (mats[k] || 0) >= v);
+    return `<div class="shop-item recipe"><span class="ic">${o.furn ? '🪑' : it.icon}</span><span class="nm">${esc(it.name)}${o.n > 1 ? ` ×${o.n}` : ''} <span class="hint">${kind}</span><br>${Object.entries(r.mats).map(([k, v]) => cell(k, v)).join(' ')}</span>
+      <button class="small primary" data-craft="${r.id}" data-n="1" ${ok && bench ? '' : 'disabled'}>만들기</button>${o.furn ? '' : `<button class="small" data-craft="${r.id}" data-n="5" ${ok && bench ? '' : 'disabled'}>×5</button>`}</div>`;
+  }).join('');
+  // 기본 가구 · 사료 가게
+  h += `<h3>🛒 기본 가구 · 펫 사료 <span class="hint">(제작 장인에게서 은화로)</span></h3>`;
+  h += Object.values(C.furn).filter((f) => f.price).map((f) => `<div class="shop-item"><span class="ic">🪑</span><span class="nm">${esc(f.name)} <span class="hint">🪙${f.price.toLocaleString()} · 가진 것 ${(s.furn || {})[f.id] || 0}</span></span><button class="small" data-fbuy="${f.id}" ${bench ? '' : 'disabled'}>사기</button></div>`).join('');
+  h += Object.values(C.treats).filter((t) => t.price).map((t) => `<div class="shop-item"><span class="ic">${t.icon}</span><span class="nm">${esc(t.name)} <span class="hint">🪙${t.price} · 친밀도 +${t.xp}</span></span><button class="small" data-tbuy="${t.id}" data-n="1" ${bench ? '' : 'disabled'}>1개</button><button class="small" data-tbuy="${t.id}" data-n="10" ${bench ? '' : 'disabled'}>10개</button></div>`).join('');
+  return h;
+}
 function winCraft() {
   const s = app.sheet, C = app.cat, town = app.cat.maps[app.v.z]?.town;
   const me = app.local || app.v.me, bench = town && npcsHere().some((n) => n.role === 'craft' && Math.hypot(n.x - me.x, n.y - me.y) < 3.6);
@@ -1065,7 +1130,7 @@ function winCraft() {
   const mats = s.mats || {}, cons = s.cons || {};
   const POOLN = { herb: '약초', ore: '광석', fish: '물고기', wood: '나무' };
   const matCell = (k, need) => { const pm = need != null && /^(herb|ore|fish|wood)(\d)$/.exec(k); const M = pm ? { icon: C.mats[k].icon, name: `${pm[2]}장 ${POOLN[pm[1]]} 아무거나` } : C.mats[k], have = pm ? s.pools?.[k] ?? mats[k] ?? 0 : mats[k] || 0; return `<span class="mat ${need != null && have < need ? 'lack' : ''}" title="${esc(M.name)}">${M.icon}<small>${esc(M.name)}</small> ${need != null ? `${have}/${need}` : have}</span>`; };
-  const tabs = `<div class="tabs">${[['mats', '🧺 재료'], ['prof', '📚 제작 기술'], ['cons', '🍱 먹을 것 · 주문서'], ...Object.keys(s.profs || {}).map((k) => [k, `${C.profs[k].icon} ${C.profs[k].name}`])].map(([k, n]) => `<button class="small ${tab === k ? 'primary' : ''}" data-ctab="${k}">${n}</button>`).join('')}</div>`;
+  const tabs = `<div class="tabs">${[['mats', '🧺 재료'], ['prof', '📚 제작 기술'], ['region', '🧺 지역 특산'], ['cons', '🍱 먹을 것 · 주문서'], ...Object.keys(s.profs || {}).map((k) => [k, `${C.profs[k].icon} ${C.profs[k].name}`])].map(([k, n]) => `<button class="small ${tab === k ? 'primary' : ''}" data-ctab="${k}">${n}</button>`).join('')}</div>`;
   let body = '';
   if (tab === 'mats') {
     const have = Object.keys(mats).filter((k) => mats[k] > 0 && C.mats[k]);
@@ -1077,6 +1142,8 @@ function winCraft() {
     const mine = Object.keys(s.profs || {});
     body = `<p class="hint">다섯 가지 중 <b>두 가지</b>를 배울 수 있어요. 만들 때마다 기술 레벨이 오르고, 5레벨마다 다음 장의 재료로 더 좋은 걸 만들 수 있어요. ${town ? '' : '<b>배우기 · 만들기는 마을에서만 돼요.</b>'}</p>
       ${Object.entries(C.profs).map(([k, P]) => { const pr = s.profs?.[k]; return `<div class="shop-item"><span class="ic">${P.icon}</span><span class="nm">${P.name} ${pr ? `<b>Lv.${pr.lv}</b> <span class="hint">(${pr.exp}/${C.profNeed[pr.lv]})</span>` : ''}<br><span class="hint">${esc(P.desc)}</span></span>${pr ? `<button class="small" data-forget="${k}">잊기</button>` : `<button class="small primary" data-learn="${k}" ${!town || mine.length >= 2 ? 'disabled' : ''}>배우기</button>`}</div>`; }).join('')}`;
+  } else if (tab === 'region') {
+    body = craftRegion(bench);
   } else if (tab === 'cons') {
     const have = Object.keys(cons).filter((k) => cons[k] > 0 && C.cons[k]);
     body = have.length ? have.map((k) => { const c = C.cons[k]; return `<div class="shop-item"><span class="ic">${c.icon}</span><span class="nm">${esc(c.name)} ×${cons[k]}<br><span class="hint">${esc(c.desc)}</span></span>${c.buff ? `<button class="small primary" data-use="${k}">사용</button>` : '<span class="hint">상점 강화에서 써요</span>'}</div>`; }).join('') : '<p class="hint">요리 · 연금술 · 주문서 기술로 만들 수 있어요.</p>';
@@ -1233,6 +1300,10 @@ function bindWin(k, body) {
   for (const b of body.querySelectorAll('[data-usepot]')) b.onclick = () => { const P = app.cat.potions[b.dataset.usepot]; cmd({ t: 'potion', k: P.kind === 'sp' ? 'sp' : 'hp', id: P.id }); Sound.play('potion'); };
   for (const b of body.querySelectorAll('[data-use]')) b.onclick = () => { cmd({ t: 'useCons', id: b.dataset.use }); Sound.play('potion'); };
   for (const b of body.querySelectorAll('[data-ctab]')) b.onclick = () => { app.craftTab = b.dataset.ctab; renderWin('craft'); };
+  for (const b of body.querySelectorAll('[data-czone]')) b.onclick = () => { app.craftZone = +b.dataset.czone; renderWin('craft'); };
+  for (const b of body.querySelectorAll('[data-fbuy]')) b.onclick = () => { cmd({ t: 'furnBuy', f: b.dataset.fbuy, n: 1 }); Sound.play('click'); };
+  for (const b of body.querySelectorAll('[data-tbuy]')) b.onclick = () => { cmd({ t: 'treatBuy', id: b.dataset.tbuy, n: +b.dataset.n }); Sound.play('click'); };
+  if (k === 'house') bindHouse(body);
   for (const b of body.querySelectorAll('[data-sellall]')) b.onclick = () => { if (confirm('정말 한꺼번에 팔까요?')) { cmd({ t: 'sellAll', rarity: Number(b.dataset.sellall) }); Sound.play('coin'); } };
   for (const b of body.querySelectorAll('[data-adv]')) b.onclick = () => { const c = clsOf(b.dataset.adv); if (app.sheet.canAdvance && confirm(`「${c.name}」(으)로 전직할까요? 되돌릴 수 없어요.`)) { cmd({ t: 'advance', cls: b.dataset.adv }); closeWin('master'); } };
   if (k === 'trade') {

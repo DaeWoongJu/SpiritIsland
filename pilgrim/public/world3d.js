@@ -136,6 +136,31 @@ function propParts(k, theme, rnd, extra = {}) {
       add(Cyl(0.16, 0.16, 1.9, 6), '#ddd4bc', [0, 0.12, 0], [0, 0, Math.PI / 2]);
       break;
     }
+    case 'hpost': break; // 집 벽 충돌용 (보이지 않음)
+    case 'cottage': { // 내 집: 지붕 없는 아늑한 방 (나무 바닥 · 낮은 벽 · 큰길 쪽 문)
+      const W = extra.W || 12, H = extra.H || 10, c = extra.c || '#f4e4c8', WH = 1.25, T = 0.28, door = extra.door || 'E', gap = 3.2;
+      add(Box(W, 0.1, H), '#d8b888', [0, 0.05, 0]);
+      for (let i = 0; i < Math.floor(H / 0.9); i++) add(Box(W - 0.1, 0.012, 0.03), '#b89060', [0, 0.106, -H / 2 + 0.45 + i * 0.9]);
+      const wall = (cx, cz, len, alongX) => {
+        add(Box(alongX ? len : T, WH, alongX ? T : len), c, [cx, WH / 2 + 0.1, cz]);
+        add(Box(alongX ? len + 0.08 : T + 0.12, 0.12, alongX ? T + 0.12 : len + 0.08), shade(c, 0.72), [cx, WH + 0.16, cz]);
+        add(Box(alongX ? len + 0.02 : T + 0.04, 0.22, alongX ? T + 0.04 : len + 0.02), shade(c, 0.8), [cx, 0.21, cz]);
+      };
+      const side = (s, alongX) => { // 한 변: 문이 있으면 둘로 나눔
+        const L = alongX ? W : H, pos = alongX ? [0, s * H / 2] : [s * W / 2, 0];
+        const isDoor = (door === 'E' && !alongX && s > 0) || (door === 'W' && !alongX && s < 0) || (door === 'N' && alongX && s < 0) || (door === 'S' && alongX && s > 0);
+        if (!isDoor) { wall(pos[0], pos[1], L + (alongX ? T : 0), alongX); return; }
+        const seg = (L - gap) / 2;
+        for (const d of [-1, 1]) { const off = d * (gap / 2 + seg / 2); wall(alongX ? off : pos[0], alongX ? pos[1] : off, seg + (alongX ? T / 2 : 0), alongX); }
+        // 문틀 아치 + 매트
+        for (const d of [-1, 1]) add(Box(0.32, 2.3, 0.32), shade(c, 0.6), [alongX ? d * gap / 2 : pos[0], 1.15, alongX ? pos[1] : d * gap / 2]);
+        add(Box(alongX ? gap + 0.5 : 0.36, 0.26, alongX ? 0.36 : gap + 0.5), '#a86848', [pos[0], 2.35, pos[1]]);
+        add(Box(alongX ? 1.6 : 0.9, 0.03, alongX ? 0.9 : 1.6), '#c86858', [pos[0] - (alongX ? 0 : s * 0.8), 0.12, pos[1] - (alongX ? s * 0.8 : 0)]);
+      };
+      side(-1, true); side(1, true); side(-1, false); side(1, false);
+      for (const [x, z] of [[-W / 2, -H / 2], [W / 2, -H / 2], [-W / 2, H / 2], [W / 2, H / 2]]) { add(Box(0.42, WH + 0.5, 0.42), shade(c, 0.66), [x, (WH + 0.5) / 2 + 0.1, z]); add(Sph(0.2, 8, 6), '#f0c870', [x, WH + 0.75, z]); }
+      break;
+    }
     case 'pillar': {
       const c = theme === 'star' ? '#9888c8' : '#c8c0b0';
       add(Box(0.9, 0.3, 0.9), shade(c, 0.85), [0, 0.15, 0]);
@@ -1165,6 +1190,41 @@ function mgUpdate(mg) {
   }
   for (const [id, e] of S.mgStars) if (!seen.has(id)) { S.dyn.remove(e.g); S.dyn.remove(e.mark); S.mgStars.delete(id); }
 }
+// ───────── 마을 이벤트 (고양이 · 풍선 · 보물) ─────────
+function tevUpdate(tev) {
+  if (!S.tevObj) S.tevObj = new Map();
+  const seen = new Set();
+  for (const [id, k, x, y, c] of tev ? tev.pts : []) {
+    seen.add(id);
+    if (S.tevObj.has(id)) continue;
+    const g = new THREE.Group(); g.position.set(x, 0, y);
+    if (k === 'cat') {
+      const C = buildCutePet('kitty');
+      if (C) { C.inner.scale.setScalar(1.1); g.add(C.inner); }
+      g.add(shadowDisc(0.3));
+    } else if (k === 'balloon') {
+      const b = new THREE.Mesh(Sph(0.42, 14, 10), lam(c, { emissive: c, emissiveIntensity: 0.25 })); b.scale.set(1, 1.18, 1); b.position.y = 2.2; g.add(b);
+      const knot = new THREE.Mesh(Cone(0.08, 0.12, 6), lam(c)); knot.position.y = 1.68; knot.rotation.z = Math.PI; g.add(knot);
+      const str = new THREE.Mesh(Cyl(0.012, 0.012, 1.6, 4), lam('#ffffff')); str.position.y = 0.85; g.add(str);
+      const hl = new THREE.Mesh(Sph(0.1, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7 })); hl.position.set(-0.15, 2.4, 0.3); g.add(hl);
+      g.add(shadowDisc(0.3));
+    } else {
+      const gem = new THREE.Mesh(Oct(0.32), lam('#a0f0ff', { emissive: '#60d0ff', emissiveIntensity: 0.7 })); gem.position.y = 0.7; gem.scale.set(1, 1.4, 1); g.add(gem);
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#a0f0ff', transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false })); glow.scale.setScalar(2); glow.position.y = 0.7; g.add(glow);
+    }
+    S.dyn.add(g);
+    S.tevObj.set(id, { g, k, x, y, ph: Math.random() * 6 });
+  }
+  for (const [id, e] of S.tevObj) if (!seen.has(id)) { S.dyn.remove(e.g); S.tevObj.delete(id); }
+}
+function tevAnim(now) {
+  if (!S.tevObj) return;
+  for (const e of S.tevObj.values()) {
+    if (e.k === 'balloon') { e.g.position.y = Math.sin(now * 1.6 + e.ph) * 0.18; e.g.rotation.z = Math.sin(now * 1.1 + e.ph) * 0.06; }
+    else if (e.k === 'gem') { e.g.children[0].rotation.y = now * 2; e.g.children[0].position.y = 0.7 + Math.sin(now * 3 + e.ph) * 0.12; }
+    else { e.g.rotation.y = Math.sin(now * 0.7 + e.ph) * 1.2; e.g.position.y = Math.abs(Math.sin(now * 3 + e.ph)) * 0.08; }
+  }
+}
 function mgAnim(now) {
   if (!S.mgStars) return;
   for (const e of S.mgStars.values()) {
@@ -1216,6 +1276,8 @@ function setZone(zid) {
   if (S.zoneGroup) { S.scene.remove(S.zoneGroup); S.zoneGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material.map) o.material.map.dispose(); }); }
   for (const coll of [S.players, S.mobs, S.projs, S.gzs, S.warns, S.drops]) { for (const e of coll.values()) { S.dyn.remove(e.obj || e.root || e); if (e.pet) S.dyn.remove(e.pet.root); } coll.clear(); }
   for (const o of [...S.dyn.children]) if (o.userData.pet) S.dyn.remove(o); // 혹시 남은 펫도 정리
+  if (S.houses) { for (const H of S.houses.values()) S.dyn.remove(H.grp); S.houses.clear(); }
+  if (S.tevObj) { for (const e of S.tevObj.values()) S.dyn.remove(e.g); S.tevObj.clear(); }
   for (const arr of [S.parts, S.rings, S.flashes, S.beams, S.fxo]) { for (const e of arr) S.dyn.remove(e.obj); arr.length = 0; }
   S.texts.length = 0;
   const grp = new THREE.Group(); S.zoneGroup = grp; S.scene.add(grp);
@@ -1678,6 +1740,8 @@ function update(v, meId) {
   }
   for (const [id, e] of S.warns) if (!seenW.has(id)) { S.dyn.remove(e.obj); S.warns.delete(id); }
   // 즐길거리 상태 (쓴 것은 흐리게 · 상자·광맥은 숨김)
+  houseUpdate(v);
+  tevUpdate(v.tev);
   dgUpdate(v.dg);
   mgUpdate(v.mg);
   if (S.acts) { const ac = new Set([...(v.ac || []), ...(v.gc || [])]); for (const [id, e] of S.acts) { const used = ac.has(id); if (e.kind === 'g') { e.sp.visible = !used; e.g.scale.setScalar(used ? 0.6 : 1); continue; } if (e.kind === 's') { e.sp.visible = !used; e.gem.material = used ? lam('#888890') : e.gem.userData.m; } else e.g.visible = !used; } }
@@ -2455,6 +2519,7 @@ function frame() {
   if (S.warpStar) S.warpStar.rotation.y += dt * 1.2;
   dgAnim(dt, now);
   mgAnim(now);
+  tevAnim(now);
   bossAnim(dt, now);
   if (S.acts) for (const e of S.acts.values()) { if (e.gem) { e.gem.rotation.y += dt * 1.5; e.gem.position.y = 1.4 + Math.sin(now * 2) * 0.12; } if (e.sp) e.sp.material.opacity = 0.35 + Math.sin(now * 3 + e.g.position.x) * 0.15; if (e.bob) e.bob.position.y = 0.08 + Math.sin(now * 4 + e.g.position.x) * 0.04; }
   for (const g of S.glows) g.material.opacity = 0.45 + Math.sin(now * 2 + g.position.x) * 0.12;
@@ -2605,6 +2670,14 @@ function drawOverlay(dt) {
     g.font = '15px Jua, sans-serif'; g.lineWidth = 4; g.strokeStyle = '#1a1030'; g.strokeText((locked ? '🔒 ' : '➜ ') + p.pt.label, sx, sy); g.fillStyle = locked ? '#c0b0c0' : '#e0d8ff'; g.fillText((locked ? '🔒 ' : '➜ ') + p.pt.label, sx, sy);
   }
   if (S.map && S.map.warp) { const [sx, sy] = project(S.map.warp.x, 3.2, S.map.warp.y); g.font = '14px Jua, sans-serif'; g.lineWidth = 4; g.strokeStyle = '#2a2010'; g.strokeText('별의 석상', sx, sy); g.fillStyle = '#ffe8a0'; g.fillText('별의 석상', sx, sy); }
+  // 주택가 집 이름
+  if (S.map && S.map.plots) for (const pl of S.map.plots) {
+    const H = S.houses && S.houses.get(pl.i);
+    const [dx, dz] = { E: [pl.x1, pl.cy], W: [pl.x0, pl.cy], N: [pl.cx, pl.y0], S: [pl.cx, pl.y1] }[pl.door];
+    const [sx, sy, sz] = project(dx, 3.0, dz); if (sz > 1) continue;
+    const txt = H ? `🏠 ${H.name}의 집` : '빈 집터';
+    g.font = H ? '14px Jua, sans-serif' : '12px Jua, sans-serif'; g.lineWidth = 4; g.strokeStyle = '#2a1a10'; g.strokeText(txt, sx, sy); g.fillStyle = H ? (H.me ? '#ffe070' : '#ffe8d0') : '#b0a898'; g.fillText(txt, sx, sy);
+  }
   // 채집물 이름 (가까운 것만, 숙련도가 모자라면 회색 + 자물쇠)
   if (S.acts) for (const e of S.acts.values()) {
     if (e.kind !== 'g' || !e.g.visible) continue;
@@ -2793,4 +2866,81 @@ function preview(canvas, base, cls, look, eq) {
   return true;
 }
 
+// ───────── 내 집 가구 ─────────
+const FURN_GEO = new Map();
+/** 가구 모양: [도형, 색, 자리, 회전, 크기] 목록 (1칸 ≈ 1) */
+function furnParts(m, c, c2) {
+  const P = [], add = (geo, color, p, r, s) => P.push([geo, color, p, r, s]);
+  const legs = (w, d, h, col) => { for (const [x, z] of [[-w, -d], [w, -d], [-w, d], [w, d]]) add(Box(0.08, h, 0.08), col, [x, h / 2, z]); };
+  const glow = [];
+  switch (m) {
+    case 'chair': legs(0.24, 0.24, 0.45, c2); add(Box(0.62, 0.08, 0.62), c, [0, 0.47, 0]); add(Box(0.62, 0.6, 0.08), c, [0, 0.8, -0.28]); break;
+    case 'stool': add(Cyl(0.3, 0.3, 0.1, 12), c, [0, 0.5, 0]); for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2; add(Box(0.07, 0.5, 0.07), c2, [Math.cos(a) * 0.2, 0.25, Math.sin(a) * 0.2]); } break;
+    case 'table': legs(0.6, 0.38, 0.72, c2); add(Box(1.4, 0.09, 0.95), c, [0, 0.76, 0]); add(Cyl(0.08, 0.06, 0.18, 8), '#f4f0f0', [0.3, 0.88, 0.1]); break;
+    case 'bed': add(Box(1.2, 0.35, 2.0), c2, [0, 0.18, 0]); add(Box(1.1, 0.16, 1.9), '#fffaf0', [0, 0.42, 0]); add(Box(1.14, 0.12, 1.25), c, [0, 0.5, 0.3]); add(Box(0.7, 0.14, 0.38), '#ffffff', [0, 0.55, -0.7]); add(Box(1.2, 0.8, 0.1), c2, [0, 0.4, -1.0]); break;
+    case 'sofa': add(Box(1.7, 0.4, 0.8), c, [0, 0.25, 0]); add(Box(1.7, 0.6, 0.2), c, [0, 0.6, -0.32]); for (const x of [-0.8, 0.8]) add(Box(0.2, 0.55, 0.8), shade(c, 0.88), [x, 0.35, 0]); add(Box(0.42, 0.32, 0.12), c2, [-0.4, 0.6, -0.15], [0.2, 0, 0]); break;
+    case 'bench': legs(0.7, 0.18, 0.42, c2); add(Box(1.6, 0.09, 0.5), c, [0, 0.45, 0]); add(Box(1.6, 0.35, 0.07), c, [0, 0.72, -0.22]); break;
+    case 'shelf': for (const y of [0.4, 0.9, 1.4]) add(Box(1.2, 0.07, 0.36), c, [0, y, 0]); for (const x of [-0.6, 0.6]) add(Box(0.07, 1.5, 0.36), c2, [x, 0.75, 0]); for (let i = 0; i < 5; i++) add(Box(0.12, 0.3, 0.26), ['#e06060', '#60a0e0', '#f0c050', '#70c070', '#c080e0'][i], [-0.4 + i * 0.18, 1.08, 0]); add(Sph(0.13, 8, 6), '#78b858', [0.35, 0.55, 0]); break;
+    case 'bookcase': add(Box(1.3, 1.9, 0.42), c2, [0, 0.95, 0]); for (const y of [0.35, 0.85, 1.35]) { add(Box(1.18, 0.05, 0.38), c, [0, y, 0.03]); for (let i = 0; i < 7; i++) add(Box(0.12, 0.34, 0.28), ['#e06060', '#60a0e0', '#f0c050', '#70c070', '#c080e0', '#f09050', '#80d0d0'][(i + y * 10) % 7 | 0], [-0.48 + i * 0.15, y + 0.2, 0.06]); } break;
+    case 'cabinet': add(Box(1.1, 1.15, 0.5), c, [0, 0.62, 0]); for (const x of [-0.27, 0.27]) { add(Box(0.48, 0.9, 0.04), shade(c, 1.12), [x, 0.66, 0.26]); add(Sph(0.04, 6, 4), '#f0c040', [x * 0.3, 0.66, 0.3]); } add(Box(1.18, 0.07, 0.56), c2, [0, 1.22, 0]); add(Cyl(0.1, 0.12, 0.3, 8), c2, [0.3, 1.4, 0]); break;
+    case 'wardrobe': add(Box(1.2, 2.0, 0.6), c, [0, 1.0, 0]); add(Box(0.02, 1.8, 0.02), c2, [0, 1.0, 0.31]); for (const x of [-0.1, 0.1]) add(Sph(0.045, 6, 4), '#f0c040', [x, 1.05, 0.33]); add(Box(1.3, 0.1, 0.66), c2, [0, 2.03, 0]); break;
+    case 'lamp': add(Cyl(0.2, 0.25, 0.08, 10), c2 || '#806040', [0, 0.04, 0]); add(Cyl(0.04, 0.04, 1.3, 6), '#504030', [0, 0.7, 0]); add(Cyl(0.18, 0.32, 0.36, 10), c, [0, 1.42, 0]); glow.push([0, 1.3, 0, '#ffe8a0']); break;
+    case 'lantern': add(Cyl(0.05, 0.05, 1.4, 6), c2, [0, 0.7, 0]); add(Box(0.5, 0.06, 0.06), c2, [0.2, 1.4, 0]); add(Box(0.26, 0.34, 0.26), c, [0.38, 1.18, 0]); add(Box(0.18, 0.24, 0.27), '#fff4c0', [0.38, 1.18, 0]); glow.push([0.38, 1.18, 0, '#ffd880']); break;
+    case 'statue': add(Box(0.8, 0.4, 0.8), '#d8d0c8', [0, 0.2, 0]); add(Cyl(0.22, 0.32, 0.8, 8), c, [0, 0.8, 0]); add(Sph(0.24, 10, 8), c, [0, 1.38, 0]); add(Cone(0.12, 0.3, 6), shade(c, 1.15), [0, 1.66, 0]); break;
+    case 'clock': add(Box(0.6, 1.9, 0.42), c2 || c, [0, 0.95, 0]); add(Cyl(0.22, 0.22, 0.05, 16), '#fffaf0', [0, 1.5, 0.22], [Math.PI / 2, 0, 0]); add(Box(0.03, 0.16, 0.02), '#303030', [0, 1.55, 0.25]); add(Box(0.12, 0.03, 0.02), '#303030', [0.05, 1.5, 0.25]); add(Box(0.3, 0.6, 0.04), shade(c, 1.2), [0, 0.7, 0.21]); add(Sph(0.08, 8, 6), '#f0c040', [0, 0.55, 0.24]); add(Cone(0.36, 0.25, 4), c, [0, 2.02, 0], [0, Math.PI / 4, 0]); break;
+    case 'chest': add(Box(0.9, 0.5, 0.6), c, [0, 0.25, 0]); add(new THREE.CylinderGeometry(0.3, 0.3, 0.9, 10, 1, false, 0, Math.PI), shade(c, 1.1), [0, 0.5, 0], [0, 0, Math.PI / 2]); for (const x of [-0.3, 0.3]) add(Box(0.08, 0.82, 0.64), c2 || '#f0c040', [x, 0.42, 0]); add(Box(0.14, 0.16, 0.05), '#f0c040', [0, 0.48, 0.31]); break;
+    case 'hearth': add(Box(1.5, 1.2, 0.6), '#a8a098', [0, 0.6, 0]); add(Box(0.9, 0.7, 0.62), '#302820', [0, 0.38, 0.02]); add(Box(1.7, 0.12, 0.72), c2 || '#806050', [0, 1.24, 0]); add(Cone(0.2, 0.42, 6), c, [0, 0.25, 0.1]); add(Cone(0.12, 0.3, 6), '#ffe060', [0.12, 0.2, 0.15]); add(Box(0.5, 0.9, 0.4), '#a8a098', [0, 1.75, -0.08]); glow.push([0, 0.4, 0.3, '#ff9040']); break;
+    case 'crystal': add(Cyl(0.35, 0.42, 0.18, 8), '#808898', [0, 0.09, 0]); add(Oct(0.3), c, [0, 0.6, 0], [0, 0, 0], [0.8, 1.6, 0.8]); add(Oct(0.18), shade(c, 1.2), [0.22, 0.38, 0.1], [0, 0, 0.4], [0.8, 1.5, 0.8]); add(Oct(0.15), shade(c, 0.9), [-0.2, 0.34, -0.06], [0, 0, -0.4], [0.8, 1.5, 0.8]); glow.push([0, 0.7, 0, c]); break;
+    case 'banner': add(Cyl(0.04, 0.04, 2.0, 6), c2 || '#806040', [0, 1.0, 0]); add(Sph(0.07, 6, 4), '#f0c040', [0, 2.04, 0]); add(Box(0.7, 1.0, 0.03), c, [0.38, 1.45, 0]); add(Cone(0.35, 0.3, 3), c, [0.38, 0.8, 0], [Math.PI, 0, 0], [1, 1, 0.1]); add(Sph(0.12, 8, 6), '#fffaf0', [0.38, 1.5, 0.03], [0, 0, 0], [1, 1, 0.2]); break;
+    case 'plant': add(Cyl(0.26, 0.2, 0.4, 10), c2 || '#c87850', [0, 0.2, 0]); add(Ico(0.34, 1), '#68b050', [0, 0.65, 0]); add(Ico(0.22, 1), '#80c860', [0.18, 0.85, 0.1]); for (let i = 0; i < 5; i++) { const a = i * 1.26; add(Sph(0.08, 6, 4), c, [Math.cos(a) * 0.28, 0.82 + (i % 2) * 0.12, Math.sin(a) * 0.28]); } break;
+    case 'vase': add(Sph(0.24, 10, 8), c2 || '#80a8d0', [0, 0.28, 0], [0, 0, 0], [1, 1.25, 1]); add(Cyl(0.1, 0.14, 0.2, 8), c2 || '#80a8d0', [0, 0.6, 0]); for (let i = 0; i < 4; i++) { const a = i * 1.57 + 0.4; add(Cyl(0.015, 0.015, 0.4, 4), '#58a040', [Math.cos(a) * 0.06, 0.8, Math.sin(a) * 0.06], [Math.cos(a) * 0.3, 0, Math.sin(a) * 0.3]); add(Sph(0.09, 6, 4), c, [Math.cos(a) * 0.14, 1.0, Math.sin(a) * 0.14]); } break;
+    case 'aquarium': add(Box(1.2, 0.55, 0.55), c2 || '#806040', [0, 0.28, 0]); add(Box(1.1, 0.7, 0.5), '#88d0f0', [0, 0.92, 0]); add(Box(1.1, 0.1, 0.5), '#e0d0a0', [0, 0.6, 0]); add(Sph(0.09, 8, 6), c, [-0.2, 0.95, 0.1], [0, 0, 0], [1.6, 1, 0.7]); add(Sph(0.07, 8, 6), c, [0.25, 1.1, -0.05], [0, 0, 0], [1.6, 1, 0.7]); add(Cone(0.04, 0.3, 4), '#50a050', [0.4, 0.8, 0.05]); add(Box(1.14, 0.05, 0.54), '#404850', [0, 1.28, 0]); break;
+    case 'rug': add(Cyl(1.1, 1.1, 0.03, 24), c, [0, 0.015, 0]); add(Cyl(0.8, 0.8, 0.035, 24), c2 || shade(c, 0.85), [0, 0.02, 0]); add(Cyl(0.45, 0.45, 0.04, 20), c, [0, 0.025, 0]); break;
+    case 'bowl': add(Cyl(0.28, 0.2, 0.16, 14), c, [0, 0.08, 0]); add(Cyl(0.22, 0.22, 0.02, 14), '#c89058', [0, 0.15, 0]); for (let i = 0; i < 5; i++) add(Sph(0.05, 5, 4), '#a06838', [Math.cos(i * 1.3) * 0.1, 0.17, Math.sin(i * 1.3) * 0.1]); break;
+    case 'petbed': add(Tor(0.42, 0.16, 8, 18), c, [0, 0.14, 0], [Math.PI / 2, 0, 0]); add(Cyl(0.44, 0.44, 0.1, 18), shade(c, 1.12), [0, 0.07, 0]); add(Sph(0.12, 8, 6), '#ffffff', [0.15, 0.17, -0.1], [0, 0, 0], [1, 0.6, 1]); break;
+    default: add(Box(0.8, 0.8, 0.8), c, [0, 0.4, 0]);
+  }
+  return { P, glow };
+}
+/** 가구 한 점 (도형을 색별로 합쳐 가볍게) */
+function makeFurn(fid) {
+  const F = S.cat.furn && S.cat.furn[fid];
+  if (!F) return null;
+  if (!FURN_GEO.has(fid)) {
+    const { P, glow } = furnParts(F.m, F.c, F.c2);
+    const geos = P.map(([geo, color, pos, rot, sc]) => colored(geo, color, M4(pos || [0, 0, 0], rot || [0, 0, 0], sc || 1)));
+    FURN_GEO.set(fid, { geo: mergeGeometries(geos), glow });
+  }
+  const { geo, glow } = FURN_GEO.get(fid);
+  const g = new THREE.Group();
+  const m = new THREE.Mesh(geo, VCOL); m.castShadow = true; m.receiveShadow = true; g.add(m);
+  for (const [x, y, z, col] of glow) { const sp = new THREE.Mesh(new THREE.CircleGeometry(0.6, 16), new THREE.MeshBasicMaterial({ map: glowTex, color: col, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false })); sp.position.set(x, y, z); sp.rotation.y = YAW; g.add(sp); }
+  g.userData.fid = fid;
+  return g;
+}
+/** 마을 주택가 집들: 가구 (v.hs 주인 · v.hsd 가구 목록) */
+function houseUpdate(v) {
+  const map = S.map;
+  if (!map || !map.plots) return;
+  S.houses = S.houses || new Map();
+  const live = new Set();
+  for (const [i, name, me, pet] of v.hs || []) {
+    live.add(i);
+    let H = S.houses.get(i);
+    if (!H) { H = { grp: new THREE.Group(), items: null, name, me }; S.dyn.add(H.grp); S.houses.set(i, H); }
+    H.name = name; H.me = me; H.pet = pet;
+    const data = v.hsd && v.hsd[i];
+    if (data) {
+      const pl = map.plots[i];
+      const key = JSON.stringify(data);
+      if (key !== H.key) {
+        H.key = key;
+        for (const o of [...H.grp.children]) H.grp.remove(o);
+        data.forEach(([fid, dx, dy, r], idx) => { const o = makeFurn(fid); if (!o) return; o.position.set(pl.cx + dx, 0.05, pl.cy + dy); o.rotation.y = -(r || 0) * Math.PI / 4; o.userData.idx = idx; H.grp.add(o); });
+        H.items = data;
+      }
+    }
+  }
+  for (const [i, H] of S.houses) if (!live.has(i)) { S.dyn.remove(H.grp); S.houses.delete(i); }
+}
 window.World3D = { get _S() { return S; }, previewSpin: (v) => { PV.spin = v; }, init, update, setZone, preview, groundPoint, moveDir, setLocal, setTarget, screenOf, effect, bossIntro, setGfx, GFX_MODES, get gfx() { return S.gfx; }, get ready() { return S.ready; }, get zoneId() { return S.zoneId; }, _S: S };

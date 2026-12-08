@@ -85,7 +85,7 @@ const Accounts = {
 const round1 = (v) => Math.round(v * 10) / 10;
 const CATALOG = {
   base: D.BASE, classes: D.CLASSES, advance: D.ADVANCE, pets: D.PETS, zones: D.ZONES, themes: D.THEMES, npcs: D.NPCS, quests: D.QUESTS,
-  potions: D.POTIONS, enhance: D.ENHANCE, gather: D.GATHER, mats: D.MATS, profs: D.PROFS, cons: D.CONS, recipes: D.RECIPES, profNeed: Array.from({ length: D.PROF_MAX + 1 }, (_, i) => D.profNeed(i)), profMax: D.PROF_MAX, shrines: D.SHRINES, chapters: D.CHAPTERS, rarity: D.RARITY, slots: D.SLOTS, sets: D.SETS, bossTraits: D.BOSS_TRAITS, mounts: D.MOUNTS, medalShop: D.MEDAL_SHOP, missions: D.MISSIONS, mission: D.MISSION, minigames: D.MINIGAMES, wskins: D.WSKINS, hazards: D.HAZARDS, style: D.STYLE, statNames: D.STAT_NAMES, statDesc: D.STAT_DESC, bonusNames: D.BONUS_NAMES, colors: COLORS,
+  potions: D.POTIONS, enhance: D.ENHANCE, gather: D.GATHER, mats: D.MATS, profs: D.PROFS, cons: D.CONS, recipes: D.RECIPES, profNeed: Array.from({ length: D.PROF_MAX + 1 }, (_, i) => D.profNeed(i)), profMax: D.PROF_MAX, shrines: D.SHRINES, chapters: D.CHAPTERS, rarity: D.RARITY, slots: D.SLOTS, sets: D.SETS, bossTraits: D.BOSS_TRAITS, mounts: D.MOUNTS, medalShop: D.MEDAL_SHOP, missions: D.MISSIONS, mission: D.MISSION, minigames: D.MINIGAMES, wskins: D.WSKINS, hazards: D.HAZARDS, furn: D.FURN, fmodel: D.FMODEL, treats: D.TREATS, petStats: Object.fromEntries(Object.entries(D.PET_STATS).map(([k, v]) => [k, v[0]])), petMax: D.PET_MAX, style: D.STYLE, statNames: D.STAT_NAMES, statDesc: D.STAT_DESC, bonusNames: D.BONUS_NAMES, colors: COLORS,
   mobs: Object.fromEntries(Object.entries(D.MOBS).map(([k, m]) => [k, { id: k, name: m.name, shape: m.shape, color: m.color, c2: m.c2, size: m.size, boss: !!m.boss, fly: !!m.fly, ai: m.ai, passive: !!m.passive, traits: m.traits, tip: m.tip }])),
   consts: { maxLv: D.MAX_LV, classMax: D.CLASS_MAX, maxRank: D.MAX_RANK, rankLv: D.RANK_LV, skillMax: D.SKILL_MAX, invMax: 40, taskMedals: D.TASK.medals },
   maps: MAPS.map((m) => ({ ...m, props: m.props.map((p) => ({ ...p, x: round1(p.x), y: round1(p.y), r: round1(p.r), s: round1(p.s), rot: round1(p.rot) })) })),
@@ -454,6 +454,7 @@ wss.on('connection', (ws) => {
         if (msg.cls) room.world.debugClass(wp, msg.cls);
         if (msg.sig) { const z = room.world.zone(wp.zone); if (z.boss) { z.boss.engaged = true; room.world.bossSig(z, z.boss, wp, msg.sig); } }
         if (msg.ownAll) { for (const [slot, items] of Object.entries(D.STYLE.items)) for (const k of Object.keys(items)) wp.char.owned = [...new Set([...(wp.char.owned || []), slot + ':' + k])]; }
+        if (msg.tev) { const z = room.world.zone(wp.zone); z.tev = null; z.tevAt = 0; z.tevForce = String(msg.tev); }
         if (msg.medals) wp.char.medals = (wp.char.medals || 0) + msg.medals;
         if (msg.tokens) wp.char.tokens = (wp.char.tokens || 0) + msg.tokens;
         if (msg.mats) for (const [k, n] of Object.entries(msg.mats)) if (D.MATS[k]) wp.char.mats[k] = (wp.char.mats[k] || 0) + n;
