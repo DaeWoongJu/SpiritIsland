@@ -383,3 +383,7 @@ input.vol { width: 110px; accent-color: #ffc860; vertical-align: middle; }
 .house-how { font-size: 12.5px; line-height: 1.55; padding: 8px 10px; margin: 6px 0; border-radius: 10px; background: rgba(255, 220, 150, 0.12); border: 1px solid rgba(255, 210, 120, 0.35); }
 .plot-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
 .recall-btn { display: block; width: 100%; margin-top: 4px; padding: 4px 0; font-size: 12px; border-radius: 8px; }
+.sk.mast .ic { font-size: 22px; }
+.mbar { height: 5px; border-radius: 3px; background: #0004; margin-top: 3px; overflow: hidden; }
+.mbar i { display: block; height: 100%; background: linear-gradient(90deg, #70e090, #c0ff80); }
+.ctabs button.glow { box-shadow: 0 0 8px #90ff90; border-color: #90ff90; }

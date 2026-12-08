@@ -1532,7 +1532,8 @@ function setZone(zid) {
   for (const o of [...S.dyn.children]) if (o.userData.pet) S.dyn.remove(o); // 혹시 남은 펫도 정리
   if (S.houses) { for (const H of S.houses.values()) S.dyn.remove(H.grp); S.houses.clear(); }
   if (S.tevObj) { for (const e of S.tevObj.values()) S.dyn.remove(e.g); S.tevObj.clear(); }
-  for (const arr of [S.parts, S.rings, S.flashes, S.beams, S.fxo]) { for (const e of arr) S.dyn.remove(e.obj); arr.length = 0; }
+  S.parts.length = 0;
+  for (const arr of [S.rings, S.flashes, S.beams, S.fxo]) { for (const e of arr) S.dyn.remove(e.obj); arr.length = 0; }
   S.texts.length = 0;
   const grp = new THREE.Group(); S.zoneGroup = grp; S.scene.add(grp);
   // 하늘 · 안개를 크림빛으로 살짝 물들여 그림책처럼
@@ -2018,12 +2019,53 @@ function update(v, meId) {
 }
 
 // ───────── 효과 ─────────
+/* 불티 · 반짝이: 하나하나 따로 그리지 않고 점 묶음 하나로 한꺼번에 그림 (몬스터를 많이 때려도 가볍게) */
+const PMAX = 1600;
+const PSYS = (() => {
+  const g = new THREE.BufferGeometry();
+  const pos = new Float32Array(PMAX * 3), col = new Float32Array(PMAX * 3), al = new Float32Array(PMAX), sz = new Float32Array(PMAX);
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('aColor', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('aAlpha', new THREE.BufferAttribute(al, 1).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('aSize', new THREE.BufferAttribute(sz, 1).setUsage(THREE.DynamicDrawUsage));
+  g.setDrawRange(0, 0);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uTex: { value: glowTex }, uScale: { value: 400 } },
+    vertexShader: 'attribute vec3 aColor; attribute float aAlpha; attribute float aSize; uniform float uScale; varying vec3 vC; varying float vA; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = aSize * uScale / max(0.1, -mv.z); gl_Position = projectionMatrix * mv; vC = aColor; vA = aAlpha; }',
+    fragmentShader: 'uniform sampler2D uTex; varying vec3 vC; varying float vA; void main(){ vec4 t = texture2D(uTex, gl_PointCoord); gl_FragColor = vec4(vC * t.rgb, t.a * vA); }',
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  const pts = new THREE.Points(g, mat); pts.frustumCulled = false; pts.renderOrder = 5;
+  return { g, pos, col, al, sz, pts, mat };
+})();
+const pcol = new THREE.Color();
 function particle(x, y, z, color, { vx = 0, vy = 2, vz = 0, life = 0.8, size = 0.4, grav = 4 } = {}) {
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-  sp.position.set(x, y, z); sp.scale.setScalar(size);
-  S.dyn.add(sp);
-  S.parts.push({ obj: sp, vx, vy, vz, life, t: 0, size, grav });
+  if (S.parts.length >= PMAX) return; // 너무 많으면 새 불티는 생략
+  pcol.set(color);
+  S.parts.push({ x, y, z, vx, vy, vz, life, t: 0, size, grav, r: pcol.r, g: pcol.g, b: pcol.b });
 }
+/** 매 프레임: 불티 움직이고 점 묶음에 써 넣기 */
+function partsTick(dt) {
+  if (!PSYS.pts.parent && S.dyn) S.dyn.add(PSYS.pts);
+  const P = PSYS; let n = 0;
+  const keep = [];
+  for (const p of S.parts) {
+    p.t += dt; if (p.t >= p.life) continue;
+    p.vy -= p.grav * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.vx *= 0.94; p.vz *= 0.94;
+    const f = 1 - p.t / p.life;
+    P.pos[n * 3] = p.x; P.pos[n * 3 + 1] = p.y; P.pos[n * 3 + 2] = p.z;
+    P.col[n * 3] = p.r; P.col[n * 3 + 1] = p.g; P.col[n * 3 + 2] = p.b;
+    P.al[n] = f; P.sz[n] = p.size * (0.5 + f * 0.5);
+    n++; keep.push(p);
+  }
+  S.parts = keep;
+  P.g.setDrawRange(0, n);
+  for (const k of ['position', 'aColor', 'aAlpha', 'aSize']) { const a = P.g.attributes[k]; a.needsUpdate = true; a.clearUpdateRanges?.(); a.addUpdateRange?.(0, n * a.itemSize); }
+  // 화면 높이(픽셀)에 맞춰 크기: 스프라이트 크기(세계 단위)와 같게
+  if (S.renderer && S.camera) { const h = S.renderer.getDrawingBufferSize(tmpV2).y; P.mat.uniforms.uScale.value = h * S.camera.projectionMatrix.elements[5] / 2; }
+  S.hitN = 0; S.dieN = 0; // 이번 프레임에 맞은 · 쓰러진 수 (효과 줄이기용)
+}
+const tmpV2 = new THREE.Vector2();
 function burst(x, y, z, color, n = 10, sp = 3, opt = {}) {
   for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, s = sp * (0.4 + Math.random() * 0.6); particle(x, y, z, color, { vx: Math.cos(a) * s, vz: Math.sin(a) * s, vy: 1 + Math.random() * 3, ...opt }); }
 }
@@ -2058,6 +2100,7 @@ function beamLine(x1, z1, x2, z2, color, { y = 1, life = 0.25, jag = 0.5, width 
   for (const p of [pts[0], pts[n]]) flash(p.x, p.y, p.z, color, 1.2, life);
 }
 function text(x, y, z, str, color, { size = 22, life = 1, vy = 1.6, bold = true, outline = '#2a1810' } = {}) {
+  if (S.texts.length > 70) { const i = S.texts.findIndex((t) => t.size < 30); S.texts.splice(i >= 0 ? i : 0, 1); } // 너무 많으면 오래된 작은 숫자부터 지움
   S.texts.push({ x, y, z, str: String(str), color, size, life, t: 0, vy, bold, outline, dx: (Math.random() - 0.5) * 0.6 });
 }
 
@@ -2371,13 +2414,15 @@ function elementFx(f) {
 }
 function fxObj(obj, life, upd) { S.dyn.add(obj); S.fxo.push({ obj, life, t: 0, upd }); upd(0, obj); return obj; }
 /** 타격 불꽃: 별 + 튀는 불티 */
-function hitSpark(x, y, z, color, big) {
+function hitSpark(x, y, z, color, big, lite) {
+  // 한 프레임에 많이 맞으면: 별은 16개까지만, 불티는 적게
+  if (lite && S.hitN > 16) { for (let i = 0; i < 3; i++) { const a = Math.random() * 6.28; particle(x, y, z, color, { vx: Math.cos(a) * 5, vz: Math.sin(a) * 5, vy: 2, life: 0.25, size: 0.3, grav: 14 }); } return; }
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex, color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, rotation: Math.random() * 3 }));
   sp.position.set(x, y, z);
   const sz = big ? 3.4 : 2.1;
   fxObj(sp, big ? 0.22 : 0.15, (f, o) => { o.scale.setScalar(sz * (f < 0.3 ? 0.5 + f / 0.3 * 0.5 : 1 - (f - 0.3) * 1.2)); o.material.opacity = 1 - f * f; });
-  for (let i = 0; i < (big ? 14 : 7); i++) { const a = Math.random() * 6.28, v = (big ? 9 : 6) * (0.5 + Math.random() * 0.5); particle(x, y, z, i % 2 ? '#ffffff' : color, { vx: Math.cos(a) * v, vz: Math.sin(a) * v, vy: 1 + Math.random() * 4, life: 0.25 + Math.random() * 0.15, size: big ? 0.35 : 0.25, grav: 14 }); }
-  if (big) ring(x, z, 1.8, color, { life: 0.25, y: y - 0.4, width: 0.18 });
+  for (let i = 0; i < (lite ? 4 : big ? 14 : 7); i++) { const a = Math.random() * 6.28, v = (big ? 9 : 6) * (0.5 + Math.random() * 0.5); particle(x, y, z, i % 2 ? '#ffffff' : color, { vx: Math.cos(a) * v, vz: Math.sin(a) * v, vy: 1 + Math.random() * 4, life: 0.25 + Math.random() * 0.15, size: big ? 0.35 : 0.25, grav: 14 }); }
+  if (big && !lite) ring(x, z, 1.8, color, { life: 0.25, y: y - 0.4, width: 0.18 });
 }
 /** 휘두르기 궤적: 바깥 가장자리가 밝은 초승달이 빠르게 쓸고 지나감 */
 const SWOOSH_VS = 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }';
@@ -2450,7 +2495,8 @@ function effect(f) {
       text(f.x, 1.8, f.y, f.c ? f.v + '!' : f.v, f.c ? '#ffd030' : mine ? (byMe ? '#ffffff' : '#e0e0f0') : '#ff5858', { size, life: f.c ? 1.1 : 0.85 });
       const m = S.mobs.get(f.t) || [...S.mobs.values()].find((e) => Math.abs(e.x - f.x) < 0.3 && Math.abs(e.y - f.y) < 0.3);
       const hy = m ? (m.topH ? Math.min(2.2, m.topH * 0.55) : 0.9) : 1.0;
-      if (mine) hitSpark(f.x, hy, f.y, f.c ? '#ffd040' : f.sk ? '#ffe8b0' : '#fff0d0', !!f.c);
+      S.hitN = (S.hitN || 0) + 1;
+      if (mine) hitSpark(f.x, hy, f.y, f.c ? '#ffd040' : f.sk ? '#ffe8b0' : '#fff0d0', !!f.c, S.hitN > 8);
       else burst(f.x, 0.9, f.y, '#ff8080', 6, 2.5, { life: 0.35, size: 0.3 });
       if (m) {
         m.hitT = 0; if (m.model && (f.c || Math.random() < 0.6)) m.ctl.trigger('hit');
@@ -2559,7 +2605,7 @@ function effect(f) {
       if (Snd) Snd.play('pickup');
       break;
     }
-    case 'die': { if (!f.boss && Snd) { const dm = S.mobs.get(f.id) || (S.dyingList || []).find((x) => x.id === f.id); const ds = dm && (/jelly|slime|blob/.test(dm.def.id || '') ? 'die_slime' : DIE_SND[dm.def.shape]); if (ds) { Snd.play(ds); f.silent = 1; } } burst(f.x, 0.7, f.y, f.boss ? '#ffd060' : '#fff8e0', f.boss ? 50 : 12, f.boss ? 7 : 2.5, { life: f.boss ? 1.4 : 0.6 }); if (f.boss) { S.shake = 0.6; ring(f.x, f.y, 8, '#ffe080', { life: 1.2 }); } if (Snd && !f.silent) Snd.play(f.boss ? 'bossdie' : 'die'); break; }
+    case 'die': { if (!f.boss && Snd) { const dm = S.mobs.get(f.id) || (S.dyingList || []).find((x) => x.id === f.id); const ds = dm && (/jelly|slime|blob/.test(dm.def.id || '') ? 'die_slime' : DIE_SND[dm.def.shape]); if (ds) { Snd.play(ds); f.silent = 1; } } S.dieN = (S.dieN || 0) + 1; burst(f.x, 0.7, f.y, f.boss ? '#ffd060' : '#fff8e0', f.boss ? 50 : S.dieN > 6 ? 4 : 12, f.boss ? 7 : 2.5, { life: f.boss ? 1.4 : 0.6 }); if (f.boss) { S.shake = 0.6; ring(f.x, f.y, 8, '#ffe080', { life: 1.2 }); } if (Snd && !f.silent) Snd.play(f.boss ? 'bossdie' : 'die'); break; }
     case 'silver': { if (S.meId) burst(f.x, 0.6, f.y, '#f0f0f0', 4, 1.2, { life: 0.5, size: 0.25 }); break; }
     case 'down': { const p = entPos(f.id); if (p) burst(p.x, 0.5, p.z, '#a0a0c0', 15, 2); if (Snd) Snd.play('down'); break; }
     case 'revive': { const p = entPos(f.id); if (p) { ring(p.x, p.z, 2, '#ffffff', { life: 0.9 }); for (let i = 0; i < 20; i++) particle(p.x + (Math.random() - 0.5), 0.2, p.z + (Math.random() - 0.5), '#fff8d0', { vy: 4, grav: -1, life: 1.2 }); } if (Snd) Snd.play('revive'); break; }
@@ -2802,7 +2848,7 @@ function frame() {
   }
   updateTargetMarker(now);
   // 효과 수명
-  S.parts = S.parts.filter((p) => { p.t += dt; if (p.t >= p.life) { S.dyn.remove(p.obj); p.obj.material.dispose(); return false; } p.vy -= p.grav * dt; p.obj.position.x += p.vx * dt; p.obj.position.y += p.vy * dt; p.obj.position.z += p.vz * dt; p.vx *= 0.94; p.vz *= 0.94; const f = 1 - p.t / p.life; p.obj.material.opacity = f; p.obj.scale.setScalar(p.size * (0.5 + f * 0.5)); return true; });
+  partsTick(dt);
   S.rings = S.rings.filter((r) => { r.t += dt; if (r.t >= r.life) { S.dyn.remove(r.obj); r.obj.geometry.dispose(); r.obj.material.dispose(); return false; } const f = r.t / r.life; r.obj.scale.setScalar(r.r * (r.from + (1 - r.from) * (1 - Math.pow(1 - f, 3)))); r.obj.material.opacity = r.opacity * (1 - f); return true; });
   S.flashes = S.flashes.filter((r) => { r.t += dt; if (r.t >= r.life) { S.dyn.remove(r.obj); r.obj.material.dispose(); if (r.arc) r.obj.geometry.dispose(); return false; } const f = r.t / r.life; r.obj.material.opacity = (r.arc ? 0.55 : 1) * (1 - f); if (!r.arc) r.obj.scale.setScalar(r.size * (0.6 + f * 0.6)); else r.obj.scale.setScalar(1 + f * 0.25); return true; });
   S.fxo = S.fxo.filter((r) => { r.t += dt; if (r.t >= r.life) { S.dyn.remove(r.obj); r.obj.geometry?.dispose(); r.obj.material.dispose(); return false; } r.upd(r.t / r.life, r.obj); return true; });

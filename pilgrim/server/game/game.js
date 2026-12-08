@@ -23,7 +23,7 @@ const dirName = (a) => ['동쪽', '남동쪽', '남쪽', '남서쪽', '서쪽', 
 /** 클래스마다 처음부터 1레벨로 주는 스킬 */
 function baseSkills(c) { return new Set(c.classes.flatMap((x) => (D.CLASSES[x.id] ? D.CLASSES[x.id].skills.map((sk) => sk.id) : []))); }
 /** 초기화하면 돌려받을 포인트 */
-function skillRefund(c) { const base = baseSkills(c); return Object.entries(c.skills).reduce((a, [id, lv]) => a + Math.max(0, (lv | 0) - (base.has(id) ? 1 : 0)), 0); }
+function skillRefund(c) { const base = baseSkills(c); return Object.entries(c.skills).reduce((a, [id, lv]) => a + Math.max(0, (lv | 0) - (base.has(id) ? 1 : 0)), 0) + Object.values(c.mastery || {}).reduce((a, v) => a + (v | 0), 0); }
 /** 초기화 값: 처음 한 번은 무료, 그다음은 레벨 × 100 은화 */
 function resetCost(c) { return c.resets ? c.lv * 100 : 0; }
 function learnClass(c, cls) {
@@ -192,6 +192,8 @@ function calcStats(c) {
   // 데리고 다니는 펫의 작은 능력치 (친밀도가 오를수록 커져요)
   const pk = petKey(c);
   if (pk) { const pb = D.petBonus(pk, c.pets?.[pk]?.lv || 1); sb.b[pb.k] = (sb.b[pb.k] || 0) + pb.v; }
+  // 📗 숙련 (남은 스킬 포인트로 올리는 작은 능력치)
+  for (const [id, lv] of Object.entries(c.mastery || {})) { const m = D.MASTERY[id]; if (m && lv > 0) sb.b[m.k] = (sb.b[m.k] || 0) + m.v * Math.min(lv, D.MASTERY_MAX); }
   return {
     ...st,
     sets: sb.cnt, setB: sb.b,
@@ -549,6 +551,18 @@ class World {
         p.dirty = true;
         return null;
       }
+      case 'mastery': {
+        const m = D.MASTERY[c.id]; if (!m) return null;
+        ch.mastery = ch.mastery || {};
+        const n = Math.max(1, Math.min(c.n | 0 || 1, 20));
+        if (!(ch.skillPts.all > 0)) return '스킬 포인트가 없어요.';
+        const cur = ch.mastery[c.id] || 0;
+        if (cur >= D.MASTERY_MAX) return '이미 최고 숙련이에요.';
+        const k = Math.min(n, ch.skillPts.all, D.MASTERY_MAX - cur);
+        ch.mastery[c.id] = cur + k; ch.skillPts.all -= k;
+        this.recalc(p);
+        return null;
+      }
       case 'skillReset': { // 스킬 초기화: 쓴 포인트를 모두 돌려받음 (처음 한 번은 무료)
         if (p.casting) return '기를 모으는 중에는 할 수 없어요.';
         const r = skillRefund(ch);
@@ -558,6 +572,7 @@ class World {
         ch.silver -= cost; ch.resets = (ch.resets || 0) + 1;
         const base = baseSkills(ch);
         for (const id of Object.keys(ch.skills)) { if (base.has(id)) ch.skills[id] = 1; else delete ch.skills[id]; }
+        ch.mastery = {}; this.recalc(p);
         ch.hotbar = ch.hotbar.map((id) => (id && ch.skills[id] ? id : null));
         ch.skillPts.all = (ch.skillPts.all || 0) + r;
         this.note(p, `📘 스킬을 초기화했어요. 스킬 포인트 ${r}개를 돌려받았어요.`, 'good');
@@ -2616,7 +2631,11 @@ class World {
     }
     while (c.skillPts.all > 0) {
       const sk = c.classes.flatMap((cl) => D.CLASSES[cl.id].skills).filter((s) => (c.skills[s.id] || 0) < D.SKILL_MAX).sort((x, y) => (c.skills[x.id] || 0) - (c.skills[y.id] || 0))[0];
-      if (!sk) break;
+      if (!sk) { // 스킬을 다 올렸으면 남은 포인트는 숙련으로
+        const mk = Object.keys(D.MASTERY).filter((k) => ((c.mastery || {})[k] || 0) < D.MASTERY_MAX).sort((x, y) => ((c.mastery || {})[x] || 0) - ((c.mastery || {})[y] || 0))[0];
+        if (!mk || this.command(b.id, { t: 'mastery', id: mk })) break;
+        continue;
+      }
       this.command(b.id, { t: 'skillUp', id: sk.id });
     }
     const top = topClass(c);
@@ -2911,7 +2930,7 @@ class World {
     return {
       id: c.id, name: c.name, base: c.base, look: c.look, owned: c.owned || [], lv: c.lv, exp: c.exp, need: D.expNeed(c.lv), statPts: c.statPts, alloc: c.alloc,
       classes: c.classes.map((x) => ({ ...x, need: x.lv < D.CLASS_MAX ? D.classNeed(c.classes.indexOf(x) + 1, x.lv) : 0 })),
-      skills: c.skills, skillPts: c.skillPts, reset: { pts: skillRefund(c), cost: resetCost(c) }, carry: c.carry || 0, inv: c.inv, equip: c.equip, silver: c.silver, shards: c.shards || 0, evc: c.evc || 0, mats: c.mats, profs: c.profs, cons: c.cons, glv: Object.fromEntries(Object.keys(D.GATHER).map((k) => [k, gatherLv(c, k)])), gxp: Object.fromEntries(Object.keys(D.GATHER).map((k) => { const l = gatherLv(c, k); return [k, [(c.glv[k] || 0) - glvNext(l - 1), l >= GLV_MAX ? 0 : glvNext(l) - glvNext(l - 1)]]; })), pools: Object.fromEntries(Object.values(D.RECIPES).flatMap((r) => Object.keys(r.mats)).filter((k, i, a) => a.indexOf(k) === i).map((k) => [k, matHave(c, k)])), pots: c.pots, quest: c.quest, qprog: c.qprog, maxZone: c.maxZone, medals: c.medals || 0, bag: invMax(c), bagCost: bagCost(c), bank: c.bank || [], mounts: c.mounts || [], mount: c.mount || null, tasks: c.tasks || {}, missions: this.missions(c), tokens: c.tokens || 0, mg: Object.fromEntries(Object.keys(D.MINIGAMES).map((g) => [g, this.mgLeft(c, g)])), mgRun: p.mgRun || null, wskins: c.wskins || [], furn: c.furn || {}, treats: c.treats || {}, houses: this.houseList(), hin: p.hsIn || null, hcur: p.hsIn && this.houses[p.hsIn] ? { items: this.houses[p.hsIn].items, bank: this.houses[p.hsIn].bank, nick: this.houses[p.hsIn].nick || '', byName: this.houses[p.hsIn].byName } : null, pet: (() => { const pk = petKey(c); if (!pk) return null; const pc = (c.pets || {})[pk] || { lv: 1, xp: 0 }, pb = D.petBonus(pk, pc.lv); return { k: pk, lv: pc.lv, xp: pc.xp, need: pc.lv >= D.PET_MAX ? 0 : D.petNeed(pc.lv), st: pb.k, v: pb.v, fed: p.buffs.some((b) => b.id === 'petfed') }; })(),
+      skills: c.skills, mastery: c.mastery || {}, skillPts: c.skillPts, reset: { pts: skillRefund(c), cost: resetCost(c) }, carry: c.carry || 0, inv: c.inv, equip: c.equip, silver: c.silver, shards: c.shards || 0, evc: c.evc || 0, mats: c.mats, profs: c.profs, cons: c.cons, glv: Object.fromEntries(Object.keys(D.GATHER).map((k) => [k, gatherLv(c, k)])), gxp: Object.fromEntries(Object.keys(D.GATHER).map((k) => { const l = gatherLv(c, k); return [k, [(c.glv[k] || 0) - glvNext(l - 1), l >= GLV_MAX ? 0 : glvNext(l) - glvNext(l - 1)]]; })), pools: Object.fromEntries(Object.values(D.RECIPES).flatMap((r) => Object.keys(r.mats)).filter((k, i, a) => a.indexOf(k) === i).map((k) => [k, matHave(c, k)])), pots: c.pots, quest: c.quest, qprog: c.qprog, maxZone: c.maxZone, medals: c.medals || 0, bag: invMax(c), bagCost: bagCost(c), bank: c.bank || [], mounts: c.mounts || [], mount: c.mount || null, tasks: c.tasks || {}, missions: this.missions(c), tokens: c.tokens || 0, mg: Object.fromEntries(Object.keys(D.MINIGAMES).map((g) => [g, this.mgLeft(c, g)])), mgRun: p.mgRun || null, wskins: c.wskins || [], furn: c.furn || {}, treats: c.treats || {}, houses: this.houseList(), hin: p.hsIn || null, hcur: p.hsIn && this.houses[p.hsIn] ? { items: this.houses[p.hsIn].items, bank: this.houses[p.hsIn].bank, nick: this.houses[p.hsIn].nick || '', byName: this.houses[p.hsIn].byName } : null, pet: (() => { const pk = petKey(c); if (!pk) return null; const pc = (c.pets || {})[pk] || { lv: 1, xp: 0 }, pb = D.petBonus(pk, pc.lv); return { k: pk, lv: pc.lv, xp: pc.xp, need: pc.lv >= D.PET_MAX ? 0 : D.petNeed(pc.lv), st: pb.k, v: pb.v, fed: p.buffs.some((b) => b.id === 'petfed') }; })(),
       trade: this.tradeView(p), hotbar: c.hotbar, S: p.S, canAdvance: top.lv >= D.CLASS_MAX && c.classes.length < D.MAX_RANK && c.lv >= (D.RANK_LV[c.classes.length + 1] || 0),
       advOpts: D.advOptions(c), cleared: !!c.cleared, cleared2: !!c.cleared2, chapters: c.chapters || (c.cleared ? 1 : 0), kills: c.kills, playTime: Math.round(c.playTime || 0),
       shop: this.zone(p.zone).map.town ? this.shopStockCached(p) : null,

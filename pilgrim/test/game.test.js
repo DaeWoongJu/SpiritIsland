@@ -1343,3 +1343,20 @@ test('의뢰: 받은 마을의 장(챕터) 사냥터로 나온다 (2장 마을 �
   const n = D.NPCS.find((x) => x.role === 'quest' && x.z === 8);
   if (n) { w.place(a, 8, n.x, n.y + 1); assert.strictEqual(w.command('a', { t: 'task', npc: n.id, act: 'take' }), null); assert.strictEqual(D.ZONES[c.tasks[n.id].zone].chapter, 2); }
 });
+
+test('숙련: 남은 스킬 포인트로 능력치를 올리고, 초기화하면 돌려받는다', () => {
+  const w = new World();
+  const a = w.addPlayer('a', newChar({ id: 'ca', name: 'A', base: 'sw' }));
+  const c = a.char; c.skillPts.all = 30;
+  const before = w.buffSum(a, 'patk');
+  assert.strictEqual(w.command('a', { t: 'mastery', id: 'm_patk', n: 5 }), null);
+  assert.strictEqual(c.mastery.m_patk, 5); assert.strictEqual(c.skillPts.all, 25);
+  assert.ok(Math.abs(w.buffSum(a, 'patk') - before - 5 * D.MASTERY.m_patk.v) < 1e-9);
+  c.mastery.m_crit = D.MASTERY_MAX;
+  assert.match(w.command('a', { t: 'mastery', id: 'm_crit' }), /최고/);
+  c.skillPts.all = 0;
+  assert.match(w.command('a', { t: 'mastery', id: 'm_def' }), /포인트가 없어요/);
+  assert.strictEqual(w.command('a', { t: 'skillReset' }), null);
+  assert.deepStrictEqual(c.mastery, {});
+  assert.ok(c.skillPts.all >= 5 + D.MASTERY_MAX);
+});

@@ -910,8 +910,12 @@ function winInv() {
 }
 function winSkill() {
   const s = app.sheet;
-  app.skillTab = app.skillTab && s.classes.some((c) => c.id === app.skillTab) ? app.skillTab : s.classes[s.classes.length - 1].id;
-  const tabs = s.classes.map((c) => `<button class="${c.id === app.skillTab ? 'on' : ''}" data-tab="${c.id}">${clsOf(c.id).icon} ${clsOf(c.id).name}</button>`).join('');
+  app.skillTab = app.skillTab === 'mastery' || (app.skillTab && s.classes.some((c) => c.id === app.skillTab)) ? app.skillTab : s.classes[s.classes.length - 1].id;
+  // 배울 수 있는 스킬이 모두 최고인데 포인트가 남으면 숙련 탭을 알려 줌
+  const allMax = s.classes.every((c) => clsOf(c.id).skills.every((sk) => (s.skills[sk.id] || 0) >= app.cat.consts.skillMax));
+  const tabs = s.classes.map((c) => `<button class="${c.id === app.skillTab ? 'on' : ''}" data-tab="${c.id}">${clsOf(c.id).icon} ${clsOf(c.id).name}</button>`).join('')
+    + `<button class="${app.skillTab === 'mastery' ? 'on' : ''} ${allMax && s.skillPts.all > 0 ? 'glow' : ''}" data-tab="mastery">📗 숙련</button>`;
+  if (app.skillTab === 'mastery') return `<div class="ctabs">${tabs}</div>${masteryHtml(s)}`;
   const C2 = clsOf(app.skillTab);
   const cl = s.classes.find((c) => c.id === app.skillTab);
   const myRank = s.classes.length, tabRank = s.classes.findIndex((c) => c.id === app.skillTab) + 1, awk = Math.min(2, myRank - tabRank);
@@ -923,10 +927,22 @@ function winSkill() {
   }).join('');
   return `<div class="ctabs">${tabs}</div>
     <div class="sp-pool">📘 스킬 포인트 <b>${s.skillPts.all || 0}</b> <span class="hint">— 어느 클래스 스킬에나 쓸 수 있어요. 레벨 3마다 · 클래스 레벨마다 · 전직할 때(+2) 받아요. 전직을 미뤄도 클래스 경험치는 모아 뒀다가 넘겨 줘요${s.carry ? ` (모아 둔 경험치 ${s.carry.toLocaleString()})` : ''}.</span>${s.reset && s.reset.pts ? ` <button class="small" data-sreset="1" title="배운 스킬을 모두 1레벨로 되돌리고 포인트를 돌려받아요">↺ 스킬 초기화 (${s.reset.cost ? `🪙${s.reset.cost.toLocaleString()}` : '처음 한 번 무료'})</button>` : ''}</div>
+    ${allMax && s.skillPts.all > 0 ? '<div class="hint" style="color:#a0ffb0">📗 배울 수 있는 스킬을 모두 최고로 올렸어요! 남은 포인트는 <b>📗 숙련</b> 탭에서 능력치로 바꿔요.</div>' : ''}
     ${tabRank === myRank ? '<div class="hint" style="color:#ffe080">⭐ 지금 랭크 스킬이 가장 강해요. 이 6개로 단축키를 채우면 제일 효율이 좋아요.</div>' : `<div class="hint">이전 랭크 스킬이에요. 위력은 지금 랭크보다 약하지만, 다시 누르면 각성 연속기가 이어져요.</div>`}
     <div class="hint" style="margin-bottom:6px">${esc(C2.desc)} · 클래스 레벨 ${cl.lv}/${app.cat.consts.classMax}${cl.need ? ` (경험치 ${cl.exp}/${cl.need})` : ''}</div>
     ${list}
     <p class="hint">스킬 아이콘을 아래 단축키 칸으로 끌어다 놓거나 「단축키에」를 누른 뒤 칸을 누르세요. 칸을 우클릭하면 비워요.</p>`;
+}
+/** 📗 숙련: 스킬을 다 올리고 남은 포인트로 올리는 능력치 */
+function masteryHtml(s) {
+  const C = app.cat, MX = C.masteryMax, my = s.mastery || {}, pts = s.skillPts.all || 0;
+  const used = Object.values(my).reduce((a, v) => a + v, 0), all = Object.keys(C.mastery).length * MX;
+  const rows = Object.entries(C.mastery).map(([id, m]) => {
+    const lv = my[id] || 0, full = lv >= MX;
+    return `<div class="sk mast"><div class="ic">${m.icon}</div><div class="info"><b>${esc(m.n)}</b> <span class="lv">${lv}/${MX}</span><div class="hint">${esc(m.st)} ${m.fmt[lv]}${full ? ' (최고)' : ` → 다음 ${m.fmt[lv + 1]}`} · 1칸에 ${m.one}</div><div class="mbar"><i style="width:${(lv / MX) * 100}%"></i></div></div>
+      <div style="display:flex;flex-direction:column;gap:4px">${!full && pts > 0 ? `<button class="small primary" data-mast="${id}">＋1</button>${pts >= 5 && MX - lv >= 5 ? `<button class="small" data-mast="${id}" data-n="5">＋5</button>` : ''}` : ''}</div></div>`;
+  }).join('');
+  return `<div class="sp-pool">📘 남은 스킬 포인트 <b>${pts}</b> <span class="hint">— 스킬을 모두 올리고 남은 포인트를 여기 쓰면 능력치가 영원히 조금씩 올라요. 칸마다 ${MX}번까지 (모두 ${used}/${all}). 스킬 초기화하면 숙련 포인트도 돌려받아요.</span></div>${rows}`;
 }
 function missionHtml(s, compact) {
   const M = s.missions; if (!M) return '';
@@ -1329,6 +1345,7 @@ function bindWin(k, body) {
     b.oncontextmenu = (e) => { e.preventDefault(); hideTip(); if (app.wins.shop) cmd({ t: 'sell', uid: b.dataset.item }); else if (confirm('이 아이템을 버릴까요?')) cmd({ t: 'drop', uid: b.dataset.item }); };
   }
   for (const b of body.querySelectorAll('[data-tab]')) b.onclick = () => { app.skillTab = b.dataset.tab; renderWin('skill'); };
+  for (const b of body.querySelectorAll('[data-mast]')) b.onclick = () => { cmd({ t: 'mastery', id: b.dataset.mast, n: +(b.dataset.n || 1) }); Sound.play('click'); };
   for (const b of body.querySelectorAll('[data-sreset]')) b.onclick = () => { if (confirm(`스킬을 초기화할까요? 스킬 포인트 ${app.sheet.reset.pts}개를 돌려받아요.`)) cmd({ t: 'skillReset' }); };
   for (const b of body.querySelectorAll('[data-up]')) b.onclick = () => { cmd({ t: 'skillUp', id: b.dataset.up }); Sound.play('buff'); };
   for (const b of body.querySelectorAll('[data-pick]')) b.onclick = () => { app.pickSlot = b.dataset.pick; renderHotbar(); toast('단축키 칸을 눌러 넣으세요.'); };

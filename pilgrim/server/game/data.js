@@ -1251,6 +1251,16 @@ const PET_STATS = {
   dmgRed: ['받는 피해', 0.03, (v) => `-${(v * 100).toFixed(1)}%`], patk: ['물리 공격', 0.05, (v) => `+${(v * 100).toFixed(1)}%`], matk: ['마법 공격', 0.05, (v) => `+${(v * 100).toFixed(1)}%`],
   def: ['방어력', 0.08, (v) => `+${(v * 100).toFixed(1)}%`], gath: ['채집 속도', 0.1, (v) => `+${(v * 100).toFixed(1)}%`],
 };
+/** 📗 숙련: 스킬을 다 올리고 남은 스킬 포인트를 쓰는 곳. 한 칸에 1포인트, 칸마다 최대 MASTERY_MAX
+ *  k = 펫과 같은 능력치 키(buffSum 으로 더해짐), v = 1칸당 값 */
+const MASTERY_MAX = 20;
+const MASTERY = {
+  m_patk: { n: '힘 숙련', icon: '🗡', k: 'patk', v: 0.01 }, m_matk: { n: '마력 숙련', icon: '🔮', k: 'matk', v: 0.01 },
+  m_crit: { n: '급소 숙련', icon: '🎯', k: 'crit', v: 0.3 }, m_aspd: { n: '속도 숙련', icon: '💨', k: 'aspd', v: 0.008 },
+  m_cdr: { n: '집중 숙련', icon: '⏳', k: 'cdr', v: 0.006 }, m_def: { n: '단단함 숙련', icon: '🛡', k: 'def', v: 0.015 },
+  m_dmgRed: { n: '버티기 숙련', icon: '🪨', k: 'dmgRed', v: 0.005 }, m_regen: { n: '회복 숙련', icon: '💚', k: 'regen', v: 0.0002 },
+  m_spd: { n: '발걸음 숙련', icon: '👟', k: 'spd', v: 0.006 }, m_exp: { n: '배움 숙련', icon: '📖', k: 'exp', v: 0.01 },
+};
 const PET_STAT_OF = {
   kitty: 'crit', blackcat: 'crit', tabby: 'crit', tiger: 'crit', lion: 'patk', puppy: 'def', shiba: 'spd', fox: 'matk', hamster: 'gath', lopbun: 'spd', bunny: 'spd', goldbun: 'exp',
   bear: 'regen', pig: 'regen', cow: 'regen', chick: 'exp', penguin: 'dmgRed', duck: 'spd', owl: 'matk', frog: 'aspd', slime: 'dmgRed', mochi: 'regen', axolotl: 'regen',
@@ -1304,7 +1314,7 @@ const ARENAS = {
 for (const [b, A] of Object.entries(ARENAS)) if (MOBS[b]) MOBS[b].patterns = [...MOBS[b].patterns, ...A.pats.filter((k) => !MOBS[b].patterns.includes(k))];
 
 module.exports = {
-  HOUSE_PRICE, HBANK_MAX, TOWN_EVENTS, FURN, FMODEL, TREATS, PET_STATS, PET_MAX, petNeed, petStatOf, petBonus, MISSIONS, MISSION, MOB_EXP, CHAPTERS, MAX_LV, CLASS_MAX, MAX_RANK, RANK_LV, SKILL_MAX, STATS, STAT_NAMES, STAT_DESC, expNeed, classNeed,
+  MASTERY, MASTERY_MAX, HOUSE_PRICE, HBANK_MAX, TOWN_EVENTS, FURN, FMODEL, TREATS, PET_STATS, PET_MAX, petNeed, petStatOf, petBonus, MISSIONS, MISSION, MOB_EXP, CHAPTERS, MAX_LV, CLASS_MAX, MAX_RANK, RANK_LV, SKILL_MAX, STATS, STAT_NAMES, STAT_DESC, expNeed, classNeed,
   MINIGAMES, WSKINS, BASE, CLASSES, SKILLS, ADVANCE, LINES, advOptions, PETS, MOBS, mobStats, ZONES, THEMES, NPCS, QUESTS,
   RARITY, ITEM_BASES, SLOTS, SETS, BOSS_TRAITS, MOUNTS, MEDAL_SHOP, TASK, TIER_NAMES, BONUS_KEYS, BONUS_NAMES, POTIONS, potKey, ENHANCE, SHRINES, EVENTS, STYLE,
   skillPower, rankPower,
