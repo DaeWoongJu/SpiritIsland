@@ -1019,7 +1019,7 @@ function styleTok(sel, cur, own) {
   return t;
 }
 function winStyle() {
-  const s = app.sheet, ST = app.cat.style, cur = styleCur();
+  const s = app.sheet, C = app.cat, ST = app.cat.style, cur = styleCur();
   const sel = (app.style = app.style || { ...cur });
   const own = new Set(s.owned || []);
   const cost = styleCost(sel, cur, own), evc = styleEv(sel, cur, own), tokc = styleTok(sel, cur, own), near = nearStyleNpc();
@@ -1044,9 +1044,9 @@ function winStyle() {
     const cards = items.map(([k, it]) => {
       const mine = (it.p === 0 && !it.ev && !it.tok) || own.has(`${tab}:${k}`), locked = !mine && (it.r || it.p < 0), on = sel[tab] === k;
       const tag = on && cur[tab] === k ? '<i class="worn">입는 중</i>' : mine ? '<i class="own">보유</i>' : it.p < 0 ? `<i class="lock">🔒 ${esc(it.how)}</i>` : it.r ? '<i class="rare">✨ 보스 보물</i>' : it.ev ? `<i class="evt">🎟${it.ev} 이벤트</i>` : it.tok ? `<i class="tokt">⭐${it.tok} 놀이터</i>` : `<i>🪙${it.p.toLocaleString()}</i>`;
-      return `<button class="st-card ${on ? 'on' : ''} ${locked ? 'locked' : ''} ${it.r ? 'r' : ''} ${it.ev ? 'ev' : ''} ${it.tok ? 'tk' : ''}" ${locked ? 'disabled' : ''} data-sty="${tab}" data-v="${k}"><b>${esc(it.n)}</b>${tag}</button>`;
+      return `<button class="st-card ${on ? 'on' : ''} ${locked ? 'locked' : ''} ${it.r ? 'r' : ''} ${it.ev ? 'ev' : ''} ${it.tok ? 'tk' : ''}" ${locked ? 'disabled' : ''} data-sty="${tab}" data-v="${k}"><b>${esc(it.n)}</b>${tab === 'pet' && C.petInfo?.[k] ? `<small class="pst" title="친밀도 1 → ${C.petMax} · 밥을 먹으면 30분 동안 1.5배 (최고 ${C.petInfo[k][3]})">🐾 <b>${esc(C.petInfo[k][0])}</b><br>${C.petInfo[k][1]} → 최고 ${C.petInfo[k][2]}</small>` : ''}${tag}</button>`;
     }).join('');
-    body = `<div class="hint">모은 것 ${have} / ${items.length}${tab === 'title' ? ' · 칭호는 업적을 이루면 저절로 생겨요' : ' · ✨ 보물은 보스·필드 보스를 잡으면 가끔 얻어요'}</div><div class="st-grid">${cards}</div>`;
+    body = `${tab === 'pet' ? '<p class="hint">🐾 펫마다 능력치를 하나씩 올려 줘요 (데리고 다니기만 하면 돼요). 우리 집에서 간식을 먹이면 <b>친밀도</b>가 올라 능력치가 커지고, 배부른 30분 동안은 <b>1.5배</b>가 돼요. 카드의 숫자: 처음(친밀도 1) → 친밀도 최고(10) · 마우스를 올리면 배부를 때 최고치도 보여요.</p>' : ''}<div class="hint">모은 것 ${have} / ${items.length}${tab === 'title' ? ' · 칭호는 업적을 이루면 저절로 생겨요' : ' · ✨ 보물은 보스·필드 보스를 잡으면 가끔 얻어요'}</div><div class="st-grid">${cards}</div>`;
   }
   const total = Object.entries(ST.items).reduce((a, [k, o]) => a + Object.keys(o).length, 0);
   return `<p class="hint">${near ? esc(npcLine('style')) : '👗 옷장: 가진 꾸미기는 어디서나 바꿔 입을 수 있어요. 새로 사려면 마을의 의상실 루루에게 가세요.'}</p>

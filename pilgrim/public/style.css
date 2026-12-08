@@ -248,6 +248,8 @@ h3 { color: var(--gold2); font-size: 1.2em; }
 .st-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin-top: 6px; }
 .st-card { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 4px; border-radius: 10px; border: 2px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.06); color: inherit; cursor: pointer; font: inherit; }
 .st-card b { font-size: 13px; font-weight: normal; }
+.st-card small.pst b { font-size: 11px; color: #ffe8a0; }
+.st-card small.pst { font-size: 10.5px; color: #ffd0e8; line-height: 1.25; text-align: center; }
 .st-card i { font-style: normal; font-size: 11px; opacity: 0.85; }
 .st-card i.own { color: #9fe8a0; } .st-card i.worn { color: #ffe080; } .st-card i.rare { color: #ffb0ff; } .st-card i.lock { color: #b8b0c8; font-size: 10px; }
 .st-card.r { background: linear-gradient(160deg, rgba(255,160,255,0.14), rgba(255,220,120,0.10)); }

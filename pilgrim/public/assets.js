@@ -270,6 +270,63 @@ export function heroSpec(base, cls, look, eq) {
 }
 
 /** 사람 모양 모델 하나 만들기 */
+/** 옷 같은 코스튬의 몸 색: t 윗옷 · b 아래옷 · h 손(skin이면 맨손) · f 발. acc: 고른 색을 따라가는 부분 */
+const SUIT_BODY = {
+  bearsuit: { t: '#b07848', b: '#b07848', h: '#f4dcc0', f: '#7a5034', acc: 'tb', one: 1 },
+  dinosuit: { t: '#78c860', b: '#78c860', h: '#e8f8c0', f: '#4a9040', acc: 'tb', one: 1 },
+  sailor: { t: '#ffffff', b: '#2a3a78', h: 'skin', f: '#3a2a28' },
+  hanbok: { t: '#fff6ea', b: '#e84858', h: 'skin', f: '#ffffff', acc: 'b' },
+  apron: { t: '#ffe4d0', b: '#6a5a8a', h: 'skin', f: '#5a3a30' },
+  tutu: { t: '#ffd0e4', b: '#ffe8f2', h: 'skin', f: '#ff9ab8', acc: 't' },
+  flowerskirt: { t: '#e4f6d4', b: '#fff2f6', h: 'skin', f: '#ffb0c8' },
+  armor: { t: '#8a90a8', b: '#5a6078', h: '#c8ccd8', f: '#4a4e60' },
+  poncho: { t: '#f2e2c4', b: '#7a5a40', h: 'skin', f: '#4a3428' },
+  royal: { t: '#fff4e0', b: '#c03050', h: '#ffffff', f: '#ffd040' },
+  starcape: { t: '#3a3a80', b: '#24245a', h: '#e8e0ff', f: '#ffd040' },
+};
+const SKIN_C = '#f4d2b4', BONE_C = '#e8e2d2';
+function dressSuit(model, body, SB, cos, cape, hat) {
+  const acc = cos && /^#[0-9a-f]{6}$/i.test(cos.acc || '') ? cos.acc : null;
+  const top = acc && SB.acc && SB.acc.includes('t') ? acc : SB.t, bot = acc && SB.acc && SB.acc.includes('b') ? acc : SB.b;
+  const skin = /^Skeleton/.test(body) ? BONE_C : SKIN_C, hand = SB.h === 'skin' ? skin : SB.h;
+  // 1) 맨 몸: 무늬 없는 모험가 몸(같은 뼈대)으로 몸통 · 팔 · 다리를 바꿔 끼움
+  const rig = model.getObjectByName('Rig') || model, RE = /_(Body|ArmLeft|ArmRight|Cloak|LegLeft|LegRight)$/;
+  const donor = A.chars.Rogue && SkeletonUtils.clone(A.chars.Rogue.scene);
+  if (donor) {
+    const add = []; donor.traverse((o) => { if (o.isSkinnedMesh && RE.test(o.name)) add.push(o); });
+    const bonesOk = add.every((o) => o.skeleton.bones.every((bn) => model.getObjectByName(bn.name)));
+    if (bonesOk) {
+      const old = []; model.traverse((o) => { if (o.isSkinnedMesh && RE.test(o.name)) old.push(o); });
+      for (const o of old) o.parent.remove(o);
+      for (const o of add) { o.bind(new THREE.Skeleton(o.skeleton.bones.map((bn) => model.getObjectByName(bn.name)), o.skeleton.boneInverses.map((m) => m.clone())), o.bindMatrix.clone()); o.parent.remove(o); rig.add(o); }
+    }
+  }
+  // 2) 원래 망토는 벗음 (망토를 따로 골랐으면 그대로)
+  if (!cape || cape === 'auto' || cape === 'none') { const ch = model.getObjectByName('chest'); if (ch) for (const c of [...ch.children]) if (c.isMesh && !c.isSkinnedMesh && /Cape/.test(c.name)) ch.remove(c); }
+  // 기본 투구 · 모자(직업 옷에 딸린 것)도 벗음 — 모자를 따로 골랐으면 그대로
+  if (!hat || hat === 'auto') { const hd = model.getObjectByName('head'); if (hd) for (const c of [...hd.children]) if (c.isMesh && !c.isSkinnedMesh && /Hat|Helmet|Hood/.test(c.name)) hd.remove(c); }
+  // 3) 옷 색칠: 무늬 대신 옷 색 · 손은 맨손이나 장갑 · 발은 신발 (꼭짓점 색으로)
+  const cT = new THREE.Color(top), cB = new THREE.Color(bot), cH = new THREE.Color(hand), cF = new THREE.Color(SB.f), cBelt = new THREE.Color(top).lerp(new THREE.Color(bot), 0.5).multiplyScalar(0.8);
+  model.traverse((o) => {
+    if (!o.isSkinnedMesh || !RE.test(o.name)) return;
+    const part = /Arm/.test(o.name) ? 'arm' : /Leg/.test(o.name) ? 'leg' : 'body';
+    const geo = o.geometry.clone(), pos = geo.attributes.position, n = pos.count, v = new THREE.Vector3(), P = [];
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < n; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(o.bindMatrix); P.push(v.clone()); const k = part === 'arm' ? Math.abs(v.x) : v.y; lo = Math.min(lo, k); hi = Math.max(hi, k); }
+    const col = new Float32Array(n * 3), span = Math.max(1e-6, hi - lo);
+    for (let i = 0; i < n; i++) {
+      const p = P[i]; let c;
+      if (part === 'arm') c = (Math.abs(p.x) - lo) / span > 0.72 ? cH : cT;
+      else if (part === 'leg') c = (p.y - lo) / span < 0.24 ? cF : cB;
+      else { const f = (p.y - lo) / span; c = SB.one ? cT : f < 0.16 ? cB : f < 0.24 ? cBelt : cT; }
+      col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    o.geometry = geo;
+    const t = toon(o.material).clone(); t.map = null; t.vertexColors = true; t.color.set('#ffffff');
+    o.userData.suitMat = t;
+  });
+}
 export function makeHero({ body, r, l, st, cloth, tint, hideHat, scale = 0.78, emissive, fx, hat, cape, wRar = 0, aRar = 0, cos }) {
   const src = A.chars[body];
   const model = SkeletonUtils.clone(src.scene);
@@ -314,9 +371,13 @@ export function makeHero({ body, r, l, st, cloth, tint, hideHat, scale = 0.78, e
       }
     } else if (th && typeof th === 'object') for (const o of old) themed.push([o, th]);
   }
+  // 옷 같은 코스튬(잠옷 · 세일러복 · 한복 …): 원래 옷(갑옷 · 망토)을 벗고 맨 몸에서 그 옷으로 갈아입음
+  const [suitK] = splitKey(cos && cos.suit), SB = SUIT_BODY[suitK];
+  if (SB) dressSuit(model, body, SB, cos, cape, hat);
   const mats = [];
   model.traverse((o) => {
     if (!o.isMesh) return;
+    if (o.userData.suitMat) { const t = o.userData.suitMat; if (tint) t.color.set(tint); mats.push(t); o.material = t; o.castShadow = true; o.frustumCulled = false; return; }
     let m = o.material;
     const map = m.map ? filterTex(recolorTex(m.map, cloth), fx) : null;
     const t = toon(m).clone();
