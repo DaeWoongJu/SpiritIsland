@@ -722,7 +722,7 @@ class World {
         const n = this.nearNpcId(p, String(c.npc || ''));
         if (!n || n.role !== 'quest') return '의뢰인 곁에서 할 수 있어요.';
         const cur = ch.tasks[n.id];
-        if (c.act === 'take') { if (cur) return '이미 받은 의뢰가 있어요.'; ch.tasks[n.id] = this.newTask(ch, n.qk); p.dirty = true; return null; }
+        if (c.act === 'take') { if (cur) return '이미 받은 의뢰가 있어요.'; ch.tasks[n.id] = this.newTask(ch, n.qk, n.z || 0); p.dirty = true; return null; }
         if (c.act === 'drop') { delete ch.tasks[n.id]; p.dirty = true; return null; }
         if (c.act === 'done') {
           if (!cur || cur.have < cur.n) return '아직 의뢰를 다 하지 못했어요.';
@@ -929,12 +929,22 @@ class World {
   nearNpcId(p, id) { const n = D.NPCS.find((x) => x.id === id); return n && n.z === p.zone && Math.hypot(n.x - p.x, n.y - p.y) < 3.6 ? n : null; }
   // ───────── 의뢰 (마을 의뢰인) ─────────
   /** 지금 내 레벨에 맞는 사냥터 (가 본 곳 중) */
-  taskZone(c) {
+  taskZone(c, town) {
     const ok = D.ZONES.filter((z) => !z.town && z.id <= c.maxZone);
+    // 의뢰를 받은 마을의 장(챕터) 사냥터에서 고름 (2장 마을이면 2장 사냥터)
+    const T = town != null && D.ZONES[town];
+    if (T && T.chapter) {
+      const here = ok.filter((z) => (z.chapter || 1) === T.chapter);
+      const fit = here.filter((z) => z.lv[0] <= c.lv + 2);
+      if (fit.length) return fit[fit.length - 1];
+      if (here.length) return here[0];
+      const all = D.ZONES.filter((z) => !z.town && (z.chapter || 1) === T.chapter);
+      if (all.length) return all[0];
+    }
     return ok.filter((z) => z.lv[0] <= c.lv + 2).pop() || ok[0] || D.ZONES[1];
   }
-  newTask(c, kind) {
-    const z = this.taskZone(c), T = D.TASK;
+  newTask(c, kind, town) {
+    const z = this.taskZone(c, town), T = D.TASK;
     if (kind === 'hunt') { const mob = z.mobs[Math.floor(Math.random() * z.mobs.length)]; return { k: 'hunt', zone: z.id, mob, n: T.huntN, have: 0 }; }
     const kinds = Object.keys(z.gather || { herb: 1 }), g = kinds[Math.floor(Math.random() * kinds.length)];
     return { k: 'gather', zone: z.id, g, ch: z.chapter || 1, n: T.gatherN, have: 0 };

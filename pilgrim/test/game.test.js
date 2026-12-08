@@ -1328,3 +1328,18 @@ test('귀환: 끼었을 때 3초 가만히 있으면 이 지역의 안전한 곳
   assert.ok(Math.hypot(a.x - home[0], a.y - home[1]) < 0.5, '안전한 곳으로');
   assert.match(w.command('a', { t: 'recall' }), /초 뒤/); // 잠깐 다시 못 씀
 });
+
+test('의뢰: 받은 마을의 장(챕터) 사냥터로 나온다 (2장 마을 → 2장 사냥터)', () => {
+  const w = new World();
+  const a = w.addPlayer('a', newChar({ id: 'ca', name: 'A', base: 'sw' }));
+  const c = a.char; c.lv = 60; c.maxZone = 9;
+  for (const kind of ['hunt', 'gather']) {
+    const t2 = w.newTask(c, kind, 8); // 달빛 항구
+    assert.strictEqual(D.ZONES[t2.zone].chapter, 2, kind);
+    const t1 = w.newTask(c, kind, 0); // 새벽빛 마을
+    assert.strictEqual(D.ZONES[t1.zone].chapter, 1, kind);
+  }
+  // 의뢰인 NPC로 받아도 그 마을 기준
+  const n = D.NPCS.find((x) => x.role === 'quest' && x.z === 8);
+  if (n) { w.place(a, 8, n.x, n.y + 1); assert.strictEqual(w.command('a', { t: 'task', npc: n.id, act: 'take' }), null); assert.strictEqual(D.ZONES[c.tasks[n.id].zone].chapter, 2); }
+});
