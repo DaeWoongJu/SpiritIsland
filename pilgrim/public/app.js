@@ -474,11 +474,22 @@ function inWater(wt, x, y, pad = 0) {
   if (!wt || !wt.k) return false;
   return (wt.seaX && x < wt.seaX + pad && y > (wt.sy || 0) - pad) || wt.circles.some((c) => Math.hypot(c.x - x, c.y - y) < c.r + pad) || (wt.river && distToPath(wt.river, x, y) < wt.rw + pad);
 }
+/** 단단한 소품을 4칸 격자로 (넓은 맵에서도 부딪힘 검사가 빠르게) */
+function propGrid(m) {
+  if (m._grid) return m._grid;
+  const C = 4, cols = Math.ceil(m.w / C) + 1, cells = new Map();
+  for (const p of m.props) {
+    if (!p.r) continue;
+    for (let gx = Math.floor((p.x - p.r - 2.5) / C); gx <= Math.floor((p.x + p.r + 2.5) / C); gx++) for (let gy = Math.floor((p.y - p.r - 2.5) / C); gy <= Math.floor((p.y + p.r + 2.5) / C); gy++) { const k = gy * cols + gx; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(p); }
+  }
+  m._grid = { C, cols, cells };
+  return m._grid;
+}
 function blocked(x, y) {
   const map = app.cat.maps[app.zone];
   if (!map) return false;
   if (x < 1.2 || y < 1.2 || x > map.w - 1.2 || y > map.h - 1.2) return true;
-  for (const p of map.props) if (p.r && Math.abs(p.x - x) < p.r + 0.5 && Math.hypot(p.x - x, p.y - y) < p.r + 0.45) return true;
+  { const G = propGrid(map), list = G.cells.get(Math.floor(y / G.C) * G.cols + Math.floor(x / G.C)) || []; for (const p of list) if (Math.hypot(p.x - x, p.y - y) < p.r + 0.45) return true; }
   if (map.water && inWater(map.water, x, y, 0.225)) return true;
   if (map.dungeon && y < map.wallY && Math.abs(y - map.dungeon.midY) < 2.8) { const o = app.v?.dg?.o || []; for (const d of map.dungeon.doors) if (Math.abs(x - d.x) < 1.35 && !o.includes(d.id)) return true; }
   if (map.town) for (const n of npcsHere()) if (Math.hypot(n.x - x, n.y - y) < 1.15) return true;
@@ -696,17 +707,13 @@ function onSheet() {
 }
 
 // ───────────── 미니맵 ─────────────
-function drawMinimap() {
-  const cv = $('#minimap'), g = cv.getContext('2d');
-  const map = app.cat.maps[app.zone];
-  if (!map) return;
-  const sc = Math.min(180 / map.w, 180 / map.h);
-  const ox = (180 - map.w * sc) / 2, oy = (180 - map.h * sc) / 2;
-  if (!app.miniBg) {
-    const c = document.createElement('canvas'); c.width = c.height = 180;
-    const b = c.getContext('2d');
+/** 지역 바탕 그림 (한 번만 그려 둠): Z 픽셀 = 1칸 */
+function zoneBg(map) {
+  if (app.miniBg && app.miniBg.zid === map.id) return app.miniBg;
+  const Z = Math.min(4, 1400 / Math.max(map.w, map.h)), sc = Z, ox = 0, oy = 0;
+  const c = document.createElement('canvas'); c.width = Math.ceil(map.w * Z); c.height = Math.ceil(map.h * Z);
+  const b = c.getContext('2d');
     const th = app.cat.themes[map.theme];
-    b.fillStyle = '#0a0810'; b.fillRect(0, 0, 180, 180);
     b.fillStyle = map.paved ? '#d6cab4' : th.ground; b.fillRect(ox, oy, map.w * sc, map.h * sc);
     if (map.paved) { b.fillStyle = th.ground; for (const gr of map.greens || []) { b.beginPath(); b.arc(ox + gr.x * sc, oy + gr.y * sc, gr.r * sc, 0, 7); b.fill(); } b.strokeStyle = '#b8a888'; b.lineWidth = 3.4 * sc; for (const q of map.side || []) { b.beginPath(); b.moveTo(ox + q[0] * sc, oy + q[1] * sc); b.lineTo(ox + q[2] * sc, oy + q[3] * sc); b.stroke(); } }
     if (map.water && map.water.k) { b.fillStyle = '#66c0e8'; for (const c of map.water.circles || []) { b.beginPath(); b.arc(ox + c.x * sc, oy + c.y * sc, c.r * sc, 0, 7); b.fill(); } if (map.water.seaX) b.fillRect(ox, oy + (map.water.sy || 0) * sc, map.water.seaX * sc, (map.h - (map.water.sy || 0)) * sc); if (map.water.river) { b.strokeStyle = '#66c0e8'; b.lineWidth = map.water.rw * 2 * sc; b.lineCap = 'round'; b.beginPath(); map.water.river.forEach(([x, y], i) => (i ? b.lineTo(ox + x * sc, oy + y * sc) : b.moveTo(ox + x * sc, oy + y * sc))); b.stroke(); b.strokeStyle = '#b07c48'; b.lineWidth = 2.4 * sc; for (const br of map.water.bridges || []) { const L = map.water.rw + 1.6, dx = -Math.sin(br.a) * L, dy = Math.cos(br.a) * L; b.beginPath(); b.moveTo(ox + (br.x - dx) * sc, oy + (br.y - dy) * sc); b.lineTo(ox + (br.x + dx) * sc, oy + (br.y + dy) * sc); b.stroke(); } } }
@@ -715,20 +722,36 @@ function drawMinimap() {
     if (map.arena) { b.fillStyle = th.path; b.beginPath(); b.arc(ox + map.arena.x * sc, oy + map.arena.y * sc, map.arena.r * sc, 0, 7); b.fill(); }
     b.fillStyle = '#00000055';
     for (const p of map.props) if (p.r > 0.5) { b.beginPath(); b.arc(ox + p.x * sc, oy + p.y * sc, Math.max(1, p.r * sc), 0, 7); b.fill(); }
-    app.miniBg = c;
-  }
-  g.drawImage(app.miniBg, 0, 0);
+  c.zid = map.id; c.Z = Z;
+  app.miniBg = c;
+  return c;
+}
+/** 지역 지도 그리기: 캔버스 cv에 (cx, cy) 둘레 span칸을 (span 없으면 지역 전체) */
+function drawZoneMap(cv, span) {
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height;
+  const map = app.cat.maps[app.zone];
+  if (!map || !app.v) return;
+  const bgc = zoneBg(map), me = app.local || app.v.me || { x: map.w / 2, y: map.h / 2 };
+  let sc, ox, oy;
+  if (span && Math.max(map.w, map.h) > span * 1.15) { // 넓은 지역: 나를 따라 움직이는 확대 지도
+    sc = Math.min(W, H) / span;
+    const vx = Math.max(0, Math.min(map.w - W / sc, me.x - W / sc / 2)), vy = Math.max(0, Math.min(map.h - H / sc, me.y - H / sc / 2));
+    ox = -vx * sc; oy = -vy * sc;
+  } else { sc = Math.min(W / map.w, H / map.h); ox = (W - map.w * sc) / 2; oy = (H - map.h * sc) / 2; }
+  g.fillStyle = '#0a0810'; g.fillRect(0, 0, W, H);
+  g.drawImage(bgc, ox, oy, map.w * sc, map.h * sc);
+  const big = W > 300;
   const P = (x, y) => [ox + x * sc, oy + y * sc];
-  g.font = '12px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = big ? '16px sans-serif' : '12px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   for (const pt of map.portals) { const [x, y] = P(pt.x, pt.y); g.fillText('🌀', x, y); }
   if (map.warp) { const [x, y] = P(map.warp.x, map.warp.y); g.fillText('✨', x, y); }
   if (!map.town) {
-    const ac = new Set(app.v.ac || []); g.font = '10px sans-serif';
+    const ac = new Set(app.v.ac || []); g.font = big ? '14px sans-serif' : '10px sans-serif';
     for (const q of map.chests || []) if (!ac.has(q.id)) { const [x, y] = P(q.x, q.y); g.fillText('🎁', x, y); }
     if (map.dungeon && app.v.dg) for (const d of map.dungeon.doors) { const [x, y] = P(d.x, d.y); g.fillStyle = app.v.dg.o.includes(d.id) ? '#70ff90' : '#ff5060'; g.fillRect(x - 2, y - 6, 4, 12); }
     for (const q of map.shrines || []) { const [x, y] = P(q.x, q.y); g.globalAlpha = ac.has(q.id) ? 0.35 : 1; g.fillText(app.cat.shrines[q.k].icon, x, y); g.globalAlpha = 1; }
     const gc = new Set(app.v.gc || []);
-    for (const q of map.gathers || []) if (!gc.has(q.id)) { const [x, y] = P(q.x, q.y); g.fillStyle = { herb: '#90e070', ore: '#ffb860', fish: '#70c8ff', wood: '#c89060' }[q.k]; g.beginPath(); g.arc(x, y, 1.6, 0, 7); g.fill(); }
+    for (const q of map.gathers || []) if (!gc.has(q.id)) { const [x, y] = P(q.x, q.y); g.fillStyle = { herb: '#90e070', ore: '#ffb860', fish: '#70c8ff', wood: '#c89060' }[q.k]; g.beginPath(); g.arc(x, y, big ? 2.6 : 1.6, 0, 7); g.fill(); }
     for (const q of map.nodes || []) if (!ac.has(q.id)) { const [x, y] = P(q.x, q.y); g.fillStyle = '#80e8ff'; g.beginPath(); g.moveTo(x, y - 3); g.lineTo(x + 2.5, y); g.lineTo(x, y + 3); g.lineTo(x - 2.5, y); g.fill(); }
     g.font = '12px sans-serif';
   }
@@ -746,6 +769,15 @@ function drawMinimap() {
     g.fillStyle = me ? '#ffe060' : '#60e0ff'; g.strokeStyle = '#000'; g.lineWidth = 1.5;
     g.beginPath(); g.arc(x, y, me ? 4 : 3.5, 0, 7); g.fill(); g.stroke();
   }
+  if (big) { // 큰 지도: 이름표
+    g.font = 'bold 13px sans-serif'; g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 3;
+    for (const pt of map.portals) { if (/^leave/.test(pt.id)) continue; const [x, y] = P(pt.x, pt.y); g.strokeText(pt.label, x, y + 15); g.fillText(pt.label, x, y + 15); }
+  }
+}
+function drawMinimap() {
+  drawZoneMap($('#minimap'), 110);
+  const zc = app.wins.map && app.wins.map.querySelector('#zonemap');
+  if (zc && !(app.zmAt > performance.now() - 250)) { app.zmAt = performance.now(); drawZoneMap(zc); }
 }
 
 // ───────────── 창 ─────────────
@@ -905,8 +937,10 @@ function winQuest() {
   }).join('') + [1, 2, 3].filter((n) => s.chapters >= n).map((n) => `<div class="qitem"><b>🌟 ${esc(app.cat.chapters[n])} 끝!</b></div>`).join('') + (s.cleared2 ? '<div class="qitem"><b>👑 최종 엔딩을 보았어요!</b> 세상이 지켜졌어요.</div>' : '');
 }
 function winMap(warp = false) {
-  const s = app.sheet;
-  return `<div class="worldmap">${app.cat.zones.map((z) => {
+  const s = app.sheet, zm = app.cat.maps[app.zone];
+  const zH = zm ? Math.round(Math.min(360, 520 * zm.h / zm.w)) : 0;
+  const here = warp || !zm ? '' : `<h3>📍 ${esc(zm.name)} <span class="hint">🎁 상자 · 🌀 문 · 점: 채집(초록 약초 · 주황 광석 · 파랑 낚시 · 갈색 나무) · 💠 별조각</span></h3><canvas id="zonemap" class="zonemap" width="520" height="${zH}"></canvas><h3>🌍 세계</h3>`;
+  return here + `<div class="worldmap">${app.cat.zones.map((z) => {
     const head = z.id === 0 || z.town ? `<div class="wm-ch">${esc(app.cat.chapters[z.chapter])} <span class="hint">(Lv.${z.id ? z.lv[0] : 1}~)</span></div>` : '';
     const open = z.id === 0 || z.id <= s.maxZone || unlocked(z.id);
     return `${head}<div class="wz ${z.id === app.zone ? 'here' : ''} ${open ? '' : 'locked'}"><span style="font-size:22px">${z.town ? '🏘' : open ? '🌲' : '🔒'}</span><div><b>${esc(z.name)}</b>${z.id === app.zone ? ' <span class="hint">(지금 여기)</span>' : ''}<div class="hint">${z.town ? esc(z.desc) : `${app.cat.mobs[z.boss].name}`}</div></div><span class="lv">${z.town ? '' : `Lv.${z.lv[0]}~${z.lv[1]}`}</span>${warp && open && z.id !== app.zone ? `<button class="small primary" data-warp="${z.id}">이동</button>` : ''}</div>`;
@@ -1156,6 +1190,7 @@ function setPicker(g) {
 }
 function bindWin(k, body) {
   bindTips(body);
+  if (k === 'map') { const zc = body.querySelector('#zonemap'); if (zc) drawZoneMap(zc); }
   for (const b of body.querySelectorAll('[data-bank]')) b.onclick = () => { cmd({ t: 'bank', act: 'take', uid: b.dataset.bank }); hideTip(); };
   for (const b of body.querySelectorAll('[data-bag]')) b.onclick = () => cmd({ t: 'bank', act: 'bag' });
   for (const b of body.querySelectorAll('[data-task]')) b.onclick = () => cmd({ t: 'task', npc: app.taskNpc, act: b.dataset.task });

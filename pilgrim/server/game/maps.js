@@ -166,7 +166,9 @@ const layoutOf = (z) => z.layout || LAYOUTS[(D.ZONES.filter((x) => !x.town && x.
 function buildField(z) {
   // 가운데는 사냥터(길 · 몬스터), 양옆은 몬스터가 없는 한적한 들판(채집 · 낚시 · 광물)
   const layout = layoutOf(z), [cwm, wm, hm] = LAYOUT_SIZE[layout];
-  const cw = Math.round(z.size[0] * cwm), w = Math.round(cw * wm), h = Math.round(z.size[1] * hm);
+  // 사냥터는 예전보다 가로 · 세로 2배 (넓이 4배) — 펼쳐 보는 맛이 있게
+  const FS = 2;
+  const cw = Math.round(z.size[0] * cwm * FS), w = Math.round(cw * wm), h = Math.round(z.size[1] * hm * FS);
   const r = rng(1000 + z.id * 97);
   const cx = w / 2;
   // 위쪽은 벽으로 막힌 보스 방(던전), 아래쪽은 사냥터. 보스 방은 문(차원문)으로 들어가요
@@ -243,13 +245,13 @@ function buildField(z) {
   const spawns = [];
   // 몬스터 무리 자리: 길 옆
   let tries = 0;
-  const want = Math.min(30, Math.round((cw * h) / 330)); // 넓은 지역일수록 무리가 많음
+  const want = Math.min(72, Math.round((cw * h) / 300)); // 넓은 지역일수록 무리가 많음
   while (spawns.length < want && tries++ < 5000) {
     const x = cx - cw / 2 + 6 + r() * (cw - 12), y = gate.y + 4 + r() * (h - gate.y - 12);
     const d = dRoute(x, y);
-    if (d < 3 || d > 13) continue;
+    if (d < 3 || d > 24) continue; // 길에서 꽤 떨어진 곳까지 (넓은 들판 구석구석)
     if (blockedHere(x, y, 3)) continue;
-    if (spawns.some((s) => Math.hypot(s.x - x, s.y - y) < 9)) continue;
+    if (spawns.some((s) => Math.hypot(s.x - x, s.y - y) < 10)) continue;
     if (Math.hypot(x - cx, y - (h - 6)) < 15) continue; // 도착 자리는 안전하게
     spawns.push({ x, y });
   }
@@ -273,7 +275,7 @@ function buildField(z) {
   // 사냥터 안쪽: 길을 막지 않는 장식만 (풀·꽃·덤불 등)
   const deco = theme.prop.filter((k) => !PROP_R[k]);
   const area = w * (h - wallY);
-  for (let i = 0; i < area / 12 && deco.length; i++) {
+  for (let i = 0; i < area / 22 && deco.length; i++) {
     const k = deco[Math.floor(r() * deco.length)];
     const x = 3 + r() * (w - 6), y = wallY + 2 + r() * (h - wallY - 5);
     if (k === 'lava' && r() < 0.8) continue; // 용암·늪 웅덩이는 드문드문
@@ -281,7 +283,7 @@ function buildField(z) {
     props.push({ k, x, y, r: 0, s: 0.8 + r() * 0.6, rot: r() * 6 });
   }
   // 양옆 가장자리에만 큰 소품 몇 개 (지나다니는 데 방해되지 않게)
-  for (let i = 0; i < h / 3; i++) {
+  for (let i = 0; i < h / 4; i++) {
     const k = edge[Math.floor(r() * edge.length)];
     const left = r() < 0.5, x = left ? 2.5 + r() * 2.5 : w - 2.5 - r() * 2.5, y = wallY + 3 + r() * (h - wallY - 6);
     if (Math.hypot(x - warp.x, y - warp.y) < 4 || spawns.some((s) => Math.hypot(s.x - x, s.y - y) < 4) || dRoute(x, y) < 3.5) continue;
@@ -375,7 +377,7 @@ function buildField(z) {
   const land = kinds.filter((k) => k !== 'fish');
   const ok = (x, y) => !spawns.some((q) => Math.hypot(q.x - x, q.y - y) < 12) && !gathers.some((q) => Math.hypot(q.x - x, q.y - y) < 3.6) && !props.some((q) => q.r && Math.hypot(q.x - x, q.y - y) < q.r + 1.5) && x > 2 && x < w - 2 && y > wallY + 4 && y < h - 3;
   const add = (k, x, y, f) => { const rare = r() < 0.22; const mat = z.gather[k][rare ? 1 : 0]; gathers.push({ id: 'g' + gathers.length, k, x, y, rare: rare ? 1 : 0, mat, need: D.MATS[mat].need, ...(f != null ? { f: Math.round(f * 100) / 100 } : {}) }); };
-  const gWant = Math.round(((w - cw) * (h - wallY)) / 70);
+  const gWant = Math.round(((w - cw) * (h - wallY)) / 130);
   while (land.length && gathers.length < gWant && gt++ < 8000) {
     const left = r() < 0.5, x = left ? 4 + r() * (mx0 - 7) : mx1 + 3 + r() * (w - mx1 - 7), y = wallY + 6 + r() * (h - wallY - 12);
     if (inWater(x, y, 1.2) || nearBridge(x, y, 1) || !ok(x, y)) continue;
@@ -384,7 +386,7 @@ function buildField(z) {
   // 낚시터: 물가
   if (kinds.includes('fish') && water.k) {
     let ft = 0, nf = 0;
-    while (nf < 12 && ft++ < 4000) {
+    while (nf < 20 && ft++ < 4000) {
       let x, y, f = 0;
       if (water.seaX) { x = water.seaX + 0.9; y = wallY + 6 + r() * (h - wallY - 12); f = Math.PI; }
       else if (water.circles.length) { const c = water.circles[Math.floor(r() * water.circles.length)], a = r() * Math.PI * 2; x = c.x + Math.cos(a) * (c.r + 0.9); y = c.y + Math.sin(a) * (c.r + 0.9); f = Math.atan2(c.y - y, c.x - x); }
@@ -420,4 +422,23 @@ function inWater(wt, x, y, pad = 0) {
   if (onBridge(wt, x, y)) return false;
   return (wt.seaX && x < wt.seaX + pad && y > (wt.sy || 0) - pad) || wt.circles.some((c) => Math.hypot(c.x - x, c.y - y) < c.r + pad) || (wt.river && distToPath(wt.river, x, y) < wt.rw + pad);
 }
-module.exports = { MAPS, rng, distToPath, PROP_R, inWater, LAYOUTS };
+/** 단단한 소품을 4칸 격자로 나눠 둠 (넓은 맵에서도 부딪힘 검사가 빠르게) */
+function propGrid(m) {
+  if (m._grid) return m._grid;
+  const C = 4, cols = Math.ceil(m.w / C) + 1, cells = new Map();
+  for (const p of m.props) {
+    if (!p.r) continue;
+    const x0 = Math.floor((p.x - p.r - 2.5) / C), x1 = Math.floor((p.x + p.r + 2.5) / C), y0 = Math.floor((p.y - p.r - 2.5) / C), y1 = Math.floor((p.y + p.r + 2.5) / C);
+    for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) { const k = gy * cols + gx; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(p); }
+  }
+  Object.defineProperty(m, '_grid', { value: { C, cols, cells }, enumerable: false });
+  return m._grid;
+}
+/** (x, y)에 반지름 r 짜리가 단단한 소품에 닿는가 */
+function propHit(m, x, y, r) {
+  const G = propGrid(m), list = G.cells.get(Math.floor(y / G.C) * G.cols + Math.floor(x / G.C));
+  if (!list) return false;
+  for (const p of list) if (Math.hypot(p.x - x, p.y - y) < p.r + r) return true;
+  return false;
+}
+module.exports = { MAPS, rng, distToPath, PROP_R, inWater, LAYOUTS, propHit };

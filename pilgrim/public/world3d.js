@@ -321,7 +321,7 @@ function propParts(k, theme, rnd, extra = {}) {
 
 // ───────── 바닥 그림 ─────────
 function paintGround(map, theme) {
-  const PX = Math.min(14, 2048 / Math.max(map.w, map.h));
+  const PX = Math.min(14, 3072 / Math.max(map.w, map.h));
   const cw = Math.ceil(map.w * PX), ch = Math.ceil(map.h * PX);
   const c = document.createElement('canvas'); c.width = cw; c.height = ch;
   const g = c.getContext('2d');
@@ -503,6 +503,16 @@ const FLOWERS = {
   aurora: { spike: ['#a0ffe0', '#c0e8ff'], daisy: ['#ffffff'], n: 0.3, glow: 0.5 },
   sunken: { spike: ['#80e0d0', '#c0fff0'], daisy: ['#ffffff'], n: 0.3, glow: 0.4 },
 };
+/** 단단한 소품 격자 (꽃 · 풀 심을 때 빠르게 피하려고) */
+function solidNear(map, x, y, pad) {
+  if (!map._fgrid) {
+    const C = 4, cols = Math.ceil(map.w / C) + 1, cells = new Map();
+    for (const p of map.props) { if (!(p.r > 0.3)) continue; for (let gx = Math.floor((p.x - p.r - 1) / C); gx <= Math.floor((p.x + p.r + 1) / C); gx++) for (let gy = Math.floor((p.y - p.r - 1) / C); gy <= Math.floor((p.y + p.r + 1) / C); gy++) { const k = gy * cols + gx; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(p); } }
+    Object.defineProperty(map, '_fgrid', { value: { C, cols, cells }, enumerable: false });
+  }
+  const G = map._fgrid, list = G.cells.get(Math.floor(y / G.C) * G.cols + Math.floor(x / G.C));
+  return !!list && list.some((p) => Math.hypot(p.x - x, p.y - y) < p.r + pad);
+}
 function addFlowers(grp, map, rnd) {
   const F = FLOWERS[map.theme]; if (!F) return;
   // 꽃대: 줄기 + 위로 갈수록 작아지는 꽃송이
@@ -513,12 +523,12 @@ function addFlowers(grp, map, rnd) {
   const daisyGeo = (() => { const ps = []; for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2, g = new THREE.SphereGeometry(0.07, 5, 3); g.scale(1, 0.35, 1); g.translate(Math.cos(a) * 0.08, 0.16, Math.sin(a) * 0.08); ps.push(g.toNonIndexed()); } const c = new THREE.SphereGeometry(0.05, 5, 3); c.translate(0, 0.18, 0); ps.push(c.toNonIndexed()); const st = new THREE.CylinderGeometry(0.015, 0.015, 0.16, 3); st.translate(0, 0.08, 0); ps.push(st.toNonIndexed()); return mergeGeometries(ps.map((g) => { g.deleteAttribute('uv'); return g; })); })();
   const mat = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: F.glow ? '#8070c0' : '#5068a0', emissiveIntensity: F.glow ? 0.35 + F.glow : 0.32 });
   const area = map.w * (map.h - (map.dungeon ? map.wallY : 0));
-  const nSpike = Math.round(area * 0.9 * F.n), nDaisy = Math.round(area * 0.35 * F.n);
+  const nSpike = Math.round(Math.min(area * 0.9, 26000) * F.n), nDaisy = Math.round(Math.min(area * 0.35, 10000) * F.n);
   const paths = [map.path || [], ...(map.routes || []), ...(map.side || []).map((q) => [[q[0], q[1]], [q[2], q[3]]])];
   const distPath = (x, y) => { let best = 99; for (const path of paths) for (let i = 1; i < path.length; i++) { const [ax, ay] = path[i - 1], [bx, by] = path[i]; const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy; const t = L ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)) : 0; best = Math.min(best, Math.hypot(x - ax - dx * t, y - ay - dy * t)); } return best; };
   const okAt = (x, y) => x > 1 && y > 1 && x < map.w - 1 && y < map.h - 1 && !(map.dungeon && y < map.wallY + 1.2) && distPath(x, y) > (map.town ? 2.4 : 2.3) && !wet(map.water, x, y, 0.6)
     && !(map.arena && !map.dungeon && Math.hypot(map.arena.x - x, map.arena.y - y) < map.arena.r + 1)
-    && !map.props.some((p) => p.r > 0.3 && Math.hypot(p.x - x, p.y - y) < p.r + 0.3)
+    && !solidNear(map, x, y, 0.3)
     && !(map.warp && Math.hypot(map.warp.x - x, map.warp.y - y) < 2.5)
     && !(map.town && Math.hypot(22 - x, 19 - y) < 7.5)
     && !(map.play && Math.hypot(map.play.x - x, map.play.y - y) < map.play.r + 1.5)
@@ -551,7 +561,7 @@ function addGrass(grp, map, theme, rnd) {
   const cols = GRASS[map.theme]; if (!cols) return;
   const blade = (a) => { const g = new THREE.ConeGeometry(0.07, 0.55, 3); g.translate(0, 0.27, 0); g.rotateZ(0.25); g.rotateY(a); return g; };
   const tuft = mergeGeometries([0, 2.1, 4.2].map((a) => { const g = blade(a); g.translate(Math.cos(a) * 0.08, 0, Math.sin(a) * 0.08); return g.toNonIndexed(); }));
-  const n = Math.round(map.w * map.h / 5);
+  const n = Math.round(Math.min(map.w * map.h / 5, 26000));
   const mesh = new THREE.InstancedMesh(tuft, new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: GRAD }), n);
   const m4 = new THREE.Matrix4(), c = new THREE.Color(), c0 = new THREE.Color(cols[0]), c1 = new THREE.Color(cols[1]);
   const paths = [map.path || [], ...(map.routes || []), ...(map.side || []).map((q) => [[q[0], q[1]], [q[2], q[3]]])];
@@ -560,7 +570,7 @@ function addGrass(grp, map, theme, rnd) {
   for (let i = 0; i < n * 2 && k < n; i++) {
     const x = rnd() * map.w, y = rnd() * map.h;
     if (distPath(x, y) < (map.town ? 2.2 : 2.6)) continue;
-    if (map.props.some((p) => p.r > 0.4 && Math.hypot(p.x - x, p.y - y) < p.r * 0.9)) continue;
+    if (solidNear(map, x, y, -0.1)) continue;
     if (wet(map.water, x, y, 0.9)) continue;
     if (map.paved && !(map.greens || []).some((gr) => Math.hypot(gr.x - x, gr.y - y) < gr.r - 0.5)) continue;
     if (map.dungeon && y < map.wallY) continue;

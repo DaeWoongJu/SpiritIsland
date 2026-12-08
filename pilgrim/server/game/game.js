@@ -1,7 +1,7 @@
 'use strict';
 // 별빛 순례자 — 실시간 월드 시뮬레이션 (서버가 모든 계산, 화면은 결과만 그림)
 const D = require('./data');
-const { MAPS, inWater } = require('./maps');
+const { MAPS, inWater, propHit } = require('./maps');
 
 const DT = 0.05; // 1틱 = 0.05초
 /** 구르기(회피): 거리, 걸리는 시간, 무적 시간, 재사용 대기 */
@@ -443,7 +443,7 @@ class World {
   blockedAt(z, x, y, r) {
     const m = z.map;
     if (x < 1.2 || y < 1.2 || x > m.w - 1.2 || y > m.h - 1.2) return true;
-    for (const p of m.props) if (p.r && Math.hypot(p.x - x, p.y - y) < p.r + r) return true;
+    if (propHit(m, x, y, r)) return true;
     if (r >= 0.3 && m.water && inWater(m.water, x, y, r * 0.5)) return true;
     if (m.dungeon && y < m.wallY && Math.abs(y - m.dungeon.midY) < 2.8) { const o = z.dg ? z.dg.open : null; for (const d of m.dungeon.doors) if (Math.abs(x - d.x) < 0.9 + r && !(o && o[d.id])) return true; }
     if (m.town) for (const n of D.NPCS) if (n.z === m.id && Math.hypot(n.x - x, n.y - y) < 0.7 + r) return true;
@@ -1788,9 +1788,17 @@ class World {
       if (m.team === 'ally') this.tickPet(z, m); else this.tickMob(z, m);
     }
     // 몬스터끼리 살짝 밀어내기
-    const ms = z.mobs;
-    for (let i = 0; i < ms.length; i++) for (let j = i + 1; j < ms.length; j++) {
-      const a = ms[i], b = ms[j];
+    // 가까운 칸끼리만 비교 (넓은 맵에 몬스터가 많아도 빠르게)
+    const ms = z.mobs, cell = new Map(), CS = 4;
+    for (const m of ms) { const k = Math.floor(m.x / CS) * 4096 + Math.floor(m.y / CS); let c = cell.get(k); if (!c) cell.set(k, (c = [])); c.push(m); }
+    const pairs = [];
+    for (const [k, c] of cell) {
+      const cx = Math.floor(k / 4096), cy = k - cx * 4096;
+      for (let i = 0; i < c.length; i++) for (let j = i + 1; j < c.length; j++) pairs.push(c[i], c[j]);
+      for (const [dx, dy] of [[1, -1], [1, 0], [1, 1], [0, 1]]) { const o = cell.get((cx + dx) * 4096 + cy + dy); if (o) for (const a of c) for (const b of o) pairs.push(a, b); }
+    }
+    for (let i = 0; i < pairs.length; i += 2) {
+      const a = pairs[i], b = pairs[i + 1];
       const d = Math.hypot(a.x - b.x, a.y - b.y), need = (a.size + b.size) * 0.4;
       if (d < need && d > 0.001) {
         const push = (need - d) * 0.25, ux = (a.x - b.x) / d, uy = (a.y - b.y) / d;
