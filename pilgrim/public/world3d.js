@@ -2998,7 +2998,7 @@ function drawOverlay(dt) {
     if (d.cs) { // 캐스팅 막대: 기를 모으는 중
       const big = id === S.meId, w = big ? 110 : 64, y0 = sy - (big ? 48 : 42);
       bar(g, sx, y0, w, big ? 9 : 6, Math.min(1, d.cs[0]), d.cs[0] > 0.85 ? '#ffffff' : '#ffd060');
-      if (big) { g.font = '13px Jua, sans-serif'; g.lineWidth = 3; g.strokeStyle = '#2a1408'; const tx = `✦ ${d.cs[1]} 모으는 중…`; g.strokeText(tx, sx, y0 - 8); g.fillStyle = '#fff0b0'; g.fillText(tx, sx, y0 - 8); }
+      if (big) { g.font = '13px Jua, sans-serif'; g.lineWidth = 3; g.strokeStyle = '#2a1408'; const tx = String(d.cs[1]).startsWith("🧭") ? `${d.cs[1]} 중…` : `✦ ${d.cs[1]} 모으는 중…`; g.strokeText(tx, sx, y0 - 8); g.fillStyle = '#fff0b0'; g.fillText(tx, sx, y0 - 8); }
     }
     if (d.ga) {
       const icn = S.cat.gather?.[d.ga]?.icon || '✋', tt = performance.now() / 1000;

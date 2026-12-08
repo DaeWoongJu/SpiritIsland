@@ -898,6 +898,15 @@ class World {
         p.reviving = { target: t.id, until: this.time + 3, x: p.x, y: p.y };
         return null;
       }
+      case 'recall': {
+        // 🧭 귀환: 벽 · 물건 사이에 끼었을 때 3초 가만히 있으면 이 지역의 안전한 곳(별의 석상 · 입구)으로
+        if (p.dead) return null;
+        if (p.recall) { p.recall = null; p.dirty = true; return '귀환을 멈췄어요.'; }
+        if ((p.recallCd || 0) > this.time) return `귀환은 ${Math.ceil(p.recallCd - this.time)}초 뒤에 다시 쓸 수 있어요.`;
+        p.recall = { until: this.time + 3, x: p.x, y: p.y }; p.dirty = true;
+        this.note(p, '🧭 귀환 중… 3초 동안 움직이지 마세요.', 'info');
+        return null;
+      }
       case 'respawn': {
         if (!p.dead) return null;
         if (this.time - p.deadAt < 3) return '잠시 뒤에 일어날 수 있어요.';
@@ -1609,6 +1618,18 @@ class World {
       const g = p.gather;
       if (Math.hypot(p.x - g.x0, p.y - g.y0) > 0.7 || p.lastHurt > g.start || p.inp.atk) { p.gather = null; p.dirty = true; this.note(p, '채집을 멈췄어요.', 'info'); }
       else if (this.time >= g.until) { p.gather = null; this.finishGather(p, z, g); }
+    }
+    // 귀환
+    if (p.recall) {
+      if (p.dead || Math.hypot(p.x - p.recall.x, p.y - p.recall.y) > 0.6 || p.inp.atk) { p.recall = null; p.dirty = true; if (!p.dead) this.note(p, '움직여서 귀환을 멈췄어요.', 'info'); }
+      else if (this.time >= p.recall.until) {
+        p.recall = null; p.recallCd = this.time + 10;
+        const m = z.map;
+        if (m.warp) this.place(p, p.zone, m.warp.x, m.warp.y + 2); else this.place(p, p.zone, m.arrive.start[0], m.arrive.start[1]);
+        p.hsIn = null; p.gather = null; p.reviving = null;
+        this.fx(z, { k: 'revive', id: p.id });
+        for (const b of this.players) if (b.bot && b.leader === p.id && b.zone === p.zone && !b.dead) { b.x = p.x + 1; b.y = p.y + 0.5; }
+      }
     }
     // 일으켜 세우기
     if (p.reviving) {
@@ -2676,7 +2697,7 @@ class World {
     const c = p.char;
     return { id: p.id, n: p.name, x: r1(p.x), y: r1(p.y), f: Math.round(p.f * 100) / 100, hp: Math.round(p.hp), mhp: p.S.mhp, sp: Math.round(p.sp), msp: p.S.msp, lv: c.lv,
       base: c.base, cls: topClass(c).id, look: c.look, w: D.BASE[c.base].weapon, an: p.an, ak: p.ak, dead: p.dead ? 1 : 0, bot: p.bot ? 1 : 0,
-      mv: (p.inp.mx || p.inp.my) && p.lock <= this.time && !this.stunned(p) ? 1 : 0, st: this.stFlags(p), rv: p.reviving ? r1(1 - (p.reviving.until - this.time) / 3) : 0, cs: p.casting ? [r1((this.time - p.casting.t0) / (p.casting.until - p.casting.t0)), p.casting.name] : 0,
+      mv: (p.inp.mx || p.inp.my) && p.lock <= this.time && !this.stunned(p) ? 1 : 0, st: this.stFlags(p), rv: p.reviving ? r1(1 - (p.reviving.until - this.time) / 3) : 0, cs: p.casting ? [r1((this.time - p.casting.t0) / (p.casting.until - p.casting.t0)), p.casting.name] : p.recall ? [r1(1 - (p.recall.until - this.time) / 3), '🧭 귀환'] : 0,
       eq: eqView(c),
       sh: p.buffs.some((b) => b.shield > 0) ? 1 : 0, bf: p.buffs.some((b) => !(b.shield > 0) && b.until - this.time > 0.3) ? 1 : 0, zone: p.zone, ga: p.gather ? p.gather.k : 0, rd: this.riding(p) };
   }

@@ -128,7 +128,7 @@ h3 { color: var(--gold2); font-size: 1.2em; }
 #minimap { display: block; width: 180px; height: 180px; border-radius: 6px; background: #000; }
 .mini-btns { display: flex; justify-content: space-between; margin-top: 4px; }
 .mini-btns button { padding: 2px 0; flex: 1; min-width: 0; font-size: 14px; }
-.tracker { position: absolute; right: 12px; top: 252px; width: 230px; background: #1c1824c8; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; }
+.tracker { position: absolute; right: 12px; top: 284px; width: 230px; background: #1c1824c8; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; }
 .tracker b { color: var(--gold2); font-family: var(--title); font-size: 14px; font-weight: 400; }
 .tracker .prog { color: var(--green); font-weight: 700; }
 .log { position: absolute; left: 12px; bottom: 96px; width: min(420px, 40vw); max-height: 200px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; font-size: 12.5px; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
@@ -382,3 +382,4 @@ input.vol { width: 110px; accent-color: #ffc860; vertical-align: middle; }
 .tk-sel .pet-eff { margin: 4px 0; }
 .house-how { font-size: 12.5px; line-height: 1.55; padding: 8px 10px; margin: 6px 0; border-radius: 10px; background: rgba(255, 220, 150, 0.12); border: 1px solid rgba(255, 210, 120, 0.35); }
 .plot-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.recall-btn { display: block; width: 100%; margin-top: 4px; padding: 4px 0; font-size: 12px; border-radius: 8px; }

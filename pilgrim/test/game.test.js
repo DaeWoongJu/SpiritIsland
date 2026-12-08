@@ -1311,3 +1311,20 @@ test('마을 이벤트: 고양이 찾기 · 풍선 · 보물찾기 · 춤 파티
   const f = gs.find((g) => g.k === 'fish'); a.x = f.x; a.y = f.y + 1;
   assert.strictEqual(w.startGather(a, z, f.id), null);
 });
+
+test('귀환: 끼었을 때 3초 가만히 있으면 이 지역의 안전한 곳으로, 움직이면 멈춤', () => {
+  const w = new World();
+  const a = w.addPlayer('a', newChar({ id: 'ca', name: 'A', base: 'sw' }));
+  w.place(a, 1, 40, 40);
+  const m = MAPS[1], home = m.warp ? [m.warp.x, m.warp.y + 2] : m.arrive.start;
+  assert.strictEqual(w.command('a', { t: 'recall' }), null);
+  run(w, 1);
+  assert.ok(Math.hypot(a.x - 40, a.y - 40) < 0.1, '아직 그대로');
+  a.x += 2; run(w, 0.2); // 움직이면 멈춤
+  assert.strictEqual(a.recall, null);
+  assert.strictEqual(w.command('a', { t: 'recall' }), null);
+  run(w, 3.5);
+  assert.strictEqual(a.zone, 1);
+  assert.ok(Math.hypot(a.x - home[0], a.y - home[1]) < 0.5, '안전한 곳으로');
+  assert.match(w.command('a', { t: 'recall' }), /초 뒤/); // 잠깐 다시 못 씀
+});

@@ -314,6 +314,7 @@ window.addEventListener('keydown', (e) => {
     case 'KeyU': toggleWin('style'); break;
     case 'KeyO': toggleWin('craft'); break;
     case 'KeyH': toggleWin('house'); break;
+    case 'KeyG': cmd({ t: 'recall' }); break;
     case 'KeyT': toggleWin('emote'); break;
     case 'KeyR': if (app.v && app.v.me.dead) cmd({ t: 'respawn' }); else if (app.sheet?.mounts?.length) { if (app.sheet.mount) { app.lastMount = app.sheet.mount; cmd({ t: 'mount', id: null }); } else cmd({ t: 'mount', id: app.lastMount && app.sheet.mounts.includes(app.lastMount) ? app.lastMount : app.sheet.mounts[app.sheet.mounts.length - 1] }); } break;
     case 'Escape': if (Object.keys(app.wins).length) closeAllWins(); else toggleWin('menu'); break;
@@ -790,6 +791,7 @@ function drawMinimap() {
 const WIN_TITLES = { house: '🏠 내 집', emote: '😊 감정 표현', char: '👤 캐릭터', inv: '🎒 가방', skill: '📘 스킬', quest: '📜 퀘스트', map: '🗺 세계 지도', menu: '⚙ 메뉴', shop: '💰 잡화상 마르타', master: '🎓 교관 이든', warp: '✨ 별의 석상', story: '💬 장로 한나', style: '👗 옷장 · 의상실', trade: '🤝 교환', craft: '⚒ 채집 · 제작', bank: '📦 창고', task: '📋 의뢰', medal: '🎖 훈장 상점 · 탈것', play: '🎲 마을 놀이터 · 별 토큰 상점' };
 const WIN_POS = { house: [400, 90], emote: [420, 380], char: [20, 120], inv: [-1, 120], skill: [420, 90], quest: [420, 120], map: [420, 100], menu: [420, 140], shop: [20, 120], master: [380, 90], warp: [420, 120], story: [420, 150], style: [380, 80], trade: [380, 120], craft: [400, 70], bank: [20, 120], task: [420, 130], medal: [380, 80], play: [380, 80] };
 document.querySelectorAll('.mini-btns button').forEach((b) => { b.onclick = () => toggleWin(b.dataset.w); });
+document.getElementById('recall-btn').onclick = (e) => { e.currentTarget.blur(); cmd({ t: 'recall' }); };
 function toggleWin(k) { if (app.wins[k]) closeWin(k); else { if (k === 'style') app.style = null; openWin(k); } Sound.play('click'); }
 function closeWin(k) { if (k === 'trade' && !app.tradeClosing && app.sheet?.trade) cmd({ t: 'trade', act: 'cancel' }); const w = app.wins[k]; if (w) { w.remove(); delete app.wins[k]; } hideTip(); }
 function closeAllWins() { for (const k of Object.keys(app.wins)) closeWin(k); }
