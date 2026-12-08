@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { attachCosmetics, splitKey, applyTheme } from './cosmetics.js';
+import { attachCosmetics, splitKey, applyTheme, makeCape, PROC_CAPES } from './cosmetics.js';
 
 export const A = { ready: false, failed: false, chars: {}, mobs: {}, packs: {}, clips: {}, gear: {} };
 
@@ -327,17 +327,74 @@ function dressSuit(model, body, SB, cos, cape, hat) {
     o.userData.suitMat = t;
   });
 }
+/** 머리 모양을 고르면 원래 머리카락(머리 모델에 붙어 있는 덩어리)을 두피 쪽으로 납작하게 눌러서 없앰 → 고른 머리 모양만 보임 */
+const flatCache = new Map();
+function flattenHair(mesh, tex) {
+  if (!tex || !tex.image) return;
+  const key = mesh.geometry.uuid + ':' + tex.uuid;
+  if (flatCache.has(key)) { mesh.geometry = flatCache.get(key); return; }
+  const src = mesh.geometry, pos = src.attributes.position, uv = src.attributes.uv;
+  if (!pos || !uv) return;
+  const img = tex.image, w = img.width, h = img.height;
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const g = cv.getContext('2d'); g.drawImage(img, 0, 0);
+  const d = g.getImageData(0, 0, w, h).data;
+  const colUV = (u, v) => { u = ((u % 1) + 1) % 1; v = ((v % 1) + 1) % 1; const px = Math.min(w - 1, Math.floor(u * w)), py = Math.min(h - 1, Math.floor((tex.flipY === false ? v : 1 - v) * h)); const j = (py * w + px) * 4; return [d[j], d[j + 1], d[j + 2]]; };
+  let lo = Infinity, hi = -Infinity; for (let i = 0; i < pos.count; i++) { lo = Math.min(lo, pos.getY(i)); hi = Math.max(hi, pos.getY(i)); }
+  const H = hi - lo;
+  // 삼각형 가운데 색으로 머리카락 / 피부 가름 (꼭짓점은 텍스처 칸 경계에 걸려 옆 칸 색이 나올 수 있음)
+  const IX = src.index ? src.index.array : null, nT = (IX ? IX.length : pos.count) / 3, vi = (t, k) => (IX ? IX[t * 3 + k] : t * 3 + k);
+  const TY = [], TC = [];
+  for (let t = 0; t < nT; t++) { let u = 0, v = 0, y = 0; for (let k = 0; k < 3; k++) { const i = vi(t, k); u += uv.getX(i); v += uv.getY(i); y += pos.getY(i); } TY.push(y / 3); TC.push(colUV(u / 3, v / 3)); }
+  const vote = (test) => { const m = new Map(); for (let t = 0; t < nT; t++) { if (!test(TY[t])) continue; const [r, gg, b] = TC[t], q = ((r >> 4) << 8) | ((gg >> 4) << 4) | (b >> 4); const e = m.get(q) || { n: 0, r, g: gg, b }; e.n++; m.set(q, e); } return [...m.values()].sort((a, b) => b.n - a.n); };
+  const dist = (c, e) => (e ? Math.hypot(c[0] - e.r, c[1] - e.g, c[2] - e.b) : 999);
+  // hairTex 와 같은 기준 (그래야 색이 바뀐 곳 = 안으로 들어가는 곳)
+  const skin = vote((y) => y < lo + H * 0.4)[0];
+  const hair = vote((y) => y >= lo + H * 0.7).find((e) => dist([e.r, e.g, e.b], skin) > 18 && e.n >= 3);
+  if (!skin || !hair) { flatCache.set(key, src); return; }
+  const [bh, bs, bv] = hsv(hair.r / 255, hair.g / 255, hair.b / 255);
+  const triHair = TC.map((c) => {
+    if (dist(c, hair) >= dist(c, skin)) return false;
+    const [hh, ss, vv] = hsv(c[0] / 255, c[1] / 255, c[2] / 255);
+    let dh = Math.abs(hh - bh); if (dh > 180) dh = 360 - dh;
+    return bs < 0.15 ? ss < 0.2 && Math.abs(vv - bv) < 0.12 : dh < 15 && Math.abs(ss - bs) < 0.2 && Math.abs(vv - bv) < 0.3;
+  });
+  // 꼭짓점: 닿은 삼각형이 모두 머리카락일 때만 안으로 밀어 넣음 (피부 경계는 그대로)
+  const hairN = new Int32Array(pos.count), allN = new Int32Array(pos.count);
+  for (let t = 0; t < nT; t++) for (let k = 0; k < 3; k++) { const i = vi(t, k); allN[i]++; if (triHair[t]) hairN[i]++; }
+  const isHair = [...allN].map((n, i) => n > 0 && hairN[i] === n);
+  // 두피 모양 = 피부 점들로 잰 타원
+  const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < pos.count; i++) if (!isHair[i]) { const p = [pos.getX(i), pos.getY(i), pos.getZ(i)]; for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], p[k]); mx[k] = Math.max(mx[k], p[k]); } }
+  const c = mn.map((a, k) => (a + mx[k]) / 2), R = mn.map((a, k) => Math.max(0.05, (mx[k] - a) / 2));
+  // 머리 위쪽은 피부 점이 적어서: 위로는 얼굴 높이만큼 둥글게
+  R[1] = Math.max(R[1], (mx[1] - c[1]) * 1.0, R[0] * 0.9);
+  const out = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (isHair[i]) {
+      const dx = x - c[0], dy = y - c[1], dz = z - c[2], k = Math.hypot(dx / R[0], dy / R[1], dz / R[2]);
+      if (k > 0.8) { const t = 0.8 / k; x = c[0] + dx * t; y = c[1] + dy * t; z = c[2] + dz * t; }
+    }
+    out[i * 3] = x; out[i * 3 + 1] = y; out[i * 3 + 2] = z;
+  }
+  const geo = src.clone(); geo.setAttribute('position', new THREE.BufferAttribute(out, 3)); geo.computeVertexNormals(); geo.computeBoundingSphere();
+  geo.userData.hairTri = triHair; // 얼굴 장식은 피부에만 붙게
+  flatCache.set(key, geo); mesh.geometry = geo;
+}
 export function makeHero({ body, r, l, st, cloth, tint, hideHat, scale = 0.78, emissive, fx, hat, cape, wRar = 0, aRar = 0, cos }) {
   const src = A.chars[body];
   const model = SkeletonUtils.clone(src.scene);
   const themed = []; // [메시, 테마]: 재질을 만든 뒤 물들임
+  let procCape = null;
   // 모자 · 망토 바꿔 끼우기 (재질은 아래에서 같이 다듬음)
   for (const [kind, choice0, bone, re] of [['hat', hat, 'head', /Hat|Helmet|Hood/], ['cape', cape, 'chest', /Cape/]]) {
     if (!choice0 || choice0 === 'auto') continue;
     const [choice, th] = splitKey(choice0);
     const b = model.getObjectByName(bone);
     if (!b) continue;
-    for (const c of [...b.children]) if (c.isMesh && !c.isSkinnedMesh && re.test(c.name)) b.remove(c);
+    for (const c of [...b.children]) if (((c.isMesh && !c.isSkinnedMesh) || c.userData.procCape) && re.test(c.name)) b.remove(c);
+    if (kind === 'cape' && PROC_CAPES.has(choice)) { const m = makeCape(choice); b.add(m); procCape = m; if (th && typeof th === 'object') themed.push([m, th]); continue; }
     const a = ACC[kind][choice];
     const tpl = a && A.chars[a[0]]?.scene.getObjectByName(a[1]);
     if (tpl) { const m = tpl.clone(); b.add(m); if (th && typeof th === 'object') themed.push([m, th]); }
@@ -382,6 +439,7 @@ export function makeHero({ body, r, l, st, cloth, tint, hideHat, scale = 0.78, e
     const map = m.map ? filterTex(recolorTex(m.map, cloth), fx) : null;
     const t = toon(m).clone();
     if (map) t.map = map;
+    if (/_Head$/.test(o.name) && m.map && cos && cos.hair && !['none', 'auto', ''].includes(splitKey(cos.hair)[0]) && !(cos.hat && /hood$|^pumpkin$|cap$/.test(splitKey(cos.hat)[0] || ''))) flattenHair(o, m.map);
     if (cos && cos.hc && t.map && /_Head$/.test(o.name)) t.map = hairTex(o, t.map, cos.hc);
     if (tint) t.color.set(tint);
     if (emissive) { t.emissive.set(emissive); t.emissiveIntensity = 0.25; }
@@ -406,6 +464,7 @@ export function makeHero({ body, r, l, st, cloth, tint, hideHat, scale = 0.78, e
   // 무기 희귀도 → 무기가 그 색으로 빛남
   if (wRar >= 2) for (const w of [wr, wl]) if (w) w.traverse((o) => { if (o.isMesh) { o.material.emissive.set(RARITY_COLORS[wRar]); o.material.emissiveIntensity = [0, 0, 0.3, 0.5, 0.75][wRar]; } });
   const live = cos ? attachCosmetics(model, cos, mats) : [];
+  if (procCape) live.push(procCape);
   const inner = new THREE.Group(); inner.add(model); inner.rotation.y = Math.PI / 2; inner.scale.setScalar(scale);
   return { inner, model, mats, st: st || '1h', wr, wl, wRar, live, ctl: new HeroAnim(model, st || '1h') };
 }

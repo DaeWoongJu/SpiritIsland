@@ -2929,7 +2929,7 @@ function drawOverlay(dt) {
     const H = S.houses && S.houses.get(pl.i);
     const [dx, dz] = { E: [pl.x1, pl.cy], W: [pl.x0, pl.cy], N: [pl.cx, pl.y0], S: [pl.cx, pl.y1] }[pl.door];
     const [sx, sy, sz] = project(dx, 3.0, dz); if (sz > 1) continue;
-    const pr = S.cat.housePrice && S.cat.housePrice[S.zoneId], txt = H ? `🏠 ${H.name}` : `🪧 빈 집 · 🪙${(pr || 0).toLocaleString()}`;
+    const pr = S.cat.housePrice && S.cat.housePrice[S.zoneId], txt = H ? `🏠 ${H.name}` : `🪧 빈 집 · 🪙${(pr || 0).toLocaleString()} · H로 사기`;
     g.font = H ? '14px Jua, sans-serif' : '12px Jua, sans-serif'; g.lineWidth = 4; g.strokeStyle = '#2a1a10'; g.strokeText(txt, sx, sy); g.fillStyle = H ? (H.me ? '#ffe070' : '#ffe8d0') : '#b0a898'; g.fillText(txt, sx, sy);
   }
   // 채집물 이름 (가까운 것만, 숙련도가 모자라면 회색 + 자물쇠)

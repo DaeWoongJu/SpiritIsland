@@ -374,3 +374,11 @@ input.vol { width: 110px; accent-color: #ffc860; vertical-align: middle; }
 .zonemap { width: 100%; border-radius: 10px; border: 2px solid #0004; background: #0a0810; display: block; }
 
 .btitle { color: #ffe8a0; font-size: 12px; opacity: 0.85; font-style: italic; margin-left: 4px; }
+/* 옷장 미리보기 옆: 고른 펫 효과 */
+.st-side { flex: 0 0 180px; display: flex; flex-direction: column; gap: 6px; }
+.st-side .st-prev { flex: 0 0 230px; }
+.pet-eff { font-size: 12px; line-height: 1.4; padding: 6px 8px; border-radius: 10px; background: rgba(255, 220, 150, 0.14); border: 1px solid rgba(255, 210, 120, 0.4); color: #ffe8c0; }
+.pet-eff b { color: #ffd870; }
+.tk-sel .pet-eff { margin: 4px 0; }
+.house-how { font-size: 12.5px; line-height: 1.55; padding: 8px 10px; margin: 6px 0; border-radius: 10px; background: rgba(255, 220, 150, 0.12); border: 1px solid rgba(255, 210, 120, 0.35); }
+.plot-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }

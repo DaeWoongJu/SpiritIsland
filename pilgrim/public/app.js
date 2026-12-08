@@ -1018,6 +1018,13 @@ function styleTok(sel, cur, own) {
   for (const k of ST.slots) if (sel[k] !== cur[k]) { const it = ST.items[k][sel[k]]; if (it && it.tok && !own.has(`${k}:${sel[k]}`)) t += it.tok; }
   return t;
 }
+/** 펫이 올려 주는 능력치 한 줄 (사기 전에도 보이게) */
+function petStatHtml(k, big = false) {
+  const C = app.cat, P = C.petInfo && C.petInfo[k];
+  if (!P) return '';
+  return big ? `<div class="pet-eff">🐾 <b>${esc(C.style.items.pet[k]?.n || k)}</b>: <b>${esc(P[0])}</b> 올려 줘요<br>처음 ${P[1]} → 친밀도 최고 ${P[2]} · 배부를 때 최고 ${P[3]}</div>`
+    : `<small class="pst">🐾 <b>${esc(P[0])}</b><br>${P[1]} → 최고 ${P[2]}</small>`;
+}
 function winStyle() {
   const s = app.sheet, C = app.cat, ST = app.cat.style, cur = styleCur();
   const sel = (app.style = app.style || { ...cur });
@@ -1051,7 +1058,7 @@ function winStyle() {
   const total = Object.entries(ST.items).reduce((a, [k, o]) => a + Object.keys(o).length, 0);
   return `<p class="hint">${near ? esc(npcLine('style')) : '👗 옷장: 가진 꾸미기는 어디서나 바꿔 입을 수 있어요. 새로 사려면 마을의 의상실 루루에게 가세요.'}</p>
     <div class="st-tabs">${tabs}</div>
-    <div class="st-wrap"><div class="st-prev" id="st-prev"><button class="small st-spin" data-sty-spin title="뒤로 돌려 보기">↻</button></div><div class="st-list">${body}</div></div>
+    <div class="st-wrap"><div class="st-side"><div class="st-prev" id="st-prev"><button class="small st-spin" data-sty-spin title="뒤로 돌려 보기">↻</button></div>${sel.pet && sel.pet !== 'none' ? petStatHtml(sel.pet, true) : ''}</div><div class="st-list">${body}</div></div>
     <div class="st-foot"><span>🪙 ${s.silver.toLocaleString()} · 🎟 ${s.evc} · ⭐ ${s.tokens || 0} · 꾸미기 ${own.size} / ${total}</span><button class="small" data-sty-rand title="가진 것 중에서 무작위로">🎲 랜덤 코디</button><button class="small" data-sty-reset>되돌리기</button><button class="primary" data-sty-buy ${JSON.stringify(sel) === JSON.stringify(cur) ? 'disabled' : ''}>${cost || evc || tokc ? `${cost ? `🪙${cost.toLocaleString()} ` : ''}${evc ? `🎟${evc} ` : ''}${tokc ? `⭐${tokc} ` : ''}내고 바꾸기` : JSON.stringify(sel) === JSON.stringify(cur) ? '바뀐 곳이 없어요' : '바꿔 입기'}</button></div>`;
 }
 function winEmote() {
@@ -1085,7 +1092,11 @@ function winHouse() {
   if (near && !houseOwned(near.i)) {
     const price = C.housePrice[z] || 5000;
     h += `<div class="shop-item"><span class="ic">🪧</span><span class="nm"><b>${esc(C.zones[z].name)} ${near.i + 1}번 집터</b> <span class="hint">빈 집 · 사면 다 함께 써요</span></span><button class="small primary" data-hbuy="${near.i}" ${s.silver < price ? 'disabled' : ''}>🪙 ${price.toLocaleString()} 사기</button></div>`;
-  } else if (town && !home) h += `<p class="hint">🪧 빈 집터 앞에 가서 이 창을 열면 살 수 있어요. 미니맵의 <b style="color:#b0a898">회색 네모</b>가 빈 집터예요.</p>`;
+  } else if (town && !home) {
+    const free = (map.plots || []).filter((pl) => !houseOwned(pl.i));
+    h += `<div class="house-how"><b>🪧 집 사는 법</b><br>① 아래에서 빈 집터의 <b>가 보기</b>를 누르거나, 미니맵의 <b style="color:#b0a898">회색 네모</b>(남쪽 주택가)로 걸어가요<br>② 집터에 서서 이 창(<b>H</b>)을 다시 보면 <b>사기</b> 버튼이 나와요 · 값 🪙${(C.housePrice[z] || 5000).toLocaleString()}</div>`;
+    h += free.length ? `<div class="plot-list">${free.map((pl) => `<button class="small" data-goplot="${pl.i}">🪧 ${pl.i + 1}번 집터 가 보기</button>`).join('')}</div>` : '<p class="hint">이 마을 집터는 모두 팔렸어요. 다른 마을에서 사 보세요.</p>';
+  } else if (!town) h += `<div class="house-how"><b>🪧 집 사는 법</b><br>마을(새벽빛 마을 같은 곳)에 가서 <b>H</b>를 누르면 빈 집터 목록이 나와요. 가 보기 → 사기!</div>`;
   // 우리 집 목록
   h += `<h3>🏡 우리 집 ${houses.length}채</h3>`;
   h += houses.length ? houses.map((H) => `<div class="shop-item"><span class="ic">🏠</span><span class="nm"><b>${esc(H.nick || `${H.byName}네 집`)}</b> <span class="hint">${esc(C.zones[H.z].name)} ${H.i + 1}번 · 가구 ${H.n} · 창고 ${H.b}/${C.hbankMax}</span></span>${s.hin === H.k ? '<b class="hint" style="color:#ffe070">지금 여기</b>' : `<button class="small" data-gohome="${H.k}" ${H.z > s.maxZone ? 'disabled title="아직 못 가 본 마을"' : ''}>가기</button>`}</div>`).join('') : '<p class="hint">아직 산 집이 없어요.</p>';
@@ -1121,6 +1132,7 @@ function winHouse() {
 }
 function bindHouse(body) {
   const me = () => app.local || app.v.me;
+  for (const b of body.querySelectorAll('[data-goplot]')) b.onclick = () => cmd({ t: 'goPlot', i: +b.dataset.goplot });
   for (const b of body.querySelectorAll('[data-hbuy]')) b.onclick = () => { if (confirm('이 집을 살까요? 우리 모두 함께 쓰는 집이 돼요.')) { cmd({ t: 'houseBuy', i: +b.dataset.hbuy }); Sound.play('buff'); } };
   for (const b of body.querySelectorAll('[data-gohome]')) b.onclick = () => cmd({ t: 'goHome', h: b.dataset.gohome });
   for (const b of body.querySelectorAll('[data-hname]')) b.onclick = () => cmd({ t: 'hname', n: body.querySelector('#hnick').value });
@@ -1255,7 +1267,7 @@ function winPlay() {
   const tokTabs = [['', '전체'], ...tokSlots.map((sl) => [sl, C.style.icons[sl] + ' ' + C.style.names[sl]])].map(([sl, nm]) => `<button class="small ${tab === sl ? 'primary' : ''}" data-toktab="${sl}">${nm}</button>`).join('');
   const tokItems = tokAll.filter((x) => !tab || x.sl === tab).sort((a, b) => a.it.tok - b.it.tok).map(({ sl, k, it }) => {
     const has = ownS.has(`${sl}:${k}`), on = s.look[sl] === k;
-    return `<button class="st-card tk ${on ? 'on' : ''} ${app.tokPrev === `${sl}:${k}` ? 'sel' : ''}" data-tokst="${sl}:${k}"><b>${C.style.icons[sl]} ${esc(it.n)}</b>${on ? '<i class="worn">입는 중</i>' : has ? '<i class="own">보유 · 입기</i>' : `<i class="tokt">⭐${it.tok}</i>`}</button>`;
+    return `<button class="st-card tk ${on ? 'on' : ''} ${app.tokPrev === `${sl}:${k}` ? 'sel' : ''}" data-tokst="${sl}:${k}"><b>${C.style.icons[sl]} ${esc(it.n)}</b>${sl === 'pet' ? petStatHtml(k) : ''}${on ? '<i class="worn">입는 중</i>' : has ? '<i class="own">보유 · 입기</i>' : `<i class="tokt">⭐${it.tok}</i>`}</button>`;
   }).join('');
   const games = Object.entries(C.minigames).map(([k, G]) => `<div class="shop-item"><span class="ic">${G.icon}</span><span class="nm">${esc(G.name)} ${G.together ? '<span class="tag">혼자 · 둘이</span>' : '<span class="tag">혼자</span>'}<br><span class="hint">${esc(G.desc)}</span></span><span class="hint">오늘 ${left[k] ?? G.daily}/${G.daily}</span><button class="small primary" data-mg="${k}" ${(left[k] ?? 1) > 0 ? '' : 'disabled'}>${(left[k] ?? 1) > 0 ? '시작' : '내일 또'}</button></div>`).join('');
   const skins = Object.entries(C.wskins).map(([k, W]) => {
@@ -1277,7 +1289,7 @@ function tokSel() {
   const has = (s.owned || []).includes(app.tokPrev), on = s.look[sl] === k;
   const btn = on ? '<button class="small" disabled>입는 중</button>' : has ? '<button class="small primary" data-tokbuy>입기</button>'
     : `<button class="small primary" data-tokbuy ${(s.tokens || 0) >= it.tok ? '' : 'disabled'}>⭐${it.tok} 사서 입기</button>`;
-  return `<div class="tk-sel"><b>${C.style.icons[sl]} ${esc(it.n)}</b><div>${btn} <button class="small" data-tokclr>그만 보기</button></div></div>`;
+  return `<div class="tk-sel"><b>${C.style.icons[sl]} ${esc(it.n)}</b>${sl === 'pet' ? petStatHtml(k, true) : ''}<div>${btn} <button class="small" data-tokclr>그만 보기</button></div></div>`;
 }
 function setPicker(g) {
   const s = app.sheet, C = app.cat, chap = C.zones[s.maxZone].chapter || 1;

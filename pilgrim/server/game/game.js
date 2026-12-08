@@ -830,7 +830,7 @@ class World {
         p.dirty = true; return null;
       }
       case 'craft': return this.craft(p, z, String(c.id || ''), clamp(Number(c.n) | 0, 1, 20));
-      case 'furnPlace': case 'furnMove': case 'furnTake': case 'furnBuy': case 'treatBuy': case 'feedPet': case 'goHome': case 'houseBuy': case 'hbank': case 'hname': return this.houseCmd(p, z, c);
+      case 'furnPlace': case 'furnMove': case 'furnTake': case 'furnBuy': case 'treatBuy': case 'feedPet': case 'goHome': case 'goPlot': case 'houseBuy': case 'hbank': case 'hname': return this.houseCmd(p, z, c);
       case 'useCons': {
         const C = D.CONS[c.id];
         if (!C || !C.buff || !(ch.cons[c.id] > 0) || p.dead) return null;
@@ -3138,6 +3138,15 @@ class World {
           this.housesDirty = true;
           this.fx(z, { k: 'buff', id: p.id, c: '#ffe070' });
           this.msgs.push({ text: `🏠 ${p.name}님이 「${D.ZONES[z.id].name}」 ${pl.i + 1}번 집을 샀어요! 모두 함께 쓰는 집이에요.`, kind: 'good' });
+          return null;
+        }
+        case 'goPlot': {
+          // 같은 마을 안에서 빈 집터 앞으로 바로 가기 (구경하고 사려고)
+          if (!z.map.town || !z.map.plots) return '마을에서만 집터로 갈 수 있어요.';
+          const pl = z.map.plots[c.i | 0]; if (!pl) return null;
+          if (p.dead || p.reviving) return null;
+          this.place(p, z.id, pl.cx, pl.cy); p.dirty = true;
+          this.fx(z, { k: 'buff', id: p.id, c: '#ffe0a0' });
           return null;
         }
         case 'hname': {

@@ -838,7 +838,7 @@ const STYLE = {
     tail: {
       none: it('없음', 0), cat: it('고양이 꼬리', 350), fox: it('여우 꼬리', 500), bunny: it('토끼 꼬리', 250), devil: it('악마 꼬리', 600), dragon: it('용 꼬리', 1800, { r: 1 }), nine: it('구미호 꼬리', 4000, { r: 1 }), evcomet: it('혜성 꼬리', 0, { ev: 30 }),
     },
-    cape: { auto: it('기본', 0), none: it('없음', 0), knight: it('기사 망토', 200), barb: it('털 망토', 200), mage: it('마법사 망토', 200), rogue: it('여행자 망토', 200), dark: it('해진 망토', 300) },
+    cape: { auto: it('기본', 0), none: it('없음', 0), knight: it('기사 망토', 200), barb: it('털 망토', 200), mage: it('마법사 망토', 200), rogue: it('여행자 망토', 200), dark: it('해진 망토', 300), feather: it('깃털 망토', 400), snow: it('눈꽃 망토', 400) },
     aura: {
       none: it('없음', 0), sparkle: it('반짝이', 800), heart: it('하트', 1000), petal: it('꽃잎', 1000), snow: it('눈송이', 1000), leaf: it('나뭇잎', 800), note: it('음표', 1000),
       bubble: it('비눗방울', 900), flame: it('불꽃', 2500, { r: 1 }), star: it('별가루', 3000, { r: 1 }), void: it('어둠 소용돌이', 3500, { r: 1 }),

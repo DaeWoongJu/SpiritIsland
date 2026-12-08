@@ -281,6 +281,21 @@ const HAIR = {
   braid: (c) => { const g = G(); for (let i = 0; i < 6; i++) g.add(mesh(sph(0.1 - i * 0.008, 12, 10), M(c), [(i % 2 ? 0.03 : -0.03), 0.7 - i * 0.14, -0.6 - i * 0.03], [0, 0, 0], [1, 1.2, 1])); g.add(mesh(tor(0.06, 0.025), M('#ff6aa0'), [0, -0.1, -0.77], [Math.PI / 2 - 0.2, 0, 0])); return g; },
 };
 export const HAIR_COLOR = '#5a3a28';
+/** 머리 모양을 고르면 원래 머리카락은 머리 속으로 들어가고, 이 두피 머리(고른 색)가 덮음 + 앞머리 */
+function hairCap(c, key) {
+  const g = G();
+  const dome = mesh(sph(0.6, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.56), M(c), [0, 0.5, -0.04], [-0.42, 0, 0], [0.97, 0.98, 0.95]);
+  g.add(dome);
+  // 앞머리 (스타일마다 조금씩)
+  const bang = { bob: 7, long: 7, braid: 6, twin: 6, buns: 5, pony: 5, side: 5, spiky: 0, ahoge: 6 }[key] ?? 5;
+  for (let i = 0; i < bang; i++) {
+    const t = bang > 1 ? i / (bang - 1) : 0.5, a = (t - 0.5) * 1.9, r = 0.53;
+    const b = mesh(sph(0.12, 12, 10), M(c), [Math.sin(a) * r, 0.66 - Math.abs(t - 0.5) * 0.16, Math.cos(a) * r * 0.9 - 0.05], [0.5, 0, -a * 0.3], [1, 1.25, 0.65]);
+    g.add(b);
+  }
+  if (key === 'spiky') for (let i = 0; i < 5; i++) { const a = (i / 4 - 0.5) * 1.6; g.add(mesh(cone(0.09, 0.26, 8), M(c), [Math.sin(a) * 0.46, 0.74, Math.cos(a) * 0.42], [1.1, a * 0.4, 0])); }
+  return g;
+}
 
 // ───────── 코스튬 (가슴 뼈 기준: 목 ≈ y 0.32, 배 앞 ≈ z 0.38, 허리 ≈ y -0.55) ─────────
 const NECK = 0.3, FRONT = 0.38, WAIST = -0.52;
@@ -319,6 +334,13 @@ function headSurface(model) {
   if (bi < 0) { surfCache.set(key, null); return null; }
   const mtx = new THREE.Matrix4().multiplyMatrices(sk.boneInverses[bi], head.bindMatrix);
   const geo = head.geometry.clone(); geo.applyMatrix4(mtx);
+  // 머리카락(안으로 밀어 넣은 원래 머리)은 빼고 피부 삼각형에만 붙임
+  const ht = head.geometry.userData.hairTri;
+  if (ht) {
+    const src = geo.index ? Array.from(geo.index.array) : [...Array(geo.attributes.position.count).keys()], idx = [];
+    for (let i = 0; i < src.length; i += 3) if (!ht[i / 3]) idx.push(src[i], src[i + 1], src[i + 2]);
+    geo.setIndex(idx);
+  }
   const tmp = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
   const rc = new THREE.Raycaster(), o = new THREE.Vector3(), d = new THREE.Vector3(0, 0, -1);
   const memo = new Map();
@@ -330,34 +352,74 @@ function headSurface(model) {
     const r = h ? { z: h.point.z, n: h.face.normal.clone() } : null;
     memo.set(k, r); return r;
   };
-  surfCache.set(key, fn);
-  return fn;
+  // 격자(0.01)마다 잰 높이를 부드럽게 이어 씀: 같은 자리는 늘 같은 높이 → 겹친 장식끼리 깜빡이지 않음
+  const ST = 0.01, grid = new Map();
+  const at = (i, j) => { const k = i + ':' + j; if (!grid.has(k)) grid.set(k, fn(i * ST, j * ST)); return grid.get(k); };
+  const smooth = (x, y) => {
+    const i = Math.floor(x / ST), j = Math.floor(y / ST), fx = x / ST - i, fy = y / ST - j;
+    const c = [[at(i, j), (1 - fx) * (1 - fy)], [at(i + 1, j), fx * (1 - fy)], [at(i, j + 1), (1 - fx) * fy], [at(i + 1, j + 1), fx * fy]];
+    let z = 0, w = 0; for (const [h, k] of c) if (h && h.z > FZ - 0.3) { z += h.z * k; w += k; }
+    if (w > 0.2) return { z: z / w };
+    // 피부 가장자리 밖: 가장 가까운 피부 높이를 이어 씀 (조금씩 뒤로)
+    for (let r = 1; r <= 8; r++) {
+      let best = null, bd = 1e9;
+      for (let a = -r; a <= r; a++) for (const [ii, jj] of [[i + a, j - r], [i + a, j + r], [i - r, j + a], [i + r, j + a]]) { const h = at(ii, jj); if (h && h.z > FZ - 0.3) { const dd = (ii - x / ST) ** 2 + (jj - y / ST) ** 2; if (dd < bd) { bd = dd; best = h; } } }
+      if (best) return { z: best.z - Math.sqrt(bd) * ST * 0.4 };
+    }
+    return null;
+  };
+  surfCache.set(key, smooth);
+  return smooth;
 }
-/** 얼굴 장식(눈·눈썹·입)을 실제 얼굴 표면에 붙이고 표면 방향으로 눕힘 */
+/** 큰 삼각형을 잘게 쪼갬 (휘어서 붙일 때 가운데가 얼굴 속으로 파묻히지 않게) */
+function subdivide(geo, maxLen = 0.018, iters = 4) {
+  let g = geo.index ? geo.toNonIndexed() : geo;
+  let P = Array.from(g.attributes.position.array);
+  for (let it = 0; it < iters; it++) {
+    const out = []; let split = false;
+    for (let i = 0; i < P.length; i += 9) {
+      const a = P.slice(i, i + 3), b = P.slice(i + 3, i + 6), c = P.slice(i + 6, i + 9);
+      const L = (u, v) => Math.hypot(u[0] - v[0], u[1] - v[1], u[2] - v[2]);
+      if (Math.max(L(a, b), L(b, c), L(c, a)) <= maxLen) { out.push(...a, ...b, ...c); continue; }
+      split = true;
+      const m = (u, v) => [(u[0] + v[0]) / 2, (u[1] + v[1]) / 2, (u[2] + v[2]) / 2], ab = m(a, b), bc = m(b, c), ca = m(c, a);
+      out.push(...a, ...ab, ...ca, ...ab, ...b, ...bc, ...ca, ...bc, ...c, ...ab, ...bc, ...ca);
+    }
+    P = out; if (!split) break;
+  }
+  const r = new THREE.BufferGeometry(); r.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  return r;
+}
+/** 얼굴 장식(눈·눈썹·입)을 실제 얼굴 표면에 붙임: 장식의 점 하나하나를 얼굴 곡면 위로 옮겨서 휘어지게 (모서리가 뜨지 않게) */
 function hugFace(obj, surf) {
-  obj.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4();
-  obj.traverse((m) => {
-    if (!m.isMesh) return;
-    // 머리 뼈 기준 위치 (obj 는 뼈 바로 밑에 붙어 있음, obj 자체는 원점)
-    const wp = new THREE.Vector3(); m.getWorldPosition(wp); obj.worldToLocal(wp);
-    let x = wp.x, y = wp.y;
-    if (!m.userData.face) { m.geometry.computeBoundingSphere(); const c = m.geometry.boundingSphere.center; x = c.x; y = c.y; }
-    const h = surf(x, y);
-    if (!h || h.z < FZ - 0.25) return;
-    const shift = h.z + 0.006 - (m.userData.face ? FZ + 0.025 : FZ + 0.03);
-    if (m.userData.face) {
-      // 부모 그룹이 있어도 머리 뼈 기준으로 맞춤
-      const lp = new THREE.Vector3(x, y, h.z + 0.008 + m.userData.face.dz * 0.6);
-      m.parent.updateMatrixWorld(true);
-      inv.copy(m.parent.matrixWorld).invert().multiply(obj.matrixWorld);
-      lp.applyMatrix4(inv);
-      m.position.copy(lp);
-      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), h.n.clone().normalize());
-      const e = new THREE.Euler().setFromQuaternion(q); e.z += m.userData.face.rz; m.rotation.copy(e);
-    } else m.position.z += shift;
-    if (m.material) { m.material.polygonOffset = true; m.material.polygonOffsetFactor = -2; m.material.polygonOffsetUnits = -2; }
-  });
+  const bone = obj.parent;
+  bone.updateMatrixWorld(true); obj.updateMatrixWorld(true);
+  const toBone = new THREE.Matrix4().copy(bone.matrixWorld).invert();
+  const v = new THREE.Vector3();
+  const list = []; obj.traverse((m) => { if (m.isMesh) list.push([m, new THREE.Matrix4().multiplyMatrices(toBone, m.matrixWorld)]); }); // 장식 → 머리 뼈 기준 (바꾸기 전에 모두 재 둠)
+  for (const [m, L] of list) {
+    const g = subdivide(m.geometry.clone().applyMatrix4(L));
+    const pos = g.attributes.position;
+    g.computeBoundingBox(); const cz = (g.boundingBox.min.z + g.boundingBox.max.z) / 2;
+    const layer = m.userData.face ? m.userData.face.dz * 1.6 : 0.008, lyr = Math.round(layer * 1000);
+    let hit = 0;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i);
+      const h = surf(v.x, v.y);
+      if (!h || h.z < FZ - 0.3) continue;
+      hit++;
+      pos.setZ(i, h.z + 0.012 + layer + (v.z - cz) * 0.6);
+    }
+    if (!hit) { g.dispose(); continue; }
+    pos.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere();
+    m.geometry = g;
+    // 장식 자리는 머리 뼈와 같게 (점이 이미 머리 뼈 기준으로 옮겨져 있음)
+    const P = new THREE.Matrix4().copy(m.parent.matrixWorld).invert().multiply(bone.matrixWorld);
+    P.decompose(m.position, m.quaternion, m.scale);
+    m.updateMatrixWorld(true);
+    if (m.material) { m.material.polygonOffset = true; m.material.polygonOffsetFactor = -2 - lyr; m.material.polygonOffsetUnits = -2 - lyr * 2; }
+    m.renderOrder = 2 + lyr;
+  }
 }
 /** 꾸미기를 모델 뼈에 붙임. 돌려주는 것: 움직이는 장식 목록 (날개·꼬리·둥실) */
 // ───────── 테마 판 (열쇠 '원래~번호'): 색을 물들이고 작은 장식을 붙임 ─────────
@@ -419,6 +481,84 @@ function faceMod(slot, obj, mod) {
   return obj;
 }
 const MASCOTS = new Set(['bunnyhood', 'catcap', 'evbunny', 'bearhood', 'pandahood', 'foxhood', 'chickhood', 'dinohood', 'sheephood', 'pighood', 'unicornhood', 'pumpkin']);
+/* ---------- 망토: 종류마다 모양이 다름 (가슴 뼈 기준, 등 뒤 = -z) ---------- */
+/** 천 한 장: u 가로(0~1), v 세로(0 어깨 → 1 끝). hem(u) 끝자락 길이 더함, fold 주름 */
+function sheet({ wT = 0.7, wB = 0.9, len = 1, flare = 0.2, wrap = 0.12, hem = () => 0, fold = 0.02, nf = 6, v0 = 0, v1 = 1, push = 0, su = 24, sv = 14 }) {
+  const g = new THREE.PlaneGeometry(1, 1, su, sv), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const u = p.getX(i) + 0.5, vv = 0.5 - p.getY(i), v = v0 + (v1 - v0) * vv;
+    const w = wT + (wB - wT) * v, L = len + hem(u);
+    const x = (u - 0.5) * w, y = -L * v;
+    const side = (2 * u - 1) ** 2;
+    const z = -flare * v ** 1.3 + wrap * side * (1 - v * 0.6) - Math.sin(u * Math.PI * nf) * fold * v - push;
+    p.setXYZ(i, x, y, z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+const clothM = (c) => M(c, { side: THREE.DoubleSide });
+const jag = (n, k, seed = 1) => (u) => { const f = (u * n) % 1, r = Math.abs(Math.sin(Math.floor(u * n) * 12.9898 * seed)) ; return (f < 0.5 ? f : 1 - f) * 2 * k * (0.6 + r * 0.8); };
+const CAPE_DEF = {
+  knight: (c = '#b02a34') => { const g = G();
+    g.add(mesh(sheet({ wT: 0.74, wB: 1.0, len: 1.0, flare: 0.22, fold: 0.025 }), clothM(c)));
+    g.add(mesh(sheet({ wT: 0.74, wB: 1.0, len: 1.0, flare: 0.22, fold: 0.025, v0: 0.9, v1: 1.005, push: 0.008, sv: 2 }), clothM('#e8c050')));
+    for (const x of [-0.32, 0.32]) g.add(mesh(cyl(0.075, 0.075, 0.04, 16), M('#f0c850', { emissive: '#604010', emissiveIntensity: 0.3 }), [x, 0, 0.1], [Math.PI / 2, 0, 0]));
+    g.add(mesh(starGeo(0.1, 0.045, 0.02), M('#f0c850'), [0, -0.45, -0.21], [0, Math.PI, 0]));
+    return g; },
+  barb: (c = '#7a4e2c') => { const g = G();
+    g.add(mesh(sheet({ wT: 0.95, wB: 1.05, len: 0.6, flare: 0.26, fold: 0.03, nf: 4, hem: jag(7, 0.09, 1), su: 42 }), clothM(c)));
+    for (let i = 0; i < 11; i++) { const a = (i / 10 - 0.5) * 2.4; g.add(mesh(sph(0.11, 10, 8), M('#ece0c4'), [Math.sin(a) * 0.4, 0.04 + Math.random() * 0.02, Math.cos(a) * 0.18 - 0.12], [0, 0, 0], [1, 0.85, 1])); }
+    for (let i = 0; i < 5; i++) g.add(mesh(cone(0.035, 0.12, 6), M('#f4efe0'), [(i - 2) * 0.16, -0.06, 0.12 - Math.abs(i - 2) * 0.05], [Math.PI, 0, 0]));
+    return g; },
+  mage: (c = '#5a3aa8') => { const g = G();
+    g.add(mesh(sheet({ wT: 0.6, wB: 1.25, len: 1.12, flare: 0.34, fold: 0.035, nf: 7 }), clothM(c)));
+    g.add(mesh(sheet({ wT: 0.6, wB: 1.25, len: 1.12, flare: 0.34, fold: 0.035, nf: 7, v0: 0.93, v1: 1.005, push: 0.008, sv: 2 }), clothM('#ffd860')));
+    // 높고 뾰족한 깃
+    for (const sx of [-1, 1]) { const k = mesh(wingGeo([[0.22 * sx, 0.06], [0.16 * sx, 0.42], [0.02 * sx, 0.2]], 0.02), clothM('#3a2478'), [0.04 * sx, 0.02, -0.1], [-0.15, 0, 0], [1.2, 1.3, 1]); g.add(k); }
+    for (const [x, y, r] of [[-0.2, -0.3, 0.07], [0.18, -0.48, 0.09], [-0.1, -0.72, 0.06], [0.25, -0.85, 0.05], [0.02, -0.98, 0.07], [-0.32, -0.62, 0.05]]) {
+      const z = -0.34 * ((-y) / 1.12) ** 1.3 - 0.02;
+      g.add(mesh(starGeo(r, r * 0.45, 0.012), glowM('#ffe070', 0.5), [x, y, z], [0, Math.PI, 0]));
+    }
+    return g; },
+  rogue: (c = '#3c6a3c') => { const g = G();
+    g.add(mesh(sheet({ wT: 0.7, wB: 0.88, len: 0.8, flare: 0.24, fold: 0.02, hem: (u) => -Math.abs(u - 0.5) * 0.25 }), clothM(c)));
+    // 등에 늘어진 두건
+    const hood = mesh(sph(0.26, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), clothM(c), [0, -0.02, -0.1], [-1.9, 0, 0], [1, 1.15, 0.75]); g.add(hood);
+    g.add(mesh(cone(0.08, 0.28, 10), clothM(c), [0, -0.33, -0.25], [Math.PI + 0.25, 0, 0]));
+    g.add(mesh(tor(0.06, 0.018), M('#c09040'), [0.2, -0.02, 0.14], [0, 0, 0]));
+    return g; },
+  dark: (c = '#2a2236') => { const g = G();
+    g.add(mesh(sheet({ wT: 0.78, wB: 1.05, len: 0.92, flare: 0.24, fold: 0.03, hem: jag(9, 0.24, 3), su: 54 }), clothM(c)));
+    for (const sx of [-1, 1]) { g.add(mesh(cone(0.07, 0.24, 6), M('#4a4058'), [0.36 * sx, 0.08, -0.02], [0, 0, -0.5 * sx])); g.add(mesh(cone(0.05, 0.17, 6), M('#4a4058'), [0.3 * sx, 0.12, -0.12], [-0.4, 0, -0.3 * sx])); }
+    g.add(mesh(sph(0.06, 12, 10), glowM('#ff3048', 0.9), [0, 0.02, 0.15]));
+    return g; },
+  feather: (c = '#2fa59a') => { const g = G();
+    const fg = new THREE.SphereGeometry(0.1, 10, 8); fg.scale(1, 2.2, 0.25);
+    for (let r = 0; r < 5; r++) { const n = 5 + r, v = (r + 0.6) / 5.4, y = -0.95 * v, w = 0.6 + 0.4 * v;
+      for (let i = 0; i < n; i++) { const u = n > 1 ? i / (n - 1) : 0.5, x = (u - 0.5) * w; const z = -0.22 * v ** 1.3 + 0.1 * (2 * u - 1) ** 2 * (1 - v * 0.6) - 0.01 * r;
+        const col = new THREE.Color(c).offsetHSL((r % 2) * 0.05, 0, (i % 2) * 0.06 - r * 0.03);
+        g.add(mesh(fg, clothM('#' + col.getHexString()), [x, y, z - 0.02], [0.2, 0, (u - 0.5) * 0.4])); } }
+    g.add(mesh(sheet({ wT: 0.6, wB: 0.95, len: 0.95, flare: 0.22, wrap: 0.1, fold: 0 }), clothM(new THREE.Color(c).multiplyScalar(0.6).getStyle())));
+    return g; },
+  snow: (c = '#9cc8f0') => { const g = G();
+    g.add(mesh(sheet({ wT: 0.9, wB: 1.1, len: 0.5, flare: 0.24, wrap: 0.2, fold: 0.015, hem: (u) => Math.cos((u - 0.5) * Math.PI) * 0.12 }), clothM(c)));
+    for (let i = 0; i < 16; i++) { const u = i / 15, L = 0.5 + Math.cos((u - 0.5) * Math.PI) * 0.12; g.add(mesh(sph(0.055, 8, 6), M('#ffffff'), [(u - 0.5) * 1.1, -L, -0.24 + 0.2 * (2 * u - 1) ** 2 * 0.4 - 0.02])); }
+    for (let i = 0; i < 9; i++) { const a = (i / 8 - 0.5) * 2.4; g.add(mesh(sph(0.085, 10, 8), M('#ffffff'), [Math.sin(a) * 0.42, 0.03, Math.cos(a) * 0.17 - 0.1])); }
+    const fl = G(); for (let k = 0; k < 3; k++) fl.add(mesh(new THREE.BoxGeometry(0.2, 0.025, 0.01), glowM('#ffffff', 0.4), [0, 0, 0], [0, 0, (k * Math.PI) / 3]));
+    fl.position.set(0, -0.26, -0.15); g.add(fl);
+    return g; },
+};
+export const PROC_CAPES = new Set(Object.keys(CAPE_DEF));
+/** 망토 만들기: 가슴 뼈에 붙일 묶음 (위쪽 가운데가 회전축 → 걸을 때 펄럭) */
+export function makeCape(key) {
+  const fn = CAPE_DEF[key]; if (!fn) return null;
+  const root = new THREE.Group(); root.name = 'ProcCape'; root.userData.procCape = true;
+  const g = fn(); g.traverse((o) => { if (o.isMesh) { o.name = 'Cape_' + key; o.frustumCulled = false; o.material = o.material.clone(); o.userData.suitMat = o.material; } });
+  root.add(g); root.position.set(0, 0.24, -0.29);
+  root.userData.cape = { cur: 0 };
+  return root;
+}
+
 export function attachCosmetics(model, look, mats) {
   const live = [];
   for (const slot of ['hair', 'brow', 'eyes', 'mouth', 'hat', 'head', 'facc', 'suit', 'back', 'tail']) {
@@ -437,7 +577,8 @@ export function attachCosmetics(model, look, mats) {
     const b = model.getObjectByName(bone);
     if (!b) continue;
     const hc = look.hc || HAIR_COLOR, ec = look.ec || '#4a78d8';
-    const obj = slot === 'hair' || slot === 'brow' ? fn(hc) : slot === 'eyes' ? fn(ec) : fn(look.acc);
+    let obj = slot === 'hair' || slot === 'brow' ? fn(hc) : slot === 'eyes' ? fn(ec) : fn(look.acc);
+    if (slot === 'hair') obj = G(hairCap(hc, key), obj);
     if (theme && typeof theme === 'string') faceMod(slot, obj, theme);
     else if (theme) applyTheme(obj, theme, { recolor: slot !== 'hair', size: slot === 'hair' ? 1.2 : 1 });
     if (slot === 'facc' && FACE_POS[key]) { obj.position.set(...FACE_POS[key].p); obj.rotation.set(...FACE_POS[key].r); }
@@ -461,6 +602,7 @@ export function animCosmetics(live, t, moving) {
     if (u.flap) { const k = Math.sin(t * (moving ? 11 : 4)) * (moving ? 0.35 : 0.15); u.flap.L.rotation.y = -u.flap.base - k; u.flap.R.rotation.y = u.flap.base + k; }
     if (u.sway) { u.sway.rotation.y = Math.sin(t * (moving ? 8 : 3)) * 0.35; u.sway.rotation.x = Math.sin(t * 2.3) * 0.08; }
     if (u.bob) o.position.y = Math.sin(t * 2.4) * 0.05;
+    if (u.cape) { const want = moving ? 0.42 + Math.sin(t * 9) * 0.07 : 0.04 + Math.sin(t * 1.6) * 0.03; u.cape.cur += (want - u.cape.cur) * 0.12; o.rotation.x = u.cape.cur; }
     if (u.spin) u.spin.rotation.y = t * (moving ? 18 : 7);
     if (u.flick) u.flick.forEach((f, i) => { f.scale.y = 0.8 + Math.sin(t * 12 + i * 1.7) * 0.25; });
   }

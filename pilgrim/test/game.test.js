@@ -1212,7 +1212,8 @@ test('지역 특산 · 내 집 · 펫: 지역 재료로 가구를 만들고 집�
   assert.match(w.command('a', { t: 'goHome' }), /산 집이 없어요/);
   assert.match(w.command('a', { t: 'houseBuy', i: 2 }), /가까이/);
   const pl = z.map.plots[2];
-  w.place(a, 0, pl.cx, pl.cy);
+  assert.strictEqual(w.command('a', { t: 'goPlot', i: 2 }), null); // H 창의 '가 보기'
+  assert.ok(Math.hypot(a.x - pl.cx, a.y - pl.cy) < 1);
   assert.match(w.command('a', { t: 'furnPlace', f: 'fz1a', x: 0, y: 0 }), /집 안/);
   c.silver = 100;
   assert.match(w.command('a', { t: 'houseBuy', i: 2 }), /실버/);
